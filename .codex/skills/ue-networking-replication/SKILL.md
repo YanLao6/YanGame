@@ -1,5 +1,8 @@
 ---
 name: ue-networking-replication
+type: reference
+tags: [unreal, networking, replication, rpc]
+requires: []
 description: "Use when writing multiplayer C++: replicating a property, choosing an RPC type, tuning relevancy or dormancy, registering replicated subobjects, or turning on push model or Iris. Also use when the user mentions 'replicate a variable', 'OnRep', 'DOREPLIFETIME', 'GetLifetimeReplicatedProps', 'Server RPC', 'NetMulticast', 'WithValidation', 'COND_OwnerOnly', 'HasAuthority', 'ENetRole', 'FFastArraySerializer', 'MARK_PROPERTY_DIRTY_FROM_NAME', 'net dormancy', 'replication graph', 'dedicated server' or 'listen server'. For GAS prediction and attribute replication, see ue-gameplay-abilities; for movement replication and CMC prediction, see ue-character-movement."
 metadata:
   version: "2.0.0"
@@ -281,6 +284,15 @@ You write `_Implementation` bodies; with `WithValidation` you also write `_Valid
 | Direction | `Client`/`NetMulticast` called on a client are never sent; they just run locally on that client (`Actor.cpp:5569-5573`, `5587-5592`). Guard call sites with `HasAuthority()`. |
 
 Decision tables, reliability matrices and verbatim `PlayerController.h` declarations: [RPC decision guide](references/rpc-decision-guide.md).
+
+### Multicast scope and global notifications (local UE 5.8.3)
+
+- `Reliable` provides reliable, ordered transport for RPCs admitted to the send path. It does not select every connection or replay past events for late joiners or clients that become relevant later.
+- The classic `UNetDriver::ProcessRemoteFunction` multicast filter is `IsNetRelevantFor(...) || (Reliable && net.AllowReliableMulticastToNonRelevantChannels && existing ActorChannel)`. The CVar defaults to `1` in source: a reliable multicast can still be sent after relevancy is lost while the channel remains open due to hysteresis. Disabling it restricts this filter to current relevancy. Passing the filter still leaves subsequent connection, level and channel checks.
+- A client that has never replicated the NPC, has no ActorChannel for it and is currently irrelevant will not receive that NPC's multicast. Network relevancy is not screen visibility; having a local actor also does not guarantee reception.
+- Source: `CVarAllowReliableMulticastToNonRelevantChannels` and `UNetDriver::ProcessRemoteFunction` in `Engine/Source/Runtime/Engine/Private/NetDriver.cpp`. Iris routes through `ReplicationSystem->SendRPC`, and ReplicationGraph through `ReplicationDriver->ProcessRemoteFunction`, before this filter. Check their respective send and filtering paths when those backends are active.
+- For a global transient notification such as "NPC found treasure", the server should broadcast through a GameState replicated to all intended clients; `AGameStateBase` defaults to `bAlwaysRelevant`. Reuse `AModularExperienceGameState::MulticastMessageToClients` / `MulticastReliableMessageToClients`, which forward received messages to the local `UGameplayMessageSubsystem` for UI listeners. `BroadcastMessage` itself does not transmit over the network. Declarations: `Plugins/ModularGameplayExperiences/Source/ModularGameplayExperiences/Public/GameMode/ModularExperienceGameState.h`. The current implementation forwards only in `NM_Client`; listen-server hosts and standalone UI need a server-local notification path that avoids duplicate broadcasts. See [project message routing](../ue-gameplay-tags-messaging/references/gameplay-message-router.md).
+- For selected recipients, have the server call a Client RPC on each recipient's PlayerController. Payloads must carry sufficient display data or resolvable stable identifiers rather than depend on an NPC reference absent on the receiver. Treasure state needed by late joiners belongs in replicated state with RepNotify-driven UI updates. Do not make the NPC AlwaysRelevant solely to deliver a global notification.
 
 ## Ownership, Relevancy and Dormancy
 

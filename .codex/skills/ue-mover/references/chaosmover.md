@@ -58,4 +58,4 @@ Tolerance: override `IsNearlyEqualTo` on `FInstantMovementEffect` / `FLayeredMov
 
 ## Determinism red lines
 
-PT logic must be resim-reproducible: no randomness, frame-rate or GT-state dependence. See the project input rules in `yangame-systems/references/mover-input-contract.md`.
+PT logic must be resim-reproducible: no randomness, frame-rate or GT-state dependence. See the project input rules in `yan-systems/references/mover-input-contract.md`.

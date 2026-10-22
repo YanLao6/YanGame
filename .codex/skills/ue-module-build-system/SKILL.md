@@ -113,15 +113,7 @@ For reflected project classes, use `UCLASS(MinimalAPI)` and the project conventi
 
 ### Project C++ Build Verification
 
-For this project, use the `DebugGame` editor target with an incremental no-link build as the routine compile check; keep the editor open and disable XGE/Hot Reload:
-
-```powershell
-& "E:\UnrealEngine\Engine\Build\BatchFiles\Build.bat" YanGameEditor Win64 DebugGame `
-  -Project="E:\UnrealEngine\Projecties\YanGame\YanGame.uproject" `
-  -NoLink -NoHotReload -NoXGE -NoHotReloadFromIDE
-```
-
-If UBT reports zero actions after the edited source changed, force a single-file compile with `-SingleFile="<absolute cpp path>"`; for a changed header, also pass `-SingleFileBuildDependents`. A no-link check does not catch linker errors.
+Follow the validation scope in root `AGENTS.md`. For C++ changes, invoke an incremental build of `YanGameEditor Win64 Development` for the current `YanGame.uproject` using the engine's `Build.bat`. A compile-only check does not verify linking. Pure AngelScript changes use script reload and actual invocation checks instead of a C++ build.
 
 ### Warnings and Compiler Flags
 

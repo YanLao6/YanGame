@@ -3,7 +3,7 @@
 `Plugins/ModularGameplayExperiences` — the project's Lyra-style Experience framework: a data asset decides which GameFeatures, actions and default PawnData a match uses, and the GameMode delegates spawning to GameState components. The generic pattern is in [experience-system.md](experience-system.md); this file is the contract of the concrete implementation.
 
 Depends on: `ModularGameplayData` (PawnData, AssetManager), `ModularGameplayActors`, `CommonGame` / `CommonUser` / `CommonLoadingScreen`, `GameplayAbilities`, `GameplayMessageRouter`. Depended on by `ModularGameplayAbilities`, `ModularGameplayUI`, `ModularTeams`.
-Project-side hero assignment on top of it: `yangame-systems/references/experience-pawndata.md`.
+Project-side hero assignment on top of it: `yan-systems/references/experience-pawndata.md`.
 
 ## Assets
 

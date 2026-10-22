@@ -1,6 +1,6 @@
 ---
 name: yan-systems
-description: Routes to the authoritative docs for YanGame's core systems. Use when a task touches the Mover input contract and network determinism, the UI layer stack and CommonUI, equipment/quick bar/inventory, Experience and PawnData hero assignment, the interaction/pickup/indicator framework, or OpenUnrealUtilities; also indexes where the Modular* plugin docs (Experiences, Data, Abilities, UI, Teams) and GameplayMessageRouter live. Read the matching reference before changing these systems to avoid already-recorded pitfalls.
+description: Routes to the authoritative docs for YanGame's core systems. Use for the Mover input contract, server-side character position and view direction, network determinism, the UI layer stack and CommonUI, equipment/quick bar/inventory, Experience and PawnData hero assignment, interaction/pickup/indicator, or OpenUnrealUtilities; also indexes Modular* plugin docs and GameplayMessageRouter. Read the matching reference before changing these systems.
 type: index
 tags: [architecture, gameplay, networking, ui, navigation]
 requires: []
@@ -13,6 +13,7 @@ Routing only; content lives in `references/`.
 | Topic | Reference | Read when |
 |---|---|---|
 | Mover input contract | `references/mover-input-contract.md` | **Before adding any movement intent**; Ability↔Mover communication, network determinism, mode switching |
+| Server character data channels | [服务器角色数据通道](references/mover-input-contract.md#服务器角色数据通道) | Before adding client uploads of position, aim, or control intent; distinguish gameplay snapshots, simulation frames, and camera presentation |
 | UI layer framework | `references/ui-layer-framework.md` | New screens, back action, widget lifecycle and cleanup |
 | Equipment and quick bar | `references/equipment-quickbar.md` | Inventory, quick bar, equip placement, or any new Server RPC (reference authority model) |
 | Experience and PawnData | `references/experience-pawndata.md` | Hero assignment, hero swap, Experience injection, UI silently not appearing |

@@ -1,6 +1,6 @@
 # ModularGameplayUI (project plugin)
 
-`Plugins/ModularGameplayUI` — CommonUI / CommonGame based UI building blocks for the Modular stack: Experience- and PawnData-driven widget injection, the gameplay layout with Escape handling, dialogs, list/tab/button bases, the world-space indicator system and a frontend flow component. Project screens built on top of it (layer stack, back action, lifecycle rules) are in `yangame-systems/references/ui-layer-framework.md`.
+`Plugins/ModularGameplayUI` — CommonUI / CommonGame based UI building blocks for the Modular stack: Experience- and PawnData-driven widget injection, the gameplay layout with Escape handling, dialogs, list/tab/button bases, the world-space indicator system and a frontend flow component. Project screens built on top of it (layer stack, back action, lifecycle rules) are in `yan-systems/references/ui-layer-framework.md`.
 
 Depends on: `CommonUI`, `CommonGame`, `CommonUser`, `CommonLoadingScreen`, `UIExtension`, `ControlFlows`, `EnhancedInput`, `AsyncMixin`, and the other Modular plugins (Data, Experiences, Abilities, Actors). `EquipManager` depends on it one-way (indicators).
 

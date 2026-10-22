@@ -100,7 +100,7 @@ Check that the channel is broadcast on the machine where the UI lives:
 
 - `EM.QuickBar.Message.*` — reliable on server and clients; `QuickBarComponent` calls its `OnRep_*` manually in `SetActiveSlotIndex` / `AddItemToSlot` / `RemoveItemFromSlot`.
 - `EM.Inventory.Message.StackChanged` — **client only**: `FInventoryList::AddEntry/RemoveEntry` only `MarkItemDirty`; the broadcasts live in `PostReplicatedAdd/Change` and `PreReplicatedRemove`. A listen server or standalone PIE never hears it; add a server-side broadcast before relying on it.
-- DataRegistry icon readiness sends no message; message-driven item UI needs its own retry (`yangame-systems` → equipment-quickbar).
+- DataRegistry icon readiness sends no message; message-driven item UI needs its own retry (`yan-systems` → equipment-quickbar).
 
 ## Related
 

@@ -70,5 +70,5 @@ Damage gating goes through `CanCauseDamage` (weapon hit filter, damage execution
 ## Related
 
 - Experience callbacks, spawning, PlayerState PawnData: `ue-game-features/references/modular-experiences.md`.
-- Lobby / session flow and per-team hero assignment: `yangame-systems`.
+- Lobby / session flow and per-team hero assignment: `yan-systems`.
 - Generic team id / AI perception affiliation: `ue-ai-navigation`.

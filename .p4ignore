@@ -88,13 +88,15 @@ Desktop.ini
 .gitignore
 .gitattributes
 
-# Ignore Claude Code
+# Ignore local client state; shared project instructions and .codex sources are versioned
 .claude/
-.codex/
+.codex/**/logs/
+.codex/**/__pycache__/
+.codex/scripts/.p4-description.txt
 .antigravitycli/
 .mcp.json
-CLAUDE.md
 GEMINI.md
+CLAUDE.md
 
 # Ignore temporary files
 *.log

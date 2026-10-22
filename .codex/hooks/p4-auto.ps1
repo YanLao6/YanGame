@@ -1,5 +1,8 @@
 [CmdletBinding()]
-param()
+param(
+    [ValidateSet('Checkout', 'Add', 'Delete')]
+    [string]$Mode
+)
 
 $ErrorActionPreference = 'SilentlyContinue'
 $ProgressPreference = 'SilentlyContinue'
@@ -125,6 +128,16 @@ while ($searchDirectory) {
     $searchDirectory = $searchDirectory.Parent
 }
 
+if ($Mode -in @('Checkout', 'Add')) {
+    $path = Resolve-LocalPath -Path $payload.tool_input.file_path -WorkingDirectory $cwd
+    if ($Mode -eq 'Checkout') {
+        Invoke-Checkout -Path $path
+    } else {
+        Invoke-Add -Path $path
+    }
+    exit 0
+}
+
 if ($payload.hook_event_name -eq 'PreToolUse' -and $payload.tool_name -eq 'apply_patch') {
     foreach ($entry in (Get-PatchPaths -Patch $payload.tool_input.command)) {
         if ($entry.Action -in @('Update', 'Delete')) {
@@ -143,11 +156,11 @@ if ($payload.hook_event_name -eq 'PostToolUse' -and $payload.tool_name -eq 'appl
     exit 0
 }
 
-if ($payload.hook_event_name -eq 'PostToolUse' -and $payload.tool_name -eq 'Bash') {
+if ($Mode -eq 'Delete' -or ($payload.hook_event_name -eq 'PostToolUse' -and $payload.tool_name -in @('Bash', 'PowerShell'))) {
     $command = $payload.tool_input.command
     if ($command -notmatch '(?i)(\bRemove-Item\b|\bri\b|\brm\b|\brmdir\b|\bdel\b|\berase\b|\bunlink\b)') { exit 0 }
     $candidates = New-Object System.Collections.Generic.HashSet[string]
-    foreach ($pattern in @('"([^"]+)"', "'([^']+)'", '(?<![\w"''])([A-Za-z]:[\\/][^\s"'';|&]+|\.{0,2}[\\/][^\s"'';|&]+)')) {
+    foreach ($pattern in @('"([^"]+)"', "'([^']+)'", '(?<![\w"'':])([A-Za-z]:[\\/][^\s"'';|&]+|\.{0,2}[\\/][^\s"'';|&]+)')) {
         foreach ($match in [regex]::Matches($command, $pattern)) {
             $token = $match.Groups[1].Value.Trim()
             if ($token -and $token -match '[\\/]') { [void]$candidates.Add($token) }
