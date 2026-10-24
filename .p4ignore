@@ -106,5 +106,7 @@ CLAUDE.md
 nul
 steam_appid.txt
 reports/
+/Docs/Developer/
+!/Docs/Developer/Resume
 
 /Build/Windows/
