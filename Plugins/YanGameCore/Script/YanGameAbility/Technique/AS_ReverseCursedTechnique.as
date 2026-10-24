@@ -65,7 +65,7 @@ class UAS_ReverseCursedTechnique : UYanTechniqueAbility
 	}
 
 	UFUNCTION()
-	private void HandleCursedEnergyDepleted(bool bMatchesComparison, float CurrentValue)
+	private void HandleCursedEnergyDepleted(bool bMatchesComparison, float32 CurrentValue)
 	{
 		if (bMatchesComparison)
 		{

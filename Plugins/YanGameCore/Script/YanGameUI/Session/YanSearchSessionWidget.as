@@ -181,7 +181,7 @@ class UYanSearchSessionWidget : UYanUserWidget
 	// ── 按房间码加入 ─────────────────────────────────────────────────────────
 
 	UFUNCTION()
-	private void OnRoomCodeCommitted(const FText& Text, ETextCommit CommitMethod)
+	private void OnRoomCodeCommitted(const FText&in Text, ETextCommit CommitMethod)
 	{
 		if (CommitMethod == ETextCommit::OnEnter)
 		{

@@ -197,7 +197,7 @@ class AYanTeleportActor : AActor
 		if (OtherPawn.IsLocallyControlled())
 		{
 			const FVector ExitForward = Destination.GetExitForward();
-			const float   DeltaYaw    = Math::FindDeltaAngleDegrees(ComputeEntryDirection(OtherPawn).Rotation().Yaw, ExitForward.Rotation().Yaw);
+			const float   DeltaYaw    = Math::FindDeltaAngleDegrees(ComputeEntryDirection(OtherPawn).ToOrientationRotator().Yaw, ExitForward.ToOrientationRotator().Yaw);
 
 			FVector ExitLocation = Destination.GetExitLocation();
 			if (bKeepRelativeEntryUponExit)
