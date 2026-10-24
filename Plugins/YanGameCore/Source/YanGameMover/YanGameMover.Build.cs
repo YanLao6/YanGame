@@ -10,6 +10,8 @@ public class YanGameMover : ModuleRules
 			new[]
 			{
 				"Core",
+				"CoreUObject",
+				"ModularGameplayData",
 				"Engine",
 				"Mover",
 				"ChaosMover",
@@ -29,11 +31,9 @@ public class YanGameMover : ModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			new[]
 			{
-				"CoreUObject",
 				"Engine",
 				"Slate",
 				"SlateCore",
-				"ModularGameplayData",
 				"GameFeatures",
 				"NetCore",
 				"ModularGameplayExperiences",

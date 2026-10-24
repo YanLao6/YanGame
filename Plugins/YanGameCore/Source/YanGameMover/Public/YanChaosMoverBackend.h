@@ -18,6 +18,11 @@ class UYanChaosMoverBackendComponent : public UChaosMoverBackendComponent
 
 public:
 	UE_API UYanChaosMoverBackendComponent();
+
+protected:
+	//~Begin UChaosMoverBackendComponent Interface
+	UE_API virtual void InitSimulation() override;
+	//~End UChaosMoverBackendComponent Interface
 };
 
 #undef UE_API

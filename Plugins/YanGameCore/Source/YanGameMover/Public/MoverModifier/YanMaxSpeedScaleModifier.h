@@ -29,7 +29,7 @@ struct FYanMaxSpeedScaleModifier : public FMovementModifierBase
 	virtual ~FYanMaxSpeedScaleModifier() override = default;
 
 	/** 施加于模式最大速度的倍率 */
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, Category = "Yan|Mover", meta = (ClampMin = "0"))
 	float SpeedScale = 1.0f;
 
 	//~Begin FMovementModifierBase Interface
