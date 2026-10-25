@@ -61,7 +61,7 @@ protected:
 
 	UE_API virtual float GetAttractRadius_Implementation() const;
 
-	// 仅在拥有端的操控阶段调用；子类将本地输入映射为 SubmitControlInput。
+	// 仅拥有端操控阶段调用；默认左右键推拉、左 Ctrl 取消，子类可替换输入映射。
 	UE_API virtual void SendLocalControl();
 
 	// 当前范围内的 Pawn，按 Actor 去重并排除 Instigator；不代表模拟线程中的捕获状态。
@@ -96,6 +96,9 @@ protected:
 	FVector2D AimDistanceRange = FVector2D(100.0f, 5000.0f);
 
 private:
+	UFUNCTION(Server, Reliable)
+	UE_API void ServerCancelControl();
+
 	UFUNCTION()
 	void OnRep_Controlled();
 

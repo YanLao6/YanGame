@@ -25,6 +25,7 @@ public class YanGameAbility : ModuleRules
                 "CoreUObject",
                 "Engine",
                 "GeometryCollectionEngine", // UGeometryCollectionComponent，撞击处施加断裂应力
+                "GameplayTasks",
                 "NetCore",      // FVector_NetQuantize 的序列化实现在 NetCore，import lib 不随 Engine 传递
                 "Slate",
                 "SlateCore",

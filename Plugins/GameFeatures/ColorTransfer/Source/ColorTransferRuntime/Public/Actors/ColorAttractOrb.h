@@ -26,14 +26,8 @@ class AColorAttractOrb : public AColorChargeOrb
 public:
 	UE_API AColorAttractOrb();
 
-	/** 仅在服务器上调用：脱手并开始操控，持续 Duration 秒后自毁。 */
-	UE_API void AuthLaunch(float Duration);
-
 	/** 仅在服务器上调用：在 Location 播放爆炸并销毁自身，蓄力与操控阶段均可。 */
 	UE_API void AuthDetonate(const FVector& Location);
-
-	/** 操控阶段结束（到时或被销毁）时广播，仅服务器。蓄力阶段被销毁同样广播。 */
-	FSimpleMulticastDelegate OnControlFinished;
 
 	//~Begin AActor Interface
 	UE_API virtual void Tick(float DeltaSeconds) override;
@@ -45,10 +39,9 @@ protected:
 	UE_API virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	//~End AActor Interface
 
-	//~Begin AYanAttractionActor Interface
+	//~Begin AMoverAttractionActor Interface
 	UE_API virtual float GetAttractRadius_Implementation() const override;
-	UE_API virtual void SendLocalControl() override;
-	//~End AYanAttractionActor Interface
+	//~End AMoverAttractionActor Interface
 
 	/** 蓄力进度 0 与 1 时的吸引半径（cm） */
 	UPROPERTY(EditDefaultsOnly, Category = "Yan|ColorTransfer")
@@ -73,10 +66,6 @@ protected:
 private:
 	UFUNCTION(NetMulticast, Reliable)
 	void MulticastDetonate(FVector_NetQuantize Location);
-
-	// 施法者主动放弃操控：直接销毁，不播放引爆表现
-	UFUNCTION(Server, Reliable)
-	void ServerCancelControl();
 
 	// 服务器：每秒给范围内的 Pawn 注入蓝色
 	void AuthInjectTick();

@@ -37,7 +37,8 @@ public class YanGameMover : ModuleRules
 				"GameFeatures",
 				"NetCore",
 				"ModularGameplayExperiences",
-				"GameplayTasks"
+				"GameplayTasks",
+				"InputCore"
 			}
 		);
 

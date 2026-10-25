@@ -13,6 +13,8 @@ public class ShinjukuShowdownRuntime : ModuleRules
 				"CoreUObject",
 				"Engine",
 				"GameplayAbilities",
+				"YanGameAbility",
+				"YanGameMover",
 				"GameplayTags",
 				"AngelscriptGAS",           // UModularGameplayAbility 的基类 UAngelscriptGASAbility
 				"ModularGameplayAbilities", // UModularGameplayAbility 作为公开头中的基类
@@ -29,7 +31,6 @@ public class ShinjukuShowdownRuntime : ModuleRules
 				"GameplayTasks",// UAbilityTask_WaitInputRelease
 				"Mover",
 				"ChaosMover",
-				"YanGameMover", // Mover 方法库的速度注入与冲量接口
 				"ModularGameplayExperiences" // UVerbMessageHelpers 解析 ASC
 			}
 		);

@@ -188,14 +188,14 @@ void UAbility_RedBlinkShot::AuthFire(const FHitResult& AimHit)
 	const float HitDistance = FVector::Dist(Start, AimHit.ImpactPoint);
 	const bool bInRange = AimHit.bBlockingHit && HitDistance <= Range;
 
-	AColorChargeOrb* FlyingOrb = Orb;
-	Orb = nullptr;
+	AColorChargeOrb* FlyingOrb = Cast<AColorChargeOrb>(Orb);
 	if (!FlyingOrb)
 	{
 		EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, /*bReplicateEndAbility=*/true, /*bWasCancelled=*/false);
 		return;
 	}
 
+	Orb = nullptr;
 	AColorAttractOrb* HitAttractOrb = bInRange ? Cast<AColorAttractOrb>(AimHit.GetActor()) : nullptr;
 	if (IsValid(HitAttractOrb))
 	{
@@ -239,7 +239,7 @@ void UAbility_RedBlinkShot::AuthFire(const FHitResult& AimHit)
 
 void UAbility_RedBlinkShot::AuthHandleOrbArrived(TWeakObjectPtr<APawn> WeakTarget, FVector Direction)
 {
-	AColorChargeOrb* ArrivedOrb = Orb;
+	AColorChargeOrb* ArrivedOrb = Cast<AColorChargeOrb>(Orb);
 	Orb = nullptr;
 
 	APawn* Target = WeakTarget.Get();
@@ -279,7 +279,7 @@ void UAbility_RedBlinkShot::AuthHandleOrbArrived(TWeakObjectPtr<APawn> WeakTarge
 
 void UAbility_RedBlinkShot::AuthHandleAttractOrbHit(TWeakObjectPtr<AColorAttractOrb> WeakAttractOrb)
 {
-	AColorChargeOrb* ArrivedOrb = Orb;
+	AColorChargeOrb* ArrivedOrb = Cast<AColorChargeOrb>(Orb);
 	Orb = nullptr;
 
 	if (ArrivedOrb)

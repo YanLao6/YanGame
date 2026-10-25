@@ -3,6 +3,8 @@
 #include "Engine/EngineTypes.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
+#include "GameFramework/PlayerController.h"
+#include "InputCoreTypes.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "MoverComponent.h"
 #include "MoverDataModelTypes.h"
@@ -88,7 +90,33 @@ void AMoverAttractionActor::OnRep_Controlled()
 }
 
 void AMoverAttractionActor::SendLocalControl()
-{}
+{
+	const APawn*             Caster = GetInstigator();
+	const APlayerController* PC     = Caster ? Cast<APlayerController>(Caster->GetController()) : nullptr;
+	if (!PC || !PC->IsLocalController())
+	{
+		return;
+	}
+
+	if (PC->WasInputKeyJustPressed(EKeys::LeftControl))
+	{
+		ServerCancelControl();
+		return;
+	}
+
+	const int8 NewThrottle = static_cast<int8>((PC->IsInputKeyDown(EKeys::LeftMouseButton) ? 1 : 0) - (PC->IsInputKeyDown(EKeys::RightMouseButton) ? 1 : 0));
+	SubmitControlInput(NewThrottle);
+}
+
+void AMoverAttractionActor::ServerCancelControl_Implementation()
+{
+	// 技能监听 Actor 销毁事件以结束操控会话。
+	if (IsControlled())
+	{
+		Destroy();
+	}
+}
+
 
 void AMoverAttractionActor::Tick(float DeltaSeconds)
 {

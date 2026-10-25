@@ -10,7 +10,7 @@
 struct FYanAttractionSource;
 
 /** 从权威牵引状态生成三维飞行输入；Mode 与进入 Transition 均由角色蓝图配置。 */
-UCLASS(MinimalAPI, Blueprintable, EditInlineNew, DefaultToInstanced)
+UCLASS(MinimalAPI, Blueprintable, BlueprintType, EditInlineNew, DefaultToInstanced)
 class UChaosAttractionMode : public UChaosFlyingMode
 {
 	GENERATED_BODY()
@@ -47,7 +47,7 @@ public:
 
 	/** 填写蓝图 MovementModes 中 UChaosAttractionMode 对应的名称。 */
 	UPROPERTY(EditAnywhere, Category = "Yan|Mover|Attraction")
-	FName TransitionToMode = NAME_None;
+	FName TransitionToMode = TEXT("Attracting");
 
 	//~Begin UBaseMovementModeTransition Interface
 	UE_API virtual FTransitionEvalResult Evaluate_Implementation(const FSimulationTickParams& Params) const override;

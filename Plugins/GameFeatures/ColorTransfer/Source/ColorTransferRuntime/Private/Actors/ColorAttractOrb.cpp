@@ -7,8 +7,6 @@
 #include "Engine/OverlapResult.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
-#include "GameFramework/PlayerController.h"
-#include "InputCoreTypes.h"
 #include "Kismet/GameplayStatics.h"
 #include "NiagaraFunctionLibrary.h"
 #include "NiagaraSystem.h"
@@ -49,12 +47,6 @@ void AColorAttractOrb::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	GetWorldTimerManager().ClearTimer(InjectTimer);
 	StopAttraction();
 
-	if (HasAuthority())
-	{
-		OnControlFinished.Broadcast();
-		OnControlFinished.Clear();
-	}
-
 	Super::EndPlay(EndPlayReason);
 }
 
@@ -78,17 +70,6 @@ void AColorAttractOrb::MulticastDetonate_Implementation(FVector_NetQuantize Loca
 	}
 }
 
-void AColorAttractOrb::AuthLaunch(float Duration)
-{
-	if (!HasAuthority())
-	{
-		return;
-	}
-
-	StartControl();
-	SetLifeSpan(FMath::Max(Duration, UE_KINDA_SMALL_NUMBER));
-}
-
 void AColorAttractOrb::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
@@ -104,34 +85,6 @@ void AColorAttractOrb::Tick(float DeltaSeconds)
 	for (const FOverlapResult& Overlap : Overlaps)
 	{
 		AColorFusionOrb::AuthNotifyChargeHit(Overlap.GetComponent());
-	}
-}
-
-void AColorAttractOrb::SendLocalControl()
-{
-	const APawn*             Caster = GetInstigator();
-	const APlayerController* PC     = Caster ? Cast<APlayerController>(Caster->GetController()) : nullptr;
-	if (!PC || !PC->IsLocalController())
-	{
-		return;
-	}
-
-	if (PC->WasInputKeyJustPressed(EKeys::LeftControl))
-	{
-		ServerCancelControl();
-		return;
-	}
-
-	const int8 NewThrottle = static_cast<int8>((PC->IsInputKeyDown(EKeys::LeftMouseButton) ? 1 : 0) - (PC->IsInputKeyDown(EKeys::RightMouseButton) ? 1 : 0));
-	SubmitControlInput(NewThrottle);
-}
-
-void AColorAttractOrb::ServerCancelControl_Implementation()
-{
-	// 销毁时 EndPlay 广播 OnControlFinished，由技能自行结束
-	if (IsControlled())
-	{
-		Destroy();
 	}
 }
 

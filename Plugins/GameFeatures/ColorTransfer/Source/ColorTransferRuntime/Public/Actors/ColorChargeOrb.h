@@ -7,6 +7,7 @@
 #define UE_API COLORTRANSFERRUNTIME_API
 
 class USoundBase;
+class UOrbChargeComponent;
 class UStaticMeshComponent;
 
 /**
@@ -36,11 +37,10 @@ public:
 	/** 飞行到达时触发，仅服务器。 */
 	FSimpleDelegate OnArrived;
 
-	float GetChargeAlpha() const { return ChargeAlpha; }
+	UE_API float GetChargeAlpha() const;
 
 	//~Begin AActor Interface
 	UE_API virtual void Tick(float DeltaSeconds) override;
-	UE_API virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 	//~End AActor Interface
 
 protected:
@@ -65,17 +65,8 @@ protected:
 	float FlySpeed = 4000.0f;
 
 private:
-	UFUNCTION()
-	void OnRep_ChargeAlpha();
-
-	UFUNCTION()
-	void OnRep_ChargeTier();
-
-	UPROPERTY(ReplicatedUsing = OnRep_ChargeAlpha)
-	float ChargeAlpha = 0.0f;
-
-	UPROPERTY(ReplicatedUsing = OnRep_ChargeTier)
-	uint8 ChargeTier = 0;
+	UPROPERTY(VisibleAnywhere, Category = "Yan|Charge")
+	TObjectPtr<UOrbChargeComponent> ChargeComponent;
 
 	FVector GetFlyTarget() const;
 

@@ -15,10 +15,10 @@ struct FMoverSetModeTransitions
 {
 	GENERATED_BODY()
 
-	UPROPERTY(EditDefaultsOnly, Category = "Yan|Mover")
+	UPROPERTY(EditDefaultsOnly, Category = "MoverSet")
 	FName ModeName;
 
-	UPROPERTY(EditDefaultsOnly, Instanced, Category = "Yan|Mover")
+	UPROPERTY(EditDefaultsOnly, Instanced, Category = "MoverSet")
 	TArray<TObjectPtr<UChaosMovementModeTransition>> Transitions;
 };
 
@@ -28,10 +28,10 @@ struct FMoverSetSharedSettings
 {
 	GENERATED_BODY()
 
-	UPROPERTY(EditDefaultsOnly, Category = "Yan|Mover", meta = (MustImplement = "/Script/Mover.MovementSettingsInterface", AllowAbstract = "false"))
+	UPROPERTY(EditDefaultsOnly, Category = "MoverSet", meta = (MustImplement = "/Script/Mover.MovementSettingsInterface", AllowAbstract = "false"))
 	TSubclassOf<UObject> SettingsClass;
 
-	UPROPERTY(EditDefaultsOnly, Instanced, Category = "Yan|Mover", meta = (ShowOnlyInnerProperties))
+	UPROPERTY(EditDefaultsOnly, Instanced, Category = "MoverSet", meta = (ShowOnlyInnerProperties))
 	TObjectPtr<UObject> Settings;
 };
 
@@ -45,22 +45,22 @@ class YANGAMEMOVER_API UMoverSet : public UDataAsset
 	GENERATED_BODY()
 
 public:
-	UPROPERTY(EditDefaultsOnly, Instanced, Category = "Yan|Mover")
+	UPROPERTY(EditDefaultsOnly, Instanced, Category = "MoverSet")
 	TMap<FName, TObjectPtr<UChaosMovementMode>> MovementModes;
 
 	/** 按 FName 匹配目标并追加；目标不存在时跳过，保留 Mode 原有转换。 */
-	UPROPERTY(EditDefaultsOnly, Category = "Yan|Mover", meta = (TitleProperty = "ModeName"))
+	UPROPERTY(EditDefaultsOnly, Category = "MoverSet", meta = (TitleProperty = "ModeName"))
 	TArray<FMoverSetModeTransitions> ModeTransitions;
 
 	/** 加入出生状态的 Modifier 队列，由模拟激活并参与回滚。 */
-	UPROPERTY(EditDefaultsOnly, Category = "Yan|Mover", meta = (BaseStruct = "/Script/Mover.MovementModifierBase", ExcludeBaseStruct))
+	UPROPERTY(EditDefaultsOnly, Category = "MoverSet", meta = (BaseStruct = "/Script/Mover.MovementModifierBase", ExcludeBaseStruct))
 	TArray<FInstancedStruct> InitialModifiers;
 
 	/** 按数组顺序求值；仅用于跨模式的转换。 */
-	UPROPERTY(EditDefaultsOnly, Instanced, Category = "Yan|Mover")
+	UPROPERTY(EditDefaultsOnly, Instanced, Category = "MoverSet")
 	TArray<TObjectPtr<UChaosMovementModeTransition>> GlobalTransitions;
 
-	UPROPERTY(EditDefaultsOnly, Category = "Yan|Mover")
+	UPROPERTY(EditDefaultsOnly, Category = "MoverSet")
 	TArray<FMoverSetSharedSettings> SharedSettings;
 
 	/** 校验单个集合的模板；跨集合冲突由配置 Fragment 校验。 */

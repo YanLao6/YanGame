@@ -1,14 +1,13 @@
 #include "Actors/ColorChargeOrb.h"
 
 #include "Components/StaticMeshComponent.h"
-#include "Kismet/GameplayStatics.h"
-#include "Net/UnrealNetwork.h"
-#include "Sound/SoundBase.h"
+#include "Components/OrbChargeComponent.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ColorChargeOrb)
 
 AColorChargeOrb::AColorChargeOrb()
 {
+	ChargeComponent = CreateDefaultSubobject<UOrbChargeComponent>(TEXT("ChargeComponent"));
 	OrbMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("OrbMesh"));
 	OrbMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	OrbMesh->SetCastShadow(false);
@@ -24,20 +23,17 @@ void AColorChargeOrb::BeginPlay()
 {
 	Super::BeginPlay();
 
-	OnRep_ChargeAlpha();
+	ChargeComponent->InitializeVisual(OrbMesh, ScaleRange, TierSounds);
 }
 
 void AColorChargeOrb::AuthSetCharge(float Alpha, int32 Tier)
 {
-	ChargeAlpha = FMath::Clamp(Alpha, 0.0f, 1.0f);
-	OnRep_ChargeAlpha();
+	ChargeComponent->AuthSetCharge(Alpha, Tier);
+}
 
-	const uint8 NewTier = static_cast<uint8>(FMath::Clamp(Tier, 0, 255));
-	if (NewTier != ChargeTier)
-	{
-		ChargeTier = NewTier;
-		OnRep_ChargeTier();
-	}
+float AColorChargeOrb::GetChargeAlpha() const
+{
+	return ChargeComponent->GetChargeAlpha();
 }
 
 void AColorChargeOrb::AuthFlyTo(const FVector& TargetLocation, USceneComponent* TargetComponent, FName TargetSocket)
@@ -82,28 +78,3 @@ void AColorChargeOrb::Tick(float DeltaSeconds)
 	}
 }
 
-void AColorChargeOrb::OnRep_ChargeAlpha()
-{
-	OrbMesh->SetRelativeScale3D(FVector(FMath::Lerp(ScaleRange.X, ScaleRange.Y, ChargeAlpha)));
-}
-
-void AColorChargeOrb::OnRep_ChargeTier()
-{
-	if (GetNetMode() == NM_DedicatedServer || TierSounds.IsEmpty())
-	{
-		return;
-	}
-
-	if (USoundBase* Sound = TierSounds[FMath::Min<int32>(ChargeTier, TierSounds.Num() - 1)])
-	{
-		UGameplayStatics::PlaySoundAtLocation(this, Sound, GetActorLocation());
-	}
-}
-
-void AColorChargeOrb::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
-{
-	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
-
-	DOREPLIFETIME(AColorChargeOrb, ChargeAlpha);
-	DOREPLIFETIME(AColorChargeOrb, ChargeTier);
-}
