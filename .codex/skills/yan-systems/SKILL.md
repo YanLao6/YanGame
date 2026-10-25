@@ -1,6 +1,6 @@
 ---
 name: yan-systems
-description: Routes to the authoritative docs for YanGame's core systems. Use for the Mover input contract, server-side character position and view direction, network determinism, the UI layer stack and CommonUI, equipment/quick bar/inventory, Experience and PawnData hero assignment, interaction/pickup/indicator, or OpenUnrealUtilities; also indexes Modular* plugin docs and GameplayMessageRouter. Read the matching reference before changing these systems.
+description: Routes to the authoritative docs for YanGame's core systems. Use for modular Enhanced Input assets (IA/IMC), InputConfig/InputTag bindings, PawnData/GameFeature input injection, the Mover input contract, server-side character position and view direction, network determinism, UI/CommonUI, equipment/quick bar/inventory, Experience and PawnData hero assignment, interaction/pickup/indicator, or OpenUnrealUtilities; also indexes Modular* plugin docs and GameplayMessageRouter. Read the matching reference before changing these systems.
 type: index
 tags: [architecture, gameplay, networking, ui, navigation]
 requires: []
@@ -12,6 +12,7 @@ Routing only; content lives in `references/`.
 
 | Topic | Reference | Read when |
 |---|---|---|
+| Modular input assets and dispatch | [Modular input](references/modular-input.md) | Before adding IA/IMC, input polling, InputConfig/InputTag bindings, or PawnData/GameFeature input injection |
 | Mover input contract | `references/mover-input-contract.md` | **Before adding any movement intent**; Ability↔Mover communication, network determinism, mode switching |
 | Server character data channels | [服务器角色数据通道](references/mover-input-contract.md#服务器角色数据通道) | Before adding client uploads of position, aim, or control intent; distinguish gameplay snapshots, simulation frames, and camera presentation |
 | UI layer framework | `references/ui-layer-framework.md` | New screens, back action, widget lifecycle and cleanup |

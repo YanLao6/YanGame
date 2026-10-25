@@ -1,8 +1,11 @@
 ---
 name: ue-input-system
-description: "Use when wiring player input in Unreal C++ with Enhanced Input — input actions, mapping contexts, triggers, modifiers, binding handlers and runtime key rebinding. Also use when the user mentions 'Enhanced Input', 'UInputAction', 'UInputMappingContext', 'AddMappingContext', 'BindAction', 'SetupPlayerInputComponent', 'ETriggerEvent', 'input trigger', 'input modifier', 'SwizzleAxis', 'dead zone', 'WASD', 'gamepad', 'key rebinding', 'UEnhancedInputUserSettings' or 'input mapping priority'. For UI input modes and CommonUI routing, see ue-ui-umg-slate; for PlayerController/Pawn possession, see ue-gameplay-framework."
+description: "Use when designing, implementing or debugging player input across C++, AngelScript, Blueprint and editor-authored assets. Covers Enhanced Input, InputAction (IA), InputMappingContext (IMC), InputConfig/InputTag routing, modular gameplay input, triggers, modifiers, context lifecycle and key rebinding. Inspect existing input assets and their consumers before adding key polling, timers or bindings. For CommonUI routing see ue-ui-umg-slate; for YanGame PawnData and GameFeature input integration see yan-systems."
+type: reference
+tags: [input, enhanced-input, assets, modularity]
+requires: []
 metadata:
-  version: "2.0.0"
+  version: "2.1.0"
   engine: "5.8"
 ---
 
@@ -10,13 +13,49 @@ metadata:
 
 Target engine: **UE 5.8**. APIs below are verified against the 5.8 headers; older forms are listed under "Deprecated — do not use".
 
-Enhanced Input is the engine's only supported input path. It lives in the `EnhancedInput` plugin (`Engine/Plugins/EnhancedInput`, enabled by default in 5.8); add `"EnhancedInput"` to `PublicDependencyModuleNames` in your `Build.cs`, plus `"InputCore"` if you touch `FKey`/`EKeys` directly and `"GameplayTags"` if you use input-mode filtering or the user-settings failure-reason containers. The runtime pieces are `UEnhancedPlayerInput`, `UEnhancedInputComponent`, `UEnhancedInputLocalPlayerSubsystem`, the data assets `UInputAction` / `UInputMappingContext`, and `UEnhancedInputUserSettings` for player rebinding.
+Use Enhanced Input for gameplay input in this project. It lives in the `EnhancedInput` plugin (`Engine/Plugins/EnhancedInput`); declare the module dependency where its types are used, public when exposed through public headers. Add `InputCore` for `FKey`/`EKeys` and `GameplayTags` when their types are used. The runtime pieces are `UEnhancedPlayerInput`, `UEnhancedInputComponent`, `UEnhancedInputLocalPlayerSubsystem`, the data assets `UInputAction` / `UInputMappingContext`, and `UEnhancedInputUserSettings` for player rebinding.
 
 ## Context
 
 Read `.agents/ue-project-context.md` if it exists (module names, conventions, enabled plugins, GAS/networking setup). Do not stop if it is missing.
 
 Identify the area from the request and the codebase. Ask only when two plausible readings would produce different code.
+
+## Asset-First Input Design
+
+Editor-authored IA and IMC assets are part of the implementation. Text search alone cannot establish their properties, references or runtime activation. Apply this workflow to AngelScript and Blueprint tasks as well as C++.
+
+1. Search by gameplay intent and synonyms in scripts, source, plugin Content and project Content. Locate existing IA/IMC assets, InputConfig/InputTag tables, PawnData/Experience references, and their binding consumers. Search asset classes as well as names; names alone do not establish behavior.
+2. Inspect candidate asset properties and references with the editor tools. Record the action value type, mapping keys, mapping/action triggers and modifiers, context priority, and the owner that activates it. If only filenames are available, report asset contents and runtime activation as unverified; do not infer missing capability.
+3. Trace the whole path: physical key -> IMC mapping -> IA value/event -> binding or InputTag routing -> gameplay consumer. Prefer existing configuration and interfaces before adding code. In YanGame, read [the modular input reference](../yan-systems/references/modular-input.md).
+4. Choose the narrowest change: reuse the action, configure a mapping/trigger/modifier, compose a context, extend its existing consumer, then consider a new trigger/modifier only if built-ins cannot express the required input semantics. Document the gap before creating a parallel input path.
+
+| Responsibility | Owner / decision |
+|---|---|
+| Logical input contract | `UInputAction`: intent, value type, common trigger/modifier semantics; gameplay binds the action rather than a physical key |
+| Device and mode mapping | `UInputMappingContext` + `FEnhancedActionKeyMapping`: keys, mapping-specific triggers/modifiers; group by a real activation lifetime such as vehicle or hero overlay |
+| Input evaluation | Built-in triggers for Hold/Tap/Chord/Pressed; modifiers for dead zone, scaling, swizzle and inversion; action-level modifiers run after mapping-level modifiers |
+| Gameplay dispatch | Existing binding owner or InputConfig/InputTag route; gameplay effects, resources and cooldowns remain in their gameplay system |
+| Context activation | Owning local player's subsystem, coordinated by the existing Pawn/Experience/GameFeature lifecycle |
+| Personal rebinding | `UEnhancedInputUserSettings`; preserve authored defaults |
+
+Reuse an IA across devices or contexts when its meaning, value type and event contract match. Separate actions when those contracts differ; sharing a physical key does not make actions equivalent. InputTag dispatch is project infrastructure, not an automatic engine feature.
+
+Do not replace an existing action with `IsInputKeyDown`, `WasInputKeyJustPressed`, hard-coded `EKeys`, a Tick timer or duplicate axis math to avoid inspecting assets. Such bypasses need an explicit requirement and must account for rebinding, context consumption and device support. Input recognition belongs in Enhanced Input; authoritative charge, resource use, cooldowns and movement simulation still belong in GAS/Mover or their existing gameplay owner.
+
+### Lifecycle and Acceptance
+
+Wait for the owning local player, input component, loaded configuration and project input-readiness event. `BeginPlay`, possession and `SetupPlayerInputComponent` are lifecycle hooks, not interchangeable readiness guarantees; server-side possession alone does not initialize a remote client's local-player subsystem.
+
+Track binding handles and remove only the bindings/contexts owned by the feature on deactivation or owner teardown. Do not use `ClearAllMappings()` in a feature overlay; inspect any existing central reset and its ordering. Shared IMCs need explicit ownership: default `Untracked` removes on the first remove call; `CountRegistrations` requires balanced adds/removes and does not solve conflicting priorities or duplicate bindings.
+
+Choose events from the configured trigger state machine. `Started` begins evaluation and can precede a Hold threshold; `Triggered` can be one-shot with Pressed or one-shot Hold, or continuous with Down. `Canceled` ends evaluation before triggering; `Completed` ends a triggered state. Neither is a universal physical-key-release event. Verify interruption and cleanup for the chosen contract.
+
+After asset edits, read back properties, mappings and references, and verify persistence after save/reopen. Runtime acceptance should cover intended trigger timing, alternate device/rebinding where relevant, context conflicts, held-key context switches, feature deactivate/reactivate, and possession changes without duplicate callbacks or stuck state. Use `ShowDebug EnhancedInput` to inspect the actual local player. Input injection can test evaluation but does not prove physical device or rebinding behavior. Report static inspection, asset readback and PIE results separately; documentation-only edits do not require a C++ build.
+
+### Monolith MCP (Editor-Side Workflow)
+
+For asset discovery and reference tracing, read [Monolith project search](../../../Plugins/Monolith/Skills/unreal-project-search/unreal-project-search.md). Check `monolith_status`, discover the `project` and `input` namespaces, and obtain action schemas through `describe_query` before calling them. Select the discovered operations for IA/IMC inspection or edits; do not invent operation names. Read back every write. If the available schema cannot express an operation, describe the editor procedure and leave that validation explicitly pending. Follow the project offline-query fallback when the editor is unavailable.
 
 | Request is about… | Go to |
 |---|---|
@@ -63,7 +102,7 @@ Enhanced Input project settings live on `UEnhancedInputDeveloperSettings` (Proje
 | `AccumulationBehavior` | `TakeHighestAbsoluteValue` | Or `Cumulative` — all mappings sum, so W + S cancel |
 | `bConsumeInput` | `true` | Blocks lower-priority Enhanced Input mappings on the same keys |
 | `bConsumesActionAndAxisMappings` | `false` | Also blocks legacy Action/Axis mappings on those keys |
-| `bReserveAllMappings` | `false` | Mappings are not overridden by higher-priority contexts |
+| `bReserveAllMappings` | `false` | Author intent to reserve mappings; mapping code must enforce it, not an automatic priority shield |
 | `bTriggerWhenPaused` | `false` | Action fires while the game is paused |
 | `Triggers` / `Modifiers` | empty | Action-level, applied **after** the per-mapping ones |
 | `PlayerMappableKeySettings` | `nullptr` | `UPlayerMappableKeySettings` — makes the action rebindable |
@@ -470,11 +509,11 @@ CommonUI routes input through `UCommonActivatableWidget` stacks and removes most
 
 ## Common Mistakes
 
-**Adding the mapping context in `SetupPlayerInputComponent`:** that call can run before the controller and local player are resolved. Add contexts in `BeginPlay`, `OnPossess`/`PossessedBy`, or a `PlayerControllerChanged` handler.
+**Treating a lifecycle hook as input readiness:** resolve the owning local player, input component and configuration, then use the project's readiness path. The basic example above assumes those dependencies are already available in `BeginPlay`; modular initialization may require a later event.
 
 **Setting `bIgnoreAllPressedKeysUntilRelease = true` "to be safe":** it is already the default on `FModifyContextOptions`. Only touch it to set `false`.
 
-**Binding `Triggered` for a button press:** `Triggered` fires every active frame. Use `Started` for press-once and `Completed` for release.
+**Choosing events without inspecting triggers:** `Triggered` repeats with Down but can fire once with Pressed. `Started` begins evaluation even before Hold/Tap succeeds; `Completed` is a state transition, not a universal key-release notification. Preserve the consumer's event contract.
 
 **Expecting `Completed` alongside `Ongoing`:** `Completed` is suppressed on any tick where a trigger reports `Ongoing`. Split into two actions with their own triggers.
 
