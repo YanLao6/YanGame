@@ -13,7 +13,13 @@ bool FAimControlInputs::NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutS
 	Ar.SerializeBits(&bHasAimControl, 1);
 	if (bHasAimControl)
 	{
-		Ar << AimControlThrottle << AimCameraOffset;
+		Ar << AimControlThrottle << AimCameraOffset << AimCameraRotation;
+	}
+	else if (Ar.IsLoading())
+	{
+		AimControlThrottle = 0;
+		AimCameraOffset = FVector::ZeroVector;
+		AimCameraRotation = FRotator::ZeroRotator;
 	}
 
 	bOutSuccess = !Ar.IsError();
@@ -29,7 +35,7 @@ bool FAimControlInputs::ShouldReconcile(const FMoverDataStructBase& AuthoritySta
 {
 	const FAimControlInputs& Auth = static_cast<const FAimControlInputs&>(AuthorityState);
 	return Auth.bHasAimControl != bHasAimControl
-	       || (bHasAimControl && (Auth.AimControlThrottle != AimControlThrottle || !Auth.AimCameraOffset.Equals(AimCameraOffset)));
+	       || (bHasAimControl && (Auth.AimControlThrottle != AimControlThrottle || !Auth.AimCameraOffset.Equals(AimCameraOffset) || !Auth.AimCameraRotation.Equals(AimCameraRotation)));
 }
 
 void FAimControlInputs::Interpolate(const FMoverDataStructBase& From, const FMoverDataStructBase& To, float Pct)
@@ -38,6 +44,7 @@ void FAimControlInputs::Interpolate(const FMoverDataStructBase& From, const FMov
 	bHasAimControl = Src.bHasAimControl;
 	AimControlThrottle = Src.AimControlThrottle;
 	AimCameraOffset = Src.AimCameraOffset;
+	AimCameraRotation = Src.AimCameraRotation;
 }
 
 void FAimControlInputs::Merge(const FMoverDataStructBase& From)
@@ -48,13 +55,14 @@ void FAimControlInputs::Merge(const FMoverDataStructBase& From)
 		bHasAimControl = true;
 		AimControlThrottle = Src.AimControlThrottle;
 		AimCameraOffset = Src.AimCameraOffset;
+		AimCameraRotation = Src.AimCameraRotation;
 	}
 }
 
 void FAimControlInputs::ToString(FAnsiStringBuilderBase& Out) const
 {
 	Super::ToString(Out);
-	Out.Appendf("bHasAimControl: %i | AimControlThrottle: %i | AimCameraOffset: (%.1f,%.1f,%.1f)\n", bHasAimControl, AimControlThrottle, AimCameraOffset.X, AimCameraOffset.Y, AimCameraOffset.Z);
+	Out.Appendf("bHasAimControl: %i | AimControlThrottle: %i | AimCameraOffset: (%.1f,%.1f,%.1f) | AimCameraRotation: (%.1f,%.1f,%.1f)\n", bHasAimControl, AimControlThrottle, AimCameraOffset.X, AimCameraOffset.Y, AimCameraOffset.Z, AimCameraRotation.Pitch, AimCameraRotation.Yaw, AimCameraRotation.Roll);
 }
 
 void FAimControlInputs::AddReferencedObjects(FReferenceCollector& Collector)

@@ -91,6 +91,9 @@ private:
 	TObjectPtr<UMoverComponent> CachedMover;
 
 	TWeakObjectPtr<UEnhancedInputComponent>                  BoundInput;
+	TWeakObjectPtr<UInputAction>                             BoundPushAction;
+	TWeakObjectPtr<UInputAction>                             BoundPullAction;
+	TWeakObjectPtr<UInputMappingContext>                     BoundMapping;
 	TWeakObjectPtr<class UEnhancedInputLocalPlayerSubsystem> BoundSubsystem;
 	TArray<uint32>                                           BindingHandles;
 	bool                                                     bPushHeld   = false;

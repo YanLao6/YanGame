@@ -23,7 +23,11 @@ class UGameplayAbility_SpawnBlue : UYanGameplayAbility
 	UPROPERTY(EditDefaultsOnly, Category = "Yan")
 	TSubclassOf<UGameplayAbility> ControlAbilityClass = UGameplayAbility_StartControlBlue;
 
+	UPROPERTY(EditDefaultsOnly, Category = "Yan")
+	FGameplayTag ControlEventTag;
+
 	private AMoverAttractionActor LaunchedBlue;
+	private bool bOwnsControlSession = false;
 
 	//~Begin UGameplayAbility Interface
 	UFUNCTION(BlueprintOverride)
@@ -37,6 +41,12 @@ class UGameplayAbility_SpawnBlue : UYanGameplayAbility
 		}
 		if (Avatar.HasAuthority())
 		{
+			UAngelscriptAbilitySystemComponent ASC = Cast<UAngelscriptAbilitySystemComponent>(GetAbilitySystemComponentFromActorInfo());
+			if (ASC == nullptr || ControlAbilityClass.Get() == nullptr || ChargeAbilityClass.Get() == nullptr || !ControlEventTag.IsValid() || ASC.IsAbilityActive(ControlAbilityClass))
+			{
+				EndAbility();
+				return;
+			}
 			bool bFoundCharge = false;
 			bool bFoundMaximum = false;
 			float Charge = AbilitySystem::GetFloatAttribute(Avatar, ChargeAttribute, bFoundCharge);
@@ -53,15 +63,20 @@ class UGameplayAbility_SpawnBlue : UYanGameplayAbility
 				EndAbility();
 				return;
 			}
-			UAngelscriptAbilitySystemComponent ASC = Cast<UAngelscriptAbilitySystemComponent>(GetAbilitySystemComponentFromActorInfo());
-			ASC.CancelAbility(ChargeAbilityClass);
-			ApplyGameplayEffectToOwner(ResetEffectClass);
-			if (!ASC.TryActivateAbilityByClass(ControlAbilityClass))
+			FGameplayEventData Payload;
+			Payload.EventTag = ControlEventTag;
+			Payload.Instigator = Avatar;
+			Payload.OptionalObject = LaunchedBlue;
+			ASC.SendGameplayEvent(ControlEventTag, Payload);
+			if (!ASC.IsAbilityActive(ControlAbilityClass))
 			{
 				LaunchedBlue.DestroyActor();
 				EndAbility();
 				return;
 			}
+			bOwnsControlSession = true;
+			ASC.CancelAbility(ChargeAbilityClass);
+			ApplyGameplayEffectToOwner(ResetEffectClass);
 			LaunchedBlue.OnDestroyed.AddUFunction(this, n"HandleBlueDestroyed");
 		}
 		UAbilityTask_WaitInputPress PressTask = AngelscriptAbilityTask::WaitInputPress(this, false);
@@ -73,16 +88,24 @@ class UGameplayAbility_SpawnBlue : UYanGameplayAbility
 	void OnEndAbility(bool bWasCancelled)
 	{
 		AActor Avatar = GetAvatarActorFromActorInfo();
-		if (Avatar != nullptr && Avatar.HasAuthority())
+		if (Avatar != nullptr && Avatar.HasAuthority() && bOwnsControlSession)
 		{
 			UAngelscriptAbilitySystemComponent ASC = Cast<UAngelscriptAbilitySystemComponent>(GetAbilitySystemComponentFromActorInfo());
-			ASC.CancelAbility(ControlAbilityClass);
+			if (ASC != nullptr)
+			{
+				ASC.CancelAbility(ControlAbilityClass);
+			}
+			if (IsValid(LaunchedBlue))
+			{
+				LaunchedBlue.ReleaseControl();
+			}
 		}
 		if (IsValid(LaunchedBlue))
 		{
 			LaunchedBlue.OnDestroyed.Unbind(this, n"HandleBlueDestroyed");
 		}
 		LaunchedBlue = nullptr;
+		bOwnsControlSession = false;
 	}
 	//~End UGameplayAbility Interface
 

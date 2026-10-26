@@ -7,6 +7,7 @@
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 #include "InputAction.h"
+#include "InputMappingContext.h"
 #include "MoverComponent.h"
 #include "MoverDataModelTypes.h"
 #include "Net/UnrealNetwork.h"
@@ -108,14 +109,13 @@ bool UAimControlComponent::UpdateTarget(float DeltaSeconds, FVector ActorLocatio
 		return false;
 	}
 	const FMoverInputCmdContext& Cmd = CachedMover->GetLastInputCmd();
-	const FCharacterDefaultInputs* View = Cmd.InputCollection.FindDataByType<FCharacterDefaultInputs>();
 	const FAimControlInputs* Intent = Cmd.InputCollection.FindDataByType<FAimControlInputs>();
-	if (!View || !Intent || !Intent->bHasAimControl || View->ControlRotation.ContainsNaN() || Intent->AimCameraOffset.ContainsNaN() || Intent->AimControlThrottle < -1 || Intent->AimControlThrottle > 1)
+	if (!Intent || !Intent->bHasAimControl || Intent->AimCameraRotation.ContainsNaN() || Intent->AimCameraOffset.ContainsNaN() || Intent->AimControlThrottle < -1 || Intent->AimControlThrottle > 1)
 	{
 		return false;
 	}
 	const FVector Origin = Pawn->GetPawnViewLocation() + Intent->AimCameraOffset.GetClampedToMaxSize(FMath::Max(MaxCameraOffset, 0.0f));
-	OutTarget = ComputeTarget(Origin, View->ControlRotation.Vector(), ActorLocation, Intent->AimControlThrottle, DeltaSeconds, PushSpeed, DistanceRange, AimDistance);
+	OutTarget = ComputeTarget(Origin, Intent->AimCameraRotation.Vector(), ActorLocation, Intent->AimControlThrottle, DeltaSeconds, PushSpeed, DistanceRange, AimDistance);
 	return !OutTarget.ContainsNaN();
 }
 
@@ -125,15 +125,20 @@ void UAimControlComponent::ProduceInput_Implementation(int32 SimTimeMs, FMoverIn
 	Intent.bHasAimControl = false;
 	Intent.AimControlThrottle = 0;
 	Intent.AimCameraOffset = FVector::ZeroVector;
+	Intent.AimCameraRotation = FRotator::ZeroRotator;
 	const APawn* Pawn = Cast<APawn>(GetOwner());
 	const APlayerController* PC = Pawn ? Cast<APlayerController>(Pawn->GetController()) : nullptr;
 	if (!PC || !PC->IsLocalController() || !IsValid(ControlledActor) || !PC->PlayerCameraManager)
 	{
 		return;
 	}
+	FVector CameraLocation;
+	FRotator CameraRotation;
+	PC->GetPlayerViewPoint(CameraLocation, CameraRotation);
 	Intent.bHasAimControl = true;
 	Intent.AimControlThrottle = static_cast<int8>((bPushHeld ? 1 : 0) - (bPullHeld ? 1 : 0));
-	Intent.AimCameraOffset = (PC->PlayerCameraManager->GetCameraLocation() - Pawn->GetPawnViewLocation()).GetClampedToMaxSize(FMath::Max(MaxCameraOffset, 0.0f));
+	Intent.AimCameraOffset = (CameraLocation - Pawn->GetPawnViewLocation()).GetClampedToMaxSize(FMath::Max(MaxCameraOffset, 0.0f));
+	Intent.AimCameraRotation = CameraRotation;
 }
 
 void UAimControlComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
@@ -146,7 +151,7 @@ void UAimControlComponent::RefreshBindings()
 {
 	const APawn* Pawn = Cast<APawn>(GetOwner());
 	UEnhancedInputComponent* Input = Pawn && Pawn->IsLocallyControlled() && IsValid(ControlledActor) ? Cast<UEnhancedInputComponent>(Pawn->InputComponent) : nullptr;
-	if (Input == BoundInput.Get() && (!Input || BindingHandles.Num() > 0))
+	if (Input == BoundInput.Get() && (!Input || (BindingHandles.Num() > 0 && BoundPushAction == PushAction && BoundPullAction == PullAction && BoundMapping == ControlMapping)))
 	{
 		return;
 	}
@@ -156,6 +161,9 @@ void UAimControlComponent::RefreshBindings()
 		return;
 	}
 	BoundInput = Input;
+	BoundPushAction = PushAction;
+	BoundPullAction = PullAction;
+	BoundMapping = ControlMapping;
 	const APlayerController* PC = Cast<APlayerController>(Pawn->GetController());
 	ULocalPlayer* LocalPlayer = PC ? PC->GetLocalPlayer() : nullptr;
 	UEnhancedInputLocalPlayerSubsystem* Subsystem = LocalPlayer ? LocalPlayer->GetSubsystem<UEnhancedInputLocalPlayerSubsystem>() : nullptr;
@@ -176,9 +184,9 @@ void UAimControlComponent::RemoveBindings()
 {
 	if (UEnhancedInputLocalPlayerSubsystem* Subsystem = BoundSubsystem.Get())
 	{
-		if (ControlMapping)
+		if (BoundMapping.IsValid())
 		{
-			Subsystem->RemoveMappingContext(ControlMapping);
+			Subsystem->RemoveMappingContext(BoundMapping.Get());
 		}
 	}
 	BoundSubsystem.Reset();
@@ -191,6 +199,9 @@ void UAimControlComponent::RemoveBindings()
 	}
 	BindingHandles.Reset();
 	BoundInput.Reset();
+	BoundPushAction.Reset();
+	BoundPullAction.Reset();
+	BoundMapping.Reset();
 	bPushHeld = false;
 	bPullHeld = false;
 }

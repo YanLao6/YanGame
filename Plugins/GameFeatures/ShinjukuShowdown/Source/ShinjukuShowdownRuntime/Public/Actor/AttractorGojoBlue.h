@@ -14,7 +14,7 @@ class UInputMappingContext;
 class UAimControlComponent;
 class UMoverComponent;
 
-/** 苍：蓄力期间吸引周围 Pawn，松手后由施法者视角操控。 */
+/** 苍：按蓄力快照发射，碰撞捕获 ChaosMover Pawn，结束操控后自主飞行。 */
 UCLASS(MinimalAPI)
 class AAttractorGojoBlue : public AMoverAttractionActor
 {
@@ -86,7 +86,7 @@ private:
 	UFUNCTION()
 	void HandlePawnOverlap(UPrimitiveComponent* OverlappedComponent, AActor* OtherActor, UPrimitiveComponent* OtherComponent, int32 OtherBodyIndex, bool bFromSweep, const FHitResult& SweepResult);
 
-	void UpdateCapturedMovement(FVector TargetLocation);
+	bool UpdateCapturedMovement(FVector TargetLocation);
 	void ReleaseCapturedPawn();
 
 	UPROPERTY(VisibleAnywhere, Category = "Yan")

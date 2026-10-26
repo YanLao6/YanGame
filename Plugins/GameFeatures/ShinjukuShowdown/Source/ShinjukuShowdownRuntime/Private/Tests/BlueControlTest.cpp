@@ -89,6 +89,7 @@ bool FBlueControlStateTest::RunTest(const FString& Parameters)
 	Input.bHasAimControl = true;
 	Input.AimControlThrottle = -1;
 	Input.AimCameraOffset = FVector(-200.0, 20.0, 30.0);
+	Input.AimCameraRotation = FRotator(-15.0, 75.0, 0.0);
 	Bytes.Reset();
 	FMemoryWriter InputWriter(Bytes);
 	bool bSuccess = false;
@@ -97,6 +98,9 @@ bool FBlueControlStateTest::RunTest(const FString& Parameters)
 	FMemoryReader InputReader(Bytes);
 	Copy.NetSerialize(InputReader, nullptr, bSuccess);
 	TestTrue(TEXT("操控输入往返无差异"), bSuccess && !Input.ShouldReconcile(Copy));
+	Copy.AimCameraRotation.Yaw += 10.0;
+	TestTrue(TEXT("相机独立转向触发输入校正"), Input.ShouldReconcile(Copy));
+	Copy = Input;
 	Copy.AimControlThrottle = 1;
 	TestTrue(TEXT("推拉变化触发输入校正"), Input.ShouldReconcile(Copy));
 	return true;

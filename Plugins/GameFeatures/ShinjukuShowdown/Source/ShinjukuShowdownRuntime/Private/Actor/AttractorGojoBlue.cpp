@@ -10,6 +10,7 @@
 #include "Engine/World.h"
 #include "MoverLibrary/MoverAuthorityLibrary.h"
 #include "MoverMode/Attraction/YanAttractionState.h"
+#include "MoverMode/Attraction/ChaosAttractionMode.h"
 #include "Net/UnrealNetwork.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AttractorGojoBlue)
@@ -47,7 +48,7 @@ float AAttractorGojoBlue::GetAttractRadius_Implementation() const
 
 bool AAttractorGojoBlue::Launch(float ChargeAlpha)
 {
-	if (!HasAuthority() || bLaunched || !GetInstigator() || !FMath::IsFinite(ChargeAlpha))
+	if (!HasAuthority() || bLaunched || !GetInstigator() || !GetInstigator()->FindComponentByClass<UChaosMoverBackendComponent>() || !FMath::IsFinite(ChargeAlpha))
 	{
 		return false;
 	}
@@ -159,23 +160,27 @@ void AAttractorGojoBlue::HandlePawnOverlap(UPrimitiveComponent* OverlappedCompon
 		return;
 	}
 	UMoverComponent* Mover = Pawn->FindComponentByClass<UMoverComponent>();
-	if (!Mover || !Pawn->FindComponentByClass<UChaosMoverBackendComponent>())
+	if (!Mover || !Pawn->FindComponentByClass<UChaosMoverBackendComponent>() || !Mover->FindMovementMode(UChaosAttractionMode::StaticClass()))
 	{
 		return;
 	}
 	CapturedMover    = Mover;
+	if (!UpdateCapturedMovement(GetActorLocation()))
+	{
+		CapturedMover.Reset();
+		return;
+	}
 	bHasCapturedPawn = true;
 	CaptureSphere->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	AttachToComponent(Pawn->GetRootComponent(), FAttachmentTransformRules::KeepWorldTransform);
-	UpdateCapturedMovement(GetActorLocation());
 }
 
-void AAttractorGojoBlue::UpdateCapturedMovement(FVector TargetLocation)
+bool AAttractorGojoBlue::UpdateCapturedMovement(FVector TargetLocation)
 {
 	UMoverComponent* Mover = CapturedMover.Get();
 	if (!Mover)
 	{
-		return;
+		return false;
 	}
 	FYanAttractionSettings Settings;
 	Settings.SourceId       = static_cast<int32>(GetUniqueID());
@@ -191,7 +196,7 @@ void AAttractorGojoBlue::UpdateCapturedMovement(FVector TargetLocation)
 	Settings.Radius         = 1.0f;
 	Settings.InnerRadius    = 0.0f;
 	Settings.DurationMs     = bAutonomous ? FMath::Max(GetLifeSpan(), 0.01f) * 1000.0f : FMath::Max(AttractionRefreshInterval, 0.01f) * 5000.0f;
-	UMoverAuthorityLibrary::RefreshRadialAttraction(Mover, Settings, false);
+	return UMoverAuthorityLibrary::RefreshRadialAttraction(Mover, Settings, false);
 }
 
 void AAttractorGojoBlue::ReleaseCapturedPawn()

@@ -8,13 +8,12 @@ class UGameplayAbility_StartControlBlue : UYanGameplayAbility
 
 	//~Begin UGameplayAbility Interface
 	UFUNCTION(BlueprintOverride)
-	void ActivateAbility()
+	void ActivateAbilityFromEvent(FGameplayEventData EventData)
 	{
-		// TODO:: 由于as脚本对Gamefeature支持不够， Identifier 'UAimControlComponent' is not a data type 
-		/*UAimControlComponent Control = UAimControlComponent::FindOrAdd(Cast<APawn>(GetAvatarActorFromActorInfo()));
-		ControlledBlue = Control == nullptr ? nullptr : Cast<AMoverAttractionActor>(Control.GetControlledActor());*/
-		if (ControlledBlue == nullptr || !ControlledBlue.IsAimControlled())
+		ControlledBlue = Cast<AMoverAttractionActor>(EventData.OptionalObject);
+		if (!IsValid(ControlledBlue) || ControlledBlue.GetOwner() != GetAvatarActorFromActorInfo() || !ControlledBlue.IsAimControlled())
 		{
+			ControlledBlue = nullptr;
 			EndAbility();
 			return;
 		}

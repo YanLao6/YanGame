@@ -22,6 +22,9 @@ struct FAimControlInputs : public FMoverDataStructBase
 	UPROPERTY()
 	FVector AimCameraOffset = FVector::ZeroVector;
 
+	UPROPERTY()
+	FRotator AimCameraRotation = FRotator::ZeroRotator;
+
 	//~Begin FMoverDataStructBase Interface
 	UE_API virtual FMoverDataStructBase* Clone() const override;
 	UE_API virtual bool                  NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess) override;
