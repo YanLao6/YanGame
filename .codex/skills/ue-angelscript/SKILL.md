@@ -35,6 +35,8 @@ Follow [YanGame validation scope](../ue-testing-debugging/SKILL.md#yangame-valid
 
 For `AddUFunction` callbacks, consult the dynamic-delegate signature guidance in `references/03-pitfall-diagnostics.md`. Compilation does not prove runtime compatibility; exercise bindings only when runtime verification is explicitly requested.
 
+For Rider API searches or inconclusive tool results, use [rider-mcp-memory](../rider-mcp-memory/SKILL.md).
+
 For Rider debug launches blocked by AS startup errors, use [startup diagnostics hook](references/startup-error-hook.md). It documents the external log monitor, hook activation, compact diagnostics, and the boundary between live detection and verified automatic callback delivery.
 
 ```
@@ -72,7 +74,8 @@ When starting a new task:
 | Set up new UE-AS project | `01-language-and-setup.md` |
 | Write AS classes / override functions | `01-language-and-setup.md` § ScriptName rules |
 | Add DataTable + Registry + GM commands | `04-architecture-patterns.md` + `05-workflow-sops.md` § Registry Expansion |
-| Build a new pipeline (GAS / items / events) | `04-architecture-patterns.md` § Spike methodology |
+| GAS Ability lifecycle, ending, actor info or event activation | `references/08-gas-integration.md` |
+| Build a new pipeline (items / events) | `04-architecture-patterns.md` § Spike methodology |
 | Create UI widgets | `07-ui-and-commonui.md` |
 | Network replication / RPC | `02-ue-integration.md` § Networking |
 | Migrate HTML prototype to UE | `05-workflow-sops.md` § HTML-to-UE Migration |

@@ -1,5 +1,7 @@
 # Pitfall Diagnostics & Decision Trees
 
+Follow [YanGame validation scope](../../ue-testing-debugging/SKILL.md#yangame-validation-scope). Reload, restart and runtime checks below require the applicable authorized scope; diagnose with current bindings and build results first.
+
 ## 动态委托引用参数
 
 **症状**：脚本编译或加载成功，但 `AddUFunction` 报 `Specified function is not compatible with delegate function`；日志中的 delegate 参数是 `const Struct&in`，Attempted Bind 却是传值。
@@ -25,19 +27,19 @@ When AS compiler reports `"No matching signatures"` or `"Use name X instead"`:
 │   └─ NO  → Continue
 │
 ├─ Call form is TypeName::Fn(...) and TypeName ends with Statics/Library?
-│   └─ YES → Change to namespace form: strip U + suffix → Xxx::Fn(). (FAMILY-1)
+│   └─ YES → Look up the exported namespace and exact signature. (FAMILY-1)
 │   └─ NO  → Continue
 │
-├─ Was the C++ function signature changed in the last hour?
-│   └─ YES → Three-Step Strong Sync: Build → Close Editor → Reopen. (Reflection lag)
+├─ Does the loaded binding differ from a recently changed C++ signature?
+│   └─ YES → Check build/load state and the authorized validation scope. (PITFALL-8)
 │   └─ NO  → Continue
 │
 ├─ Does the function have meta=(WorldContext="XX")?
-│   └─ YES → Refactor to explicit parameters (ASC/PC/PS). (WorldContext hidden in AS)
+│   └─ YES → Inspect implicit context parameters before changing the interface. (PITFALL-9)
 │   └─ NO  → Continue
 │
 ├─ Is it a protected UFUNCTION?
-│   └─ YES → Find public wrapper or use NonInstanced workaround.
+│   └─ YES → Check exported name and caller access; do not change instancing. (PITFALL-11)
 │   └─ NO  → Check AS plugin source / community channels for new edge case.
 ```
 
@@ -84,16 +86,13 @@ UMySubsystem Sub = GameInstance.GetSubsystemByClass(UMySubsystem::StaticClass())
 
 **Symptom**: `Identifier 'FMyStruct' is not a data type`
 **Root Cause**: C++ USTRUCT must be `USTRUCT(BlueprintType)` AND module must be recompiled
-**Fix**: After adding/modifying USTRUCT:
-1. VS Build (Development Editor Win64)
-2. Editor: `Angelscript.Reload` or restart editor
-3. Then check AS errors (old reflection data until step 1-2 complete)
+**Fix**: Check the module loading phase, exported type and build result. Follow the project validation scope for C++ compilation. A script reload does not itself load new native reflection; report any required restart as pending until authorized.
 
 ## PITFALL-5: Reload AngelScript Menu Missing
 
 **Symptom**: Tools → AngelScript submenu has no Reload option
 **Fix**: Use console command `Angelscript.Reload` or `as.reload`. Three reload paths:
-1. Console command (best after C++ changes)
+1. Console command for script reload; it does not establish that new native reflection was loaded
 2. Save .as file in VSCode (plugin auto-pushes — best for daily dev)
 3. Restart editor (nuclear option)
 
@@ -115,14 +114,9 @@ Then use module-root-relative paths: `#include "SubDir/MyHeader.h"`
 
 **Symptom**: New UFUNCTION added in C++ but AS reports "No matching signatures"
 **Root Cause**: AS IntelliSense depends on compiled .dll reflection metadata, not header files
-**Fix** (Three-Step Strong Sync):
-1. VS Build — confirm new .cpp compiled + linked
-2. Close Unreal Editor completely (not just PIE stop)
-3. Reopen Editor — AS plugin loads fresh reflection
+**Diagnosis**: Compare the current exported API with the intended declaration, the target build result, and the loaded module/database state. A generated-file timestamp alone does not prove which binary the editor loaded. Missing types can also come from GameFeature load order or export rules.
 
-**Diagnostic trick**: Check `Intermediate/Build/.../<Class>.generated.h` timestamp > .h timestamp
-(UHT ran), AND `Binaries/Win64/UnrealEditor-<Project>.dll` timestamp > Intermediate (actually
-compiled). Both true + still errors = editor not restarted.
+If new reflection needs an editor restart, explain that requirement and follow [YanGame validation scope](../../ue-testing-debugging/SKILL.md#yangame-validation-scope); do not restart solely because a signature lookup failed.
 
 ## PITFALL-9: WorldContextObject Hidden in AS Signatures
 
@@ -147,13 +141,11 @@ as unknown → variable flagged uninitialized. **It's a cascade from signature e
 1. First fix any `No matching signatures` in the same block → warning auto-disappears
 2. Only if no signature errors: add explicit initializer (`bool bOk = false;`)
 
-## PITFALL-11: K2_EndAbility Not Accessible in AS
+## PITFALL-11: Ability Ending Name and Access
 
-**Symptom**: `No matching signatures to 'K2_EndAbility()'`
-**Root Cause**: `UGameplayAbility::K2_EndAbility` is `protected UFUNCTION`. AS binding
-only exposes public UFUNCTIONs.
-**Fix**: For early/stub GAs, use `NonInstanced` policy (activation returns = auto-end).
-For advanced: create C++ base class with `public UFUNCTION void EndAbilityFromAS()` wrapper.
+**Symptom**: `No matching signatures to 'K2_EndAbility()'`.
+
+Check the exported script name and the calling context. The current project uses `EndAbility()` from derived Abilities. A protected C++ declaration is not proof that the operation has no script binding. Returning from activation does not automatically end a NonInstanced Ability. See [GAS lifetime and bindings](08-gas-integration.md#ability-lifetime-and-script-bindings) before changing instancing or adding a wrapper.
 
 ## PITFALL-12: GameInstanceSubsystem as WorldContext — ASC Resolution Fails
 
@@ -169,7 +161,7 @@ APlayerController PC = Gameplay::GetPlayerController(0);
 ## Meta-Tips
 
 - **T1**: "No matching signatures" → first check FAMILY-1/3 writing rules (zero cost),
-  then check Three-Step Strong Sync, then check WorldContext. Never debug in reverse order.
+  then inspect current bindings, build/load state and implicit parameters before changing interfaces.
 - **T2**: AS error messages are literal and precise. "Use name X instead" = X is the answer.
 - **T3**: Diagnosis priority: VSCode AS errors > C++ Build errors > UE runtime log
 - **T4**: Every time `No matching signatures` appears with `may not be initialized`,

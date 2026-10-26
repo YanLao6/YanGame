@@ -1,6 +1,9 @@
 ---
 name: ue-editor-tools
-description: "Use when extending the Unreal Editor from C++ with detail customizations, editor utility widgets, menus, editor modes, asset definitions or editor subsystems. Also use when the user mentions 'IDetailCustomization', 'IPropertyTypeCustomization', 'CustomizeDetails', 'RegisterCustomClassLayout', 'IDetailLayoutBuilder', 'AddCustomRow', 'IPropertyHandle', 'UToolMenus', 'ExtendMenu', 'FToolMenuEntry', 'UEditorUtilityWidget', 'Blutility', 'UAssetActionUtility', 'UEditorSubsystem', 'UEdMode', 'UAssetDefinition', 'UFactory', 'FScopedTransaction', or 'editor module'. For Slate fundamentals, see ue-ui-umg-slate; for Build.cs wiring, see ue-module-build-system."
+type: reference
+tags: [unreal, editor, assets, python]
+requires: []
+description: "Use for editor Python asset reads, edits and persistence checks, or when extending the Unreal Editor from C++ with detail customizations, editor utility widgets, menus, editor modes, asset definitions or editor subsystems. Also use when the user mentions 'IDetailCustomization', 'IPropertyTypeCustomization', 'CustomizeDetails', 'RegisterCustomClassLayout', 'IDetailLayoutBuilder', 'AddCustomRow', 'IPropertyHandle', 'UToolMenus', 'ExtendMenu', 'FToolMenuEntry', 'UEditorUtilityWidget', 'Blutility', 'UAssetActionUtility', 'UEditorSubsystem', 'UEdMode', 'UAssetDefinition', 'UFactory', 'FScopedTransaction', or 'editor module'. For Slate fundamentals, see ue-ui-umg-slate; for Build.cs wiring, see ue-module-build-system."
 metadata:
   version: "2.0.0"
   engine: "5.8"
@@ -20,6 +23,7 @@ Identify the area from the request and the codebase. Ask only when two plausible
 
 | Request is about… | Go to |
 |---|---|
+| Python properties, struct editing, dirty state and save/reload verification | [Python asset editing](references/python-asset-editing.md) |
 | Creating the editor module, Build.cs, registration lifecycle | [Editor Module Setup](#editor-module-setup) |
 | Custom property panel for a class or struct | [Detail Customizations](#detail-customizations) |
 | UMG panel run inside the editor, right-click asset/actor actions | [Editor Utility Widgets and Scripted Actions](#editor-utility-widgets-and-scripted-actions) |

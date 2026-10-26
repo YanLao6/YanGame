@@ -1,5 +1,7 @@
 # Workflow SOPs for UE + AngelScript Projects
 
+Apply only the workflow relevant to the task. [YanGame validation scope](../../ue-testing-debugging/SKILL.md#yangame-validation-scope) governs all build, reload, restart and runtime verification actions below; a recipe does not authorize expanding that scope.
+
 ## 1. Session Onboarding SOP
 
 Every new session should follow this sequence:
@@ -43,7 +45,7 @@ struct FMyRow : public FTableRowBase
     // ... other fields
 };
 ```
-Then: Three-Step Strong Sync (Build → Close Editor → Reopen)
+Then: compile within the project validation scope and inspect exported reflection. Record any required editor restart as pending unless authorized.
 
 ### Step 3: CSV Data
 - First column = `Name` (UE DataTable primary key)
@@ -85,10 +87,10 @@ For first-time pipeline validation (GAS / items / events / quests):
 
 1. **Placeholder decision**: Check 3 conditions for placeholder reuse
 2. **Naming plan**: Three-consistent DA naming
-3. **Stub executor**: Log-only, NonInstanced if GA
+3. **Stub executor**: Choose GA instancing for its state/tasks and explicitly end completed work; see [GAS lifecycle](08-gas-integration.md#ability-lifetime-and-script-bindings)
 4. **DA assets**: Create N DAs with unique keys, shared executor
 5. **GM three-piece**: grant / fire / revoke commands
-6. **Acceptance matrix**: 7 test cases (3 positive + 4 negative)
+6. **Acceptance coverage**: Select relevant grant, activation, failure and cleanup cases; run them only within authorized runtime scope
 7. **Upgrade plan**: Document per-instance upgrade path
 
 ## 5. Bug Fix SOP
@@ -97,10 +99,10 @@ When encountering errors in UE+AS:
 
 1. **Classify symptom** against diagnostic decision tree
 2. **Check zero-cost rules first**: FAMILY-1/3 naming (free to fix)
-3. **Then check build pipeline**: Three-Step Strong Sync
+3. **Then check build/load state**: Compare current bindings with the build result; follow the project validation scope
 4. **Then check design issues**: WorldContext, protected UFUNCTION, etc.
 5. **Fix with minimal scope**: Only change necessary files
-6. **Regression verify**: Run related GM commands, check for new issues
+6. **Regression verify**: Perform authorized checks; runtime GM calls remain pending unless included in scope
 7. **Capture insight**: If the bug reveals a new pattern, document it
 
 ## 6. HTML-to-UE Migration SOP

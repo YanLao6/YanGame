@@ -53,6 +53,8 @@ Choose events from the configured trigger state machine. `Started` begins evalua
 
 After asset edits, read back properties, mappings and references, and verify persistence after save/reopen. Runtime acceptance should cover intended trigger timing, alternate device/rebinding where relevant, context conflicts, held-key context switches, feature deactivate/reactivate, and possession changes without duplicate callbacks or stuck state. Use `ShowDebug EnhancedInput` to inspect the actual local player. Input injection can test evaluation but does not prove physical device or rebinding behavior. Report static inspection, asset readback and PIE results separately; documentation-only edits do not require a C++ build.
 
+For Python-based IA/IMC edits, follow [Python asset editing and persistence](../ue-editor-tools/references/python-asset-editing.md), especially the distinction between changing mappings and saving a dirty package.
+
 ### Monolith MCP (Editor-Side Workflow)
 
 For asset discovery and reference tracing, read [Monolith project search](../../../Plugins/Monolith/Skills/unreal-project-search/unreal-project-search.md). Check `monolith_status`, discover the `project` and `input` namespaces, and obtain action schemas through `describe_query` before calling them. Select the discovered operations for IA/IMC inspection or edits; do not invent operation names. Read back every write. If the available schema cannot express an operation, describe the editor procedure and leave that validation explicitly pending. Follow the project offline-query fallback when the editor is unavailable.

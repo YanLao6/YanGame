@@ -1,5 +1,7 @@
 # Architecture Patterns for UE + AngelScript
 
+Runtime verification examples below apply only within the authorized scope. Follow [YanGame validation scope](../../ue-testing-debugging/SKILL.md#yangame-validation-scope) for compilation, reloads and editor restarts.
+
 ## 1. Three Architecture Red Lines
 
 ### R1: Data-Driven
@@ -74,7 +76,7 @@ DataAsset directory / prefix / Id must be three-way consistent:
 | Full Path | `/Game/<Project>/Data/<PluralDir>/DA_<Abbr>_<Id>.DA_<Abbr>_<Id>` |
 
 ### Acceptance Matrix (PATTERN-3)
-Minimum evidence for pipeline PASS = 6 log entries (3 positive + 3 negative):
+Example runtime cases for a grant/fire/revoke pipeline; select those relevant to the implementation, without a fixed count:
 
 | Case | Command | Expected | Validates |
 |------|---------|----------|-----------|
@@ -85,8 +87,7 @@ Minimum evidence for pipeline PASS = 6 log entries (3 positive + 3 negative):
 | VN-2 | grant \<unknown\> | NOT FOUND | Registry defensive lookup |
 | VN-3 | revoke after revoke | Cleared=0 | Revoke idempotency |
 
-**Key Insight**: Negative path testing ≥ positive path testing. Positive paths only
-prove happy path works; negative paths prove routing/state/boundaries are correct.
+Include relevant failure and cleanup paths as well as successful execution. Case counts alone do not establish coverage.
 
 ### Incremental Upgrade (PATTERN-4)
 Never batch-replace all placeholders at once. Upgrade one instance at a time:
@@ -102,7 +103,7 @@ Standard flow for adding a new data type to a UE+AS project:
 
 ```
 Phase 1: C++ Row Struct    → Add USTRUCT(BlueprintType) to DataRows.h
-Phase 2: Three-Step Sync   → VS Build → Close Editor → Reopen
+Phase 2: Compile          → Follow project validation scope; inspect loaded bindings
 Phase 3: CSV Data          → Prepare CSV matching struct fields
 Phase 4: Import DataTable  → Content Browser import, verify rowCount
 Phase 5: AS Registry       → Create Subsystem with Find/GetAllIds API

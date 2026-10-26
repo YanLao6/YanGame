@@ -1,98 +1,47 @@
-# GAS (Gameplay Ability System) Integration with AngelScript
+# GAS Integration with AngelScript
 
-## 1. AngelscriptGAS Plugin Overview
+Use the project's existing Ability base and ASC ownership model. In YanGame this normally means `UYanGameplayAbility` and the PlayerState-owned ASC. The engine binding layer is `UAngelscriptGASAbility`; adding a native wrapper is not a prerequisite for writing an Ability.
 
-The AngelscriptGAS plugin provides AS bindings for UE's Gameplay Ability System.
-Key class: `UAngelscriptGASAbility` — AS-friendly base for Gameplay Abilities.
+## Ability lifetime and script bindings
 
-## 2. Basic GA Pattern (Stub / Log-Only)
+Returning from `ActivateAbility()` does not automatically end an Ability, including a `NonInstanced` Ability. Choose instancing for the state and tasks the Ability owns, not as an ending workaround. A stateful toggle normally needs an instance; a completed one-shot explicitly ends.
+
+Minimal lifecycle example, not a cost/cooldown or network-policy template:
 
 ```angelscript
-class UGA_MyAbility : UAngelscriptGASAbility
+class UAbility_LifecycleExample : UYanGameplayAbility
 {
-    // Use NonInstanced for early/stub phase — activation returns = auto-end
-    default InstancingPolicy = EGameplayAbilityInstancingPolicy::NonInstanced;
-    default NetExecutionPolicy = EGameplayAbilityNetExecutionPolicy::LocalPredicted;
+    default InstancingPolicy = EGameplayAbilityInstancingPolicy::InstancedPerActor;
 
     UFUNCTION(BlueprintOverride)
-    void ActivateAbility()  // Note: NO K2_ prefix!
+    void ActivateAbility()
     {
-        Print(f"[GA_MyAbility] Activated");
-        // NonInstanced: function return = ability ends automatically
+        EndAbility();
     }
 }
 ```
 
-## 3. ASC Resolution Chain
+The current project uses the script name `EndAbility()`. A failure to resolve `K2_EndAbility()` does not prove the operation is unavailable. Distinguish the C++ declaration, exported script name/signature, and access from the actual caller. Protected access from a derived Ability and access through an unrelated object are different cases. Consult current bindings and compile diagnostics before introducing a wrapper or changing instancing.
 
-Standard path from any context to AbilitySystemComponent:
+Use `ActivateAbilityFromEvent` when activation needs a GameplayEvent payload, and configure the matching Ability trigger. Check the exported parameter signature. For task delegates, also check reference direction and actual callback compatibility; compilation alone does not execute the binding.
 
-```angelscript
-APlayerController PC = Gameplay::GetPlayerController(0);
-// C++ static helper:
-//   PC → GetPlayerState<APlayerState>()
-//   → Cast<IAbilitySystemInterface>(PS)
-//   → GetAbilitySystemComponent()
-UAbilitySystemComponent ASC = MyGASStatics::GetASCFromPC(PC);
-```
+## ASC and routing
 
-**Prerequisites**:
-- GameMode.PlayerStateClass → custom base with IAbilitySystemInterface
-- PlayerState constructs and owns the UAbilitySystemComponent
-- PIE must have a local player (menu/empty map → PC is null → returns nullptr)
+- Inside an Ability, prefer actor-info accessors, including `GetAbilitySystemComponentFromActorInfo()`. Do not find player index zero to identify the activating player.
+- Outside an Ability, resolve the ASC from the relevant gameplay actor and the project's ownership contract. A local PlayerController is not a prerequisite for server-side GAS.
+- Reuse configured AbilitySets, InputConfig/InputTags and existing input dispatch. `TryActivateAbilitiesByTag` matches Ability asset tags, not spec dynamic source tags. Use the existing input routing when those dynamic tags represent input; do not add a second spec scanner by default.
+- Use a spec handle when identifying a particular granted spec, and a class/tag when that is the intended identity. No general `FGameplayAbilitySpecHandle` instability has been established for this project. Check the specific exported API and handle lifetime if a call fails.
 
-## 4. C++ Static Library Design for AS
+For static helpers, inspect the exported namespace and implicit parameters rather than mechanically stripping every C++ suffix. Verify the current WorldContext binding before changing a public interface. Add a native helper only when an actual missing operation and a stable ownership boundary justify it.
 
-### Rule: Explicit Parameters, No WorldContext
-```cpp
-// ❌ Don't — WorldContext hidden in AS, breaks resolution
-UFUNCTION(BlueprintCallable, meta=(WorldContext="WCO"))
-static bool GrantAbility(const UObject* WCO, FString AssetPath);
+## Validation and evidence
 
-// ✅ Do — explicit, works everywhere in AS
-UFUNCTION(BlueprintCallable)
-static bool GrantAbility(UAbilitySystemComponent* ASC, FString AssetPath);
-```
+Follow [YanGame validation scope](../../ue-testing-debugging/SKILL.md#yangame-validation-scope). A C++ change does not itself authorize restarting the editor, invoking an Ability, or running PIE. Diagnose stale reflection using the build result, loaded module and current binding database; record any required restart as pending outside the authorized scope.
 
-### AS Namespace Convention
-```cpp
-// C++ class name:
-class UMyGASStatics : public UBlueprintFunctionLibrary { ... };
+For a scoped runtime check, cover the relevant lifecycle: grant, activation, input/event delivery, cancellation/end cleanup and removal. Select cases from the actual behavior; there is no mandatory number of cases or requirement to add GM commands. Report compilation, saved asset readback and runtime evidence separately.
 
-// AS call: MyGAS::GrantAbility(ASC, Path)
-// (Strip U + Statics → MyGAS::)
+Local evidence, checked against UE 5.8 on 2026-10-27:
 
-// Always add header comment:
-// AngelScript namespace: MyGAS::
-```
-
-## 5. Known Blind Spots
-
-### protected UFUNCTION Not Visible
-`K2_EndAbility`, `K2_CancelAbility` are protected — AS can't call them.
-- **Workaround (early)**: Use NonInstanced, function return = auto-end
-- **Workaround (advanced)**: C++ base class with `public EndAbilityFromAS()` wrapper
-
-### FGameplayAbilitySpecHandle Instability
-Using Spec handles as function parameters/return values in AS can be unstable.
-Prefer Tag-based addressing over Handle-based.
-
-### DynamicSpecSourceTags vs Static AssetTags
-`ASC->TryActivateAbilitiesByTag(Container)` only matches Ability's static
-AssetTags (AbilityTags), **not** `Spec.GetDynamicSpecSourceTags()`.
-
-If routing keys are stored in DynamicSpecSourceTags (injected at grant time from DA),
-you must scan Specs manually by DynamicSpecSourceTags to find the matching Handle,
-then call `TryActivateAbility(Handle)`.
-
-## 6. GAS Pipeline Spike Checklist
-
-1. ✅ C++ static library with explicit ASC parameter (no WorldContext)
-2. ✅ Header comment: `// AngelScript namespace: Xxx::`
-3. ✅ AS GA class inherits `UAngelscriptGASAbility`
-4. ✅ Override `ActivateAbility` (no K2_ prefix)
-5. ✅ NonInstanced policy for stub phase
-6. ✅ Grant/Fire/Revoke GM commands registered
-7. ✅ Three-Step Strong Sync after any C++ change
-8. ✅ Acceptance matrix: 3 positive + 4 negative paths
-9. ✅ Verify DynamicSpecSourceTags routing if using DA-injected tags
+- `Engine/Plugins/Runtime/GameplayAbilities/Source/GameplayAbilities/Private/Abilities/GameplayAbility.cpp`: `CallActivateAbility`, `ActivateAbility` and `K2_EndAbility`; activation callback return is not a general auto-end path.
+- `Engine/Plugins/AngelscriptGAS/Source/Private/AngelscriptGASAbility.cpp`: detection of AngelScript activation overrides.
+- `Plugins/GameFeatures/ShinjukuShowdown/Script/Blue/GameplayAbility_UpBlue.as`: current `EndAbility()` and `WaitInputPress` use compiled in the editor. This is binding/compilation evidence, not proof of PIE behavior.
