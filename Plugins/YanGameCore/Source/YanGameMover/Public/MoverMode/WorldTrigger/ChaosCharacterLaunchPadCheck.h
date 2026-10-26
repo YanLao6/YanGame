@@ -11,7 +11,7 @@
 /**
  * UChaosCharacterLaunchPadCheck - 发射板：把输入包给出的速度叠加到角色上并切入空中模式。
  *
- * 由 FYanCharacterInputs::bWantsWorldLaunch 触发，速度直接取 WorldLaunchVelocity——
+ * 由 FWorldTriggerInputs::bWantsWorldLaunch 触发，速度直接取 WorldLaunchVelocity——
  * 它取决于发射板参数与 Pawn 朝向，物理线程访问不到 Actor，只信任发起端上传的值。
  * 效果（FYanWorldLaunchEffect）在 sim 内以可回滚方式入队，客户端预测与服务器重模拟得到同一结果；
  * 效果同时把请求序号记进 FYanWorldTriggerState，同一份输入包被多个物理步复用时不再重复触发。

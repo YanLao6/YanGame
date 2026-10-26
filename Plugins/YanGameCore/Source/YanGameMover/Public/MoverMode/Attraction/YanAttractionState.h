@@ -13,35 +13,48 @@ struct FYanAttractionSettings
 {
 	GENERATED_BODY()
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan|Mover|Attraction")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan")
 	int32 SourceId = 0;
 
 	UPROPERTY()
 	uint32 UpdateSequence = 0;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan|Mover|Attraction")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan")
 	FVector Location = FVector::ZeroVector;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan|Mover|Attraction")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan")
 	FVector CenterVelocity = FVector::ZeroVector;
 
 	UPROPERTY()
 	double SnapshotSimTimeMs = 0.0;
 
 	/** 未锁定时的作用半径；不大于零表示释放该来源。 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan|Mover|Attraction", meta = (ClampMin = "0", ForceUnits = "cm"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan", meta = (ClampMin = "0", ForceUnits = "cm"))
 	float Radius = 500.0f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan|Mover|Attraction", meta = (ClampMin = "0", ForceUnits = "cm"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan", meta = (ClampMin = "0", ForceUnits = "cm"))
 	float InnerRadius = 50.0f;
 
 	/** 外圈与内圈共用的期望速度上限，仍受角色飞行速度上限约束。 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan|Mover|Attraction", meta = (ClampMin = "0", ForceUnits = "cm/s"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan", meta = (ClampMin = "0", ForceUnits = "cm/s"))
 	float PullSpeed = 600.0f;
 
 	/** 未捕获来源的刷新租期，同时限制旧中心速度的外推时间。 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan|Mover|Attraction", meta = (ClampMin = "1", ForceUnits = "ms"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan", meta = (ClampMin = "1", ForceUnits = "ms"))
 	float DurationMs = 150.0f;
+
+	/** 直接操控仍使用同一 Authority action 和来源仲裁；不再按到中心的距离判断捕获。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan")
+	bool bDirectControl = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan")
+	bool bAutonomous = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan")
+	FVector DirectVelocity = FVector::ZeroVector;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan", meta = (ClampMin = "0"))
+	float Acceleration = 1000.0f;
 
 	/** 将中心快照外推至模拟时间；刷新中断后停止外推。 */
 	UE_API FVector GetCenter(double SimTimeMs) const;

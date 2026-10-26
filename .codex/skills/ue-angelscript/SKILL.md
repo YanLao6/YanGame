@@ -31,7 +31,11 @@ business logic.
 
 ## Knowledge Architecture
 
-涉及 `AddUFunction` 回调时，阅读 `references/03-pitfall-diagnostics.md` 的“动态委托引用参数”，并验证实际绑定；脚本编译不能覆盖运行时委托兼容性。
+Follow [YanGame validation scope](../ue-testing-debugging/SKILL.md#yangame-validation-scope): default to compilation verification only. This takes precedence over the restart and runtime-check recipes in this skill and its references.
+
+For `AddUFunction` callbacks, consult the dynamic-delegate signature guidance in `references/03-pitfall-diagnostics.md`. Compilation does not prove runtime compatibility; exercise bindings only when runtime verification is explicitly requested.
+
+For Rider debug launches blocked by AS startup errors, use [startup diagnostics hook](references/startup-error-hook.md). It documents the external log monitor, hook activation, compact diagnostics, and the boundary between live detection and verified automatic callback delivery.
 
 ```
 references/
@@ -77,8 +81,7 @@ When starting a new task:
 
 ### Key Rules (Always in Context)
 
-1. **Three-Step Strong Sync**: After any C++ reflection change (USTRUCT/UFUNCTION/UENUM),
-   always: VS Build → Close Editor → Reopen Editor. AS only loads reflection at startup.
+1. **Reflection visibility**: C++ reflection changes (USTRUCT/UFUNCTION/UENUM) require a fresh editor session before AS can consume them. Default validation stops at compilation; do not close/reopen the editor automatically. Report that reflection visibility in AS remains unverified until a requested restart/runtime check.
 
 2. **ScriptName Normalization**: AS renames UE reflection exports:
    - `UBlueprintFunctionLibrary` subclasses → namespace (`UGameplayStatics` → `Gameplay::`)

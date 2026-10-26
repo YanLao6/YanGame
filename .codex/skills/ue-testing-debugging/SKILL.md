@@ -17,12 +17,14 @@ This skill owns logging, assertions, automation/functional testing, console comm
 
 ## Context
 
-### YanGame 验证范围
+### YanGame validation scope
 
-- 小范围修改先做符号与接口审查，再选择必要的验证。纯 AngelScript 修改使用脚本重载及实际调用验证，无须启动 C++ 构建。
+- **Default to compilation verification only unless the user explicitly specifies a broader validation scope.** A request to implement or fix gameplay does not by itself authorize cold-start validation, asset inspection scripts, automation tests, PIE, multiplayer, profiling, or starting/restarting the editor for verification. Do not run these automatically because another skill lists them as acceptance checks.
+- For pure AngelScript changes, use script compilation/reload in an already running editor; do not run a C++ build. If script compilation is unavailable, report that boundary instead of launching an editor or commandlet. Reload does not authorize invoking abilities or exercising callbacks.
+- Documentation-only changes require a text review, not an engine build or runtime check.
 - C++ 修改明确指定 `YanGameEditor Win64 Development` 和 `YanGame.uproject`，使用增量构建。当前 Rider `build_solution_start` 曾启动整个引擎解决方案；未确认其目标限定能力前，不用它验证项目小改动。
 - 查看构建实际 target。出现本次无关的引擎测试或工具 target 时立即停止；工具没有取消接口就请求用户在 IDE 停止，不能反复杀子进程，让调度器继续启动下一目标。
-- 动态委托的兼容性在 `AddUFunction` 执行时检查。C++ 判定测试和脚本加载成功不能代替绑定验证；须实际创建技能实例、执行绑定，并检查 `Angelscript: Error`。报告分别说明构建、脚本加载、运行时绑定和玩法验证的覆盖范围。
+- Dynamic delegate compatibility is checked when `AddUFunction` runs. Compilation does not prove runtime binding or gameplay behavior. Perform actual binding checks only within an explicitly requested runtime-validation scope; otherwise report them as unverified.
 - 验证结束回读日志，不能仅凭进程退出码或自动化测试 `Success` 忽略同次运行的脚本错误。
 
 Read `.agents/ue-project-context.md` if it exists (module names, conventions, enabled plugins, GAS/networking setup). Do not stop if it is missing. Identify the area from the request and the codebase; ask only when two plausible readings would produce different code.

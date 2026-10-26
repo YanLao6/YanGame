@@ -524,6 +524,12 @@ GAS configuration is a `UDeveloperSettings` class: `UGameplayAbilitiesDeveloperS
 
 ## Monolith MCP (Editor-Side Workflow)
 
+### Unavailable action
+
+`gas_query.batch_create_effects` is unavailable for project workflows; do not call it until its configuration persistence and warning propagation have been verified. In YanGame with Monolith 0.23.0, a two-effect inline-spec request returned success while read-back showed empty modifiers and a missing period setting. The request used the unsupported magnitude type `ScalableFloat`; the cause of the missing period was not isolated. This observation does not establish that every batch request fails.
+
+Use `create_gameplay_effect`, then individual configuration actions such as `set_period` and `add_modifier`, followed by `get_gameplay_effect` read-back. The verified magnitude type for `add_modifier` is `scalable_float`, not `ScalableFloat`. Discover the current schemas before calling; confirm Blueprint compile status and saved assets after configuration.
+
 Use this when the task is to inspect or edit assets in the running editor through the Monolith MCP, rather than to write C++. The routed documents are the authority and ship with the plugin, so they track the installed Monolith version. Read the document in full, including the reference files it links (paths are relative to that document).
 
 - Scope: abilities, attribute sets, gameplay effects, ASC setup, gameplay tags, gameplay cues, targeting, input binding, runtime inspection, project scaffolding.

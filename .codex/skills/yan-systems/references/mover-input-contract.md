@@ -2,6 +2,16 @@
 
 `FYanCharacterInputs` is the channel for a locally controlled Ability's own movement intent. Field docs live in `Plugins/YanGameCore/Source/YanGameMover/Public/YanMoverDataModelTypes.h`; this file keeps only the rules. Movement imposed on another pawn uses server-authored ChaosMover actions; it must not overwrite that pawn's uploaded input.
 
+## Input ownership
+
+The input collection contains independent `FMoverDataStructBase` blocks:
+
+- `FYanCharacterInputs` (`YanGameMover`): character movement Ability intents.
+- `FWorldTriggerInputs` (`YanGameMover/WorldTrigger`): launch-pad and teleporter requests, written by `UYanWorldTriggerInputComponent`. Request IDs retain rollback-safe duplicate suppression in `FYanWorldTriggerState`.
+- `FAimControlInputs` (`ShinjukuShowdownRuntime/Components`): aim-control presence, throttle and Pawn-relative camera offset, written by `UAimControlComponent` in the same gameplay module. The server clamps the offset and validates throttle before deriving the target.
+
+Producers write only their own block; consumers must tolerate a missing block. The core movement module must not depend on the gameplay module. Each block owns serialization, reconciliation, interpolation and merge behavior. Input wire layouts must match between clients and servers.
+
 ## Hard constraints
 
 - **Single writer.** Only a locally controlled `UMoverInputAbility` subclass writes, inside `ProduceMoverInput`. `ProduceInput` runs on the local end only; the server replays the replicated struct for remote pawns.

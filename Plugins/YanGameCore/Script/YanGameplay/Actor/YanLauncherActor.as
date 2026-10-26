@@ -128,7 +128,7 @@ class AYanLauncherActor : AActor
 
 	UFUNCTION()
 	private void HandleBeginOverlap(UPrimitiveComponent OverlappedComponent, AActor OtherActor,
-		UPrimitiveComponent OtherComp, int OtherBodyIndex, bool bFromSweep, const FHitResult&in Hit)
+	UPrimitiveComponent OtherComp, int OtherBodyIndex, bool bFromSweep, const FHitResult&in Hit)
 	{
 		APawn OtherPawn = Cast<APawn>(OtherActor);
 		if (OtherPawn == nullptr || Cast<AAIController>(OtherPawn.Controller) != nullptr)
@@ -150,7 +150,7 @@ class AYanLauncherActor : AActor
 		// 意图只能由本地受控端写进输入包；远端玩家的弹射由其自己的输入包送达，服务器不替它施力
 		if (OtherPawn.IsLocallyControlled())
 		{
-			UYanWorldTriggerInputComponent TriggerInput = UYanWorldTriggerInputComponent::FindOrAdd(OtherPawn);
+			UWorldTriggerInputComponent TriggerInput = UWorldTriggerInputComponent::FindOrAdd(OtherPawn);
 			if (TriggerInput != nullptr)
 			{
 				TriggerInput.RequestLaunch(ComputeLaunchVelocity(OtherPawn.GetActorForwardVector()));

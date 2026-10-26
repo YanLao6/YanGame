@@ -2,6 +2,10 @@
 
 Applies to: changing a Blueprint/WBP parent; moving a parent class between AngelScript and C++; porting Lyra types to local types.
 
+## Validation scope
+
+Follow [YanGame validation scope](../../ue-testing-debugging/SKILL.md#yangame-validation-scope). Default to compilation verification only. The editor restart, cold-load, asset readback and instance checks in this reference describe an explicitly requested migration-validation workflow; they are not automatic follow-up work after compiling. If that workflow was not requested, retain the old parent and state that asset persistence and runtime behavior are unverified. Asset edits required by the task still follow the project's write/readback contract; do not start an editor or commandlet solely to expand verification.
+
 ## Core rule: the old parent lives until the new parent is persisted
 
 Until reparent, save and on-disk readback are all done, the old parent must exist and load. Do not delete the `.as`, delete/rename the C++ class, or unload the module. If it disappears first, the asset loses its parent at load time:
@@ -56,7 +60,7 @@ Blueprint variables sharing a name with a new-parent member are renamed `Name_0`
 6. After the cold load passes, start the editor and do A steps 2, 4, 5 to persist the new parent.
 7. `grep -rl --include=*.uasset --include=*.umap "<old path>" Content Plugins` shows no remaining references → the redirect may be removed (keeping it is harmless).
 
-## Verification (all four)
+## Explicitly requested migration verification (all four)
 
 - **In editor:** `blueprint_query get_parent_class` returns the new path and `status` is `UpToDate`.
 - **On disk:** uasset timestamp updated; `strings -n 6 <uasset> | grep <old path>` returns 0; `Class'<new path>'` present.

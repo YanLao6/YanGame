@@ -113,7 +113,7 @@ For reflected project classes, use `UCLASS(MinimalAPI)` and the project conventi
 
 ### Project C++ Build Verification
 
-Follow the validation scope in root `AGENTS.md`. For C++ changes, invoke an incremental build of `YanGameEditor Win64 Development` for the current `YanGame.uproject` using the engine's `Build.bat`. A compile-only check does not verify linking. Pure AngelScript changes use script reload and actual invocation checks instead of a C++ build.
+Follow root `AGENTS.md`, explicit user instructions, and [YanGame validation scope](../ue-testing-debugging/SKILL.md#yangame-validation-scope). Default verification is compilation only. For C++ changes, invoke an incremental build of `YanGameEditor Win64 Development` for the current `YanGame.uproject` using the engine's `Build.bat`; a compile-only check does not verify linking. Pure AngelScript changes use compilation/reload in an already running editor instead of a C++ build. Actual invocation, cold starts, editor restarts and automation tests require an explicitly requested broader validation scope.
 
 ### Warnings and Compiler Flags
 

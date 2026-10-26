@@ -15,6 +15,7 @@ public class ShinjukuShowdownRuntime : ModuleRules
 				"GameplayAbilities",
 				"YanGameAbility",
 				"YanGameMover",
+				"Mover",
 				"GameplayTags",
 				"AngelscriptGAS",           // UModularGameplayAbility 的基类 UAngelscriptGASAbility
 				"ModularGameplayAbilities", // UModularGameplayAbility 作为公开头中的基类
@@ -29,7 +30,7 @@ public class ShinjukuShowdownRuntime : ModuleRules
 				"SlateCore",
 				"NetCore",      // FVector_NetQuantize 的序列化实现在 NetCore，import lib 不随 Engine 传递
 				"GameplayTasks",// UAbilityTask_WaitInputRelease
-				"Mover",
+				"EnhancedInput",
 				"ChaosMover",
 				"ModularGameplayExperiences" // UVerbMessageHelpers 解析 ASC
 			}

@@ -4,7 +4,7 @@
 #include "ChaosMover/ChaosMoverSimulation.h"
 #include "MoverEffect/YanWorldTriggerEffects.h"
 #include "MoverMode/WorldTrigger/YanWorldTriggerState.h"
-#include "YanMoverDataModelTypes.h"
+#include "WorldTrigger/WorldTriggerInputs.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ChaosCharacterLaunchPadCheck)
 
@@ -21,9 +21,9 @@ UChaosCharacterLaunchPadCheck::UChaosCharacterLaunchPadCheck(const FObjectInitia
 
 FTransitionEvalResult UChaosCharacterLaunchPadCheck::Evaluate_Implementation(const FSimulationTickParams& Params) const
 {
-	const FYanCharacterInputs* YanInputs = Params.StartState.InputCmd.InputCollection.FindDataByType<FYanCharacterInputs>();
-	if (YanInputs && YanInputs->bWantsWorldLaunch && !YanInputs->WorldLaunchVelocity.IsNearlyZero()
-	    && !FYanWorldTriggerState::IsLaunchConsumed(Params.StartState.SyncState, YanInputs->WorldLaunchRequestId))
+	const FWorldTriggerInputs* WorldInputs = Params.StartState.InputCmd.InputCollection.FindDataByType<FWorldTriggerInputs>();
+	if (WorldInputs && WorldInputs->bWantsWorldLaunch && !WorldInputs->WorldLaunchVelocity.IsNearlyZero()
+	    && !FYanWorldTriggerState::IsLaunchConsumed(Params.StartState.SyncState, WorldInputs->WorldLaunchRequestId))
 	{
 		return FTransitionEvalResult(TransitionToMode);
 	}
@@ -39,15 +39,15 @@ void UChaosCharacterLaunchPadCheck::Trigger_Implementation(const FSimulationTick
 		return;
 	}
 
-	const FYanCharacterInputs* YanInputs = Params.StartState.InputCmd.InputCollection.FindDataByType<FYanCharacterInputs>();
-	if (!YanInputs)
+	const FWorldTriggerInputs* WorldInputs = Params.StartState.InputCmd.InputCollection.FindDataByType<FWorldTriggerInputs>();
+	if (!WorldInputs)
 	{
 		return;
 	}
 
 	TSharedPtr<FYanWorldLaunchEffect> LaunchEffect = MakeShared<FYanWorldLaunchEffect>();
-	LaunchEffect->RequestId                 = YanInputs->WorldLaunchRequestId;
-	LaunchEffect->VelocityOrImpulseToApply  = YanInputs->WorldLaunchVelocity;
+	LaunchEffect->RequestId                 = WorldInputs->WorldLaunchRequestId;
+	LaunchEffect->VelocityOrImpulseToApply  = WorldInputs->WorldLaunchVelocity;
 	LaunchEffect->Mode                      = EChaosMoverVelocityEffectMode::AdditiveVelocity;
 	Simulation->QueueInstantMovementEffect_Internal(LaunchEffect);
 }

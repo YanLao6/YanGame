@@ -24,6 +24,46 @@ AMoverAttractionActor::AMoverAttractionActor()
 	PrimaryActorTick.bStartWithTickEnabled = false;
 }
 
+bool AMoverAttractionActor::Launch(float ChargeAlpha)
+{
+	return false;
+}
+
+void AMoverAttractionActor::ReleaseControl()
+{
+	StopControl();
+}
+
+bool AMoverAttractionActor::IsAimControlled() const
+{
+	return IsControlled();
+}
+
+AMoverAttractionActor* AMoverAttractionActor::SpawnCharged(APawn* Caster, TSubclassOf<AMoverAttractionActor> ActorClass, float ChargeAlpha)
+{
+	if (!Caster || !Caster->HasAuthority() || !ActorClass || ChargeAlpha < 0.0f || !FMath::IsFinite(ChargeAlpha))
+	{
+		return nullptr;
+	}
+	FVector Origin;
+	FVector Forward;
+	if (!UMoverQueryLibrary::GetOwnerViewLocationAndForward(Caster->FindComponentByClass<UMoverComponent>(), Origin, Forward))
+	{
+		return nullptr;
+	}
+	FActorSpawnParameters Params;
+	Params.Owner = Caster;
+	Params.Instigator = Caster;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	AMoverAttractionActor* Orb = Caster->GetWorld()->SpawnActor<AMoverAttractionActor>(ActorClass, Origin + Forward * 200.0f, Forward.ToOrientationRotator(), Params);
+	if (Orb && !Orb->Launch(ChargeAlpha))
+	{
+		Orb->Destroy();
+		return nullptr;
+	}
+	return Orb;
+}
+
 void AMoverAttractionActor::StartControl()
 {
 	if (!HasAuthority() || bControlled || (!HasActorBegunPlay() && !IsActorBeginningPlay()) || IsActorBeingDestroyed())

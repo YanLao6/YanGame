@@ -11,7 +11,7 @@
 /**
  * UChaosCharacterTeleporterCheck - 传送门：把角色传送到输入包给出的位姿，并可选覆盖出口速度。
  *
- * 由 FYanCharacterInputs::bWantsWorldTeleport 触发，位姿与出口速度取自输入包——
+ * 由 FWorldTriggerInputs::bWantsWorldTeleport 触发，位姿与出口速度取自输入包——
  * 传送门是静态 Actor，两端算出的目标一致，服务器只需按包执行。
  * 效果为 FYanWorldTeleportEffect，在 sim 内以可回滚方式入队；目标点被占据时由 CanTeleport 拒绝，
  * 角色原地不动、出口速度也不施加。效果同时把请求序号记进 FYanWorldTriggerState，

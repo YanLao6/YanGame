@@ -21,32 +21,47 @@ class AMoverAttractionActor : public AActor
 public:
 	UE_API AMoverAttractionActor();
 
+	/** 玩法子类冻结蓄力快照并发射；默认不支持独立发射。 */
+	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "Yan")
+	UE_API virtual bool Launch(float ChargeAlpha);
+
+	/** 玩法子类可把结束操控解释为脱手，默认只停止视角操控。 */
+	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "Yan")
+	UE_API virtual void ReleaseControl();
+
+	UFUNCTION(BlueprintPure, Category = "Yan")
+	UE_API virtual bool IsAimControlled() const;
+
+	/** 从服务器视点生成并初始化子类；Owner 与 Instigator 均为施法者。 */
+	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "Yan")
+	static UE_API AMoverAttractionActor* SpawnCharged(APawn* Caster, TSubclassOf<AMoverAttractionActor> ActorClass, float ChargeAlpha);
+
 	/** 仅服务器：开始按 AttractionRefreshInterval 刷新牵引，重复调用不会重置计时。 */
-	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "Yan|Mover|Attraction")
+	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "Yan")
 	UE_API void StartAttraction();
 
 	/** 仅服务器：停止刷新并释放所有接触过的目标，可重复调用；EndPlay 自动调用。 */
-	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "Yan|Mover|Attraction")
+	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "Yan")
 	UE_API void StopAttraction();
 
 	/** 仅服务器：脱离挂接并开启视角操控；Owner 应为 Instigator，以便拥有端提交输入。 */
-	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "Yan|Mover|Attraction|Control")
+	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "Yan")
 	UE_API void StartControl();
 
 	/** 仅服务器：停止来源自身的视角操控，牵引场继续生效。 */
-	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "Yan|Mover|Attraction|Control")
+	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "Yan")
 	UE_API void StopControl();
 
 	/** 拥有端提交推拉意图：正数推远、负数拉近、零保持距离，仅在状态变化时发送。 */
-	UFUNCTION(BlueprintCallable, Category = "Yan|Mover|Attraction|Control")
+	UFUNCTION(BlueprintCallable, Category = "Yan")
 	UE_API void SubmitControlInput(int32 InThrottle);
 
 	/** 是否处于视角操控阶段。 */
-	UFUNCTION(BlueprintPure, Category = "Yan|Mover|Attraction|Control")
+	UFUNCTION(BlueprintPure, Category = "Yan")
 	bool IsControlled() const { return bControlled; }
 
 	/** 当前作用半径（cm）；默认零，由子类按业务提供。 */
-	UFUNCTION(BlueprintNativeEvent, BlueprintPure, Category = "Yan|Mover|Attraction")
+	UFUNCTION(BlueprintNativeEvent, BlueprintPure, Category = "Yan")
 	UE_API float GetAttractRadius() const;
 
 	//~Begin AActor Interface
@@ -72,27 +87,27 @@ protected:
 	UE_API void ServerUpdateControl(int8 InThrottle);
 
 	/** 此半径内锁定来源，离开外圈后仍持续飞行跟随。 */
-	UPROPERTY(EditDefaultsOnly, Category = "Yan|Mover|Attraction", Meta = (ClampMin = "0.0"))
+	UPROPERTY(EditDefaultsOnly, Category = "Yan", Meta = (ClampMin = "0.0"))
 	float InnerRadius = 50.0f;
 
 	/** 外圈拉近与内圈跟随的期望速度上限（cm/s），同时受目标飞行速度上限约束。 */
-	UPROPERTY(EditDefaultsOnly, Category = "Yan|Mover|Attraction", Meta = (ClampMin = "0.0"))
+	UPROPERTY(EditDefaultsOnly, Category = "Yan", Meta = (ClampMin = "0.0"))
 	float PullSpeed = 600.0f;
 
 	/** 中心快照刷新间隔；连续位移由目标 ChaosMover 的物理模拟步解算。 */
-	UPROPERTY(EditDefaultsOnly, Category = "Yan|Mover|Attraction", Meta = (ClampMin = "0.01", ForceUnits = "s"))
+	UPROPERTY(EditDefaultsOnly, Category = "Yan", Meta = (ClampMin = "0.01", ForceUnits = "s"))
 	float AttractionRefreshInterval = 0.05f;
 
 	/** 来源追向视角目标点的速度上限（cm/s），由服务器推进。 */
-	UPROPERTY(EditDefaultsOnly, Category = "Yan|Mover|Attraction|Control", Meta = (ClampMin = "0.0"))
+	UPROPERTY(EditDefaultsOnly, Category = "Yan", Meta = (ClampMin = "0.0"))
 	float MoveSpeed = 100.0f;
 
 	/** 推拉意图改变视点距离的速度（cm/s）。 */
-	UPROPERTY(EditDefaultsOnly, Category = "Yan|Mover|Attraction|Control", Meta = (ClampMin = "0.0"))
+	UPROPERTY(EditDefaultsOnly, Category = "Yan", Meta = (ClampMin = "0.0"))
 	float PushSpeed = 100.0f;
 
 	/** 目标点距服务器 Pawn 视点的范围（cm）。 */
-	UPROPERTY(EditDefaultsOnly, Category = "Yan|Mover|Attraction|Control")
+	UPROPERTY(EditDefaultsOnly, Category = "Yan")
 	FVector2D AimDistanceRange = FVector2D(100.0f, 5000.0f);
 
 private:

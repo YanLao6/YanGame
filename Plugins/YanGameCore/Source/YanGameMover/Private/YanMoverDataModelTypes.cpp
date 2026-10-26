@@ -10,7 +10,6 @@ FMoverDataStructBase* FYanCharacterInputs::Clone() const
 bool FYanCharacterInputs::NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess)
 {
 	Super::NetSerialize(Ar, Map, bOutSuccess);
-
 	// 每个 bool 只占 1 bit，极致节省带宽
 	Ar.SerializeBits(&bWantsToSlide, 1);
 	Ar.SerializeBits(&bIsSprintJustPressed, 1);
@@ -67,25 +66,6 @@ bool FYanCharacterInputs::NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOu
 		Ar << WallGrindEntrySpeed;
 		Ar << WallGrindStartSimTimeMs;
 	}
-	// 世界触发器的载荷只在脉冲帧有效，仅此时上传
-	Ar.SerializeBits(&bWantsWorldLaunch, 1);
-	if (bWantsWorldLaunch)
-	{
-		Ar << WorldLaunchRequestId;
-		Ar << WorldLaunchVelocity;
-	}
-	Ar.SerializeBits(&bWantsWorldTeleport, 1);
-	if (bWantsWorldTeleport)
-	{
-		Ar << WorldTeleportRequestId;
-		Ar << WorldTeleportLocation;
-		Ar << WorldTeleportRotation;
-		Ar.SerializeBits(&bWorldTeleportOverridesVelocity, 1);
-		if (bWorldTeleportOverridesVelocity)
-		{
-			Ar << WorldTeleportExitVelocity;
-		}
-	}
 	bOutSuccess = true;
 	return true;
 }
@@ -139,16 +119,7 @@ bool FYanCharacterInputs::ShouldReconcile(const FMoverDataStructBase& AuthorityS
 	       || Auth.bWantsToWallGrind != bWantsToWallGrind
 	       || (bWantsToWallGrind && !ArePathsEqual(Auth.WallGrindPath, WallGrindPath))
 	       || (bWantsToWallGrind && !FMath::IsNearlyEqual(Auth.WallGrindEntrySpeed, WallGrindEntrySpeed))
-	       || (bWantsToWallGrind && !FMath::IsNearlyEqual(Auth.WallGrindStartSimTimeMs, WallGrindStartSimTimeMs))
-	       || Auth.bWantsWorldLaunch != bWantsWorldLaunch
-	       || (bWantsWorldLaunch && Auth.WorldLaunchRequestId != WorldLaunchRequestId)
-	       || (bWantsWorldLaunch && !Auth.WorldLaunchVelocity.Equals(WorldLaunchVelocity))
-	       || Auth.bWantsWorldTeleport != bWantsWorldTeleport
-	       || (bWantsWorldTeleport && Auth.WorldTeleportRequestId != WorldTeleportRequestId)
-	       || (bWantsWorldTeleport && !Auth.WorldTeleportLocation.Equals(WorldTeleportLocation))
-	       || (bWantsWorldTeleport && !Auth.WorldTeleportRotation.Equals(WorldTeleportRotation))
-	       || (bWantsWorldTeleport && Auth.bWorldTeleportOverridesVelocity != bWorldTeleportOverridesVelocity)
-	       || (bWantsWorldTeleport && bWorldTeleportOverridesVelocity && !Auth.WorldTeleportExitVelocity.Equals(WorldTeleportExitVelocity));
+	       || (bWantsToWallGrind && !FMath::IsNearlyEqual(Auth.WallGrindStartSimTimeMs, WallGrindStartSimTimeMs));
 }
 
 void FYanCharacterInputs::Interpolate(const FMoverDataStructBase& From, const FMoverDataStructBase& To, float Pct)
@@ -176,15 +147,6 @@ void FYanCharacterInputs::Interpolate(const FMoverDataStructBase& From, const FM
 	WallGrindPath                  = Src.WallGrindPath;
 	WallGrindEntrySpeed            = Src.WallGrindEntrySpeed;
 	WallGrindStartSimTimeMs        = Src.WallGrindStartSimTimeMs;
-	bWantsWorldLaunch              = Src.bWantsWorldLaunch;
-	WorldLaunchRequestId           = Src.WorldLaunchRequestId;
-	WorldLaunchVelocity            = Src.WorldLaunchVelocity;
-	bWantsWorldTeleport            = Src.bWantsWorldTeleport;
-	WorldTeleportRequestId         = Src.WorldTeleportRequestId;
-	WorldTeleportLocation          = Src.WorldTeleportLocation;
-	WorldTeleportRotation          = Src.WorldTeleportRotation;
-	bWorldTeleportOverridesVelocity = Src.bWorldTeleportOverridesVelocity;
-	WorldTeleportExitVelocity      = Src.WorldTeleportExitVelocity;
 }
 
 void FYanCharacterInputs::Merge(const FMoverDataStructBase& From)
@@ -230,22 +192,6 @@ void FYanCharacterInputs::Merge(const FMoverDataStructBase& From)
 		WallGrindEntrySpeed     = Src.WallGrindEntrySpeed;
 		WallGrindStartSimTimeMs = Src.WallGrindStartSimTimeMs;
 	}
-	// 世界触发器的载荷只由触发器输入组件写入，取脉冲那一方的值
-	bWantsWorldLaunch   |= Src.bWantsWorldLaunch;
-	bWantsWorldTeleport |= Src.bWantsWorldTeleport;
-	if (Src.bWantsWorldLaunch)
-	{
-		WorldLaunchRequestId = Src.WorldLaunchRequestId;
-		WorldLaunchVelocity  = Src.WorldLaunchVelocity;
-	}
-	if (Src.bWantsWorldTeleport)
-	{
-		WorldTeleportRequestId          = Src.WorldTeleportRequestId;
-		WorldTeleportLocation           = Src.WorldTeleportLocation;
-		WorldTeleportRotation           = Src.WorldTeleportRotation;
-		bWorldTeleportOverridesVelocity = Src.bWorldTeleportOverridesVelocity;
-		WorldTeleportExitVelocity       = Src.WorldTeleportExitVelocity;
-	}
 }
 
 void FYanCharacterInputs::ToString(FAnsiStringBuilderBase& Out) const
@@ -259,9 +205,6 @@ void FYanCharacterInputs::ToString(FAnsiStringBuilderBase& Out) const
 	            BlinkTargetPoint.X, BlinkTargetPoint.Y, BlinkTargetPoint.Z,
 	            ClinchAnchorPoint.X, ClinchAnchorPoint.Y, ClinchAnchorPoint.Z, ClinchFallStartSimTimeMs,
 	            bWantsToWallGrind, WallGrindPath.Num(), WallGrindEntrySpeed, WallGrindStartSimTimeMs);
-	Out.Appendf("bWantsWorldLaunch: %i | WorldLaunchRequestId: %u | WorldLaunchVelocity: (%.1f,%.1f,%.1f) | bWantsWorldTeleport: %i | WorldTeleportRequestId: %u | WorldTeleportLocation: (%.1f,%.1f,%.1f) | bWorldTeleportOverridesVelocity: %i\n",
-	            bWantsWorldLaunch, WorldLaunchRequestId, WorldLaunchVelocity.X, WorldLaunchVelocity.Y, WorldLaunchVelocity.Z,
-	            bWantsWorldTeleport, WorldTeleportRequestId, WorldTeleportLocation.X, WorldTeleportLocation.Y, WorldTeleportLocation.Z, bWorldTeleportOverridesVelocity);
 }
 
 void FYanCharacterInputs::AddReferencedObjects(FReferenceCollector& Collector)

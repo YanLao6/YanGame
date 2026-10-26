@@ -36,6 +36,25 @@ void UChaosAttractionMode::GenerateMove_Implementation(const FMoverSimContext& S
 	const FVector MoveInput = Source ? ComputeMoveInput(*Source, Sync->GetLocation_WorldSpace(), TimeStep.BaseSimTimeMs, GetMaxSpeed()) : FVector::ZeroVector;
 	FlightInputs.SetMoveInput(EMoveInputType::DirectionalIntent, MoveInput);
 	Super::GenerateMove_Implementation(SimContext, FlightStart, TimeStep, OutProposedMove);
+	if (Source && Source->Settings.bDirectControl)
+	{
+		OutProposedMove.LinearVelocity = ComputeDirectVelocity(Source->Settings, Sync->GetLocation_WorldSpace(), Sync->GetVelocity_WorldSpace(), TimeStep);
+	}
+}
+
+FVector UChaosAttractionMode::ComputeDirectVelocity(const FYanAttractionSettings& Settings, FVector PawnLocation, FVector CurrentVelocity, const FMoverTimeStep& TimeStep)
+{
+	const float StepSeconds = FMath::Max(TimeStep.StepMs * 0.001f, 0.0f);
+	const float SpeedLimit = FMath::Max(Settings.PullSpeed, 0.0f);
+	if (Settings.bAutonomous)
+	{
+		const float ElapsedSeconds = FMath::Max(0.0, (TimeStep.BaseSimTimeMs + TimeStep.StepMs - Settings.SnapshotSimTimeMs) * 0.001);
+		const float Speed = FMath::Min(Settings.DirectVelocity.Size() + FMath::Max(Settings.Acceleration, 0.0f) * ElapsedSeconds, SpeedLimit);
+		return Settings.CenterVelocity.GetSafeNormal() * Speed;
+	}
+	const FVector ToTarget = Settings.Location - PawnLocation;
+	const FVector DesiredVelocity = ToTarget.GetClampedToMaxSize(SpeedLimit * StepSeconds) / FMath::Max(StepSeconds, UE_SMALL_NUMBER);
+	return FMath::VInterpConstantTo(CurrentVelocity, DesiredVelocity, StepSeconds, FMath::Max(Settings.Acceleration, 0.0f)).GetClampedToMaxSize(SpeedLimit);
 }
 
 void UChaosAttractionMode::SimulationTick_Implementation(const FSimulationTickParams& Params, FMoverTickEndData& OutputState)

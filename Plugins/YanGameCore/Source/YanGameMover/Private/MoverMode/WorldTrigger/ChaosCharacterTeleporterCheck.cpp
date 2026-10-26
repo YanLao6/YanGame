@@ -4,7 +4,7 @@
 #include "ChaosMover/ChaosMoverSimulation.h"
 #include "MoverEffect/YanWorldTriggerEffects.h"
 #include "MoverMode/WorldTrigger/YanWorldTriggerState.h"
-#include "YanMoverDataModelTypes.h"
+#include "WorldTrigger/WorldTriggerInputs.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ChaosCharacterTeleporterCheck)
 
@@ -21,9 +21,9 @@ UChaosCharacterTeleporterCheck::UChaosCharacterTeleporterCheck(const FObjectInit
 
 FTransitionEvalResult UChaosCharacterTeleporterCheck::Evaluate_Implementation(const FSimulationTickParams& Params) const
 {
-	const FYanCharacterInputs* YanInputs = Params.StartState.InputCmd.InputCollection.FindDataByType<FYanCharacterInputs>();
-	if (YanInputs && YanInputs->bWantsWorldTeleport
-	    && !FYanWorldTriggerState::IsTeleportConsumed(Params.StartState.SyncState, YanInputs->WorldTeleportRequestId))
+	const FWorldTriggerInputs* WorldInputs = Params.StartState.InputCmd.InputCollection.FindDataByType<FWorldTriggerInputs>();
+	if (WorldInputs && WorldInputs->bWantsWorldTeleport
+	    && !FYanWorldTriggerState::IsTeleportConsumed(Params.StartState.SyncState, WorldInputs->WorldTeleportRequestId))
 	{
 		return FTransitionEvalResult(TransitionToMode);
 	}
@@ -39,18 +39,18 @@ void UChaosCharacterTeleporterCheck::Trigger_Implementation(const FSimulationTic
 		return;
 	}
 
-	const FYanCharacterInputs* YanInputs = Params.StartState.InputCmd.InputCollection.FindDataByType<FYanCharacterInputs>();
-	if (!YanInputs)
+	const FWorldTriggerInputs* WorldInputs = Params.StartState.InputCmd.InputCollection.FindDataByType<FWorldTriggerInputs>();
+	if (!WorldInputs)
 	{
 		return;
 	}
 
 	TSharedPtr<FYanWorldTeleportEffect> TeleportEffect = MakeShared<FYanWorldTeleportEffect>();
-	TeleportEffect->RequestId                      = YanInputs->WorldTeleportRequestId;
-	TeleportEffect->TargetLocation                 = YanInputs->WorldTeleportLocation;
-	TeleportEffect->TargetRotation                 = YanInputs->WorldTeleportRotation;
+	TeleportEffect->RequestId                      = WorldInputs->WorldTeleportRequestId;
+	TeleportEffect->TargetLocation                 = WorldInputs->WorldTeleportLocation;
+	TeleportEffect->TargetRotation                 = WorldInputs->WorldTeleportRotation;
 	TeleportEffect->bUseActorRotation              = false;
-	TeleportEffect->bOverrideVelocityAfterTeleport = YanInputs->bWorldTeleportOverridesVelocity;
-	TeleportEffect->VelocityAfterTeleport          = YanInputs->WorldTeleportExitVelocity;
+	TeleportEffect->bOverrideVelocityAfterTeleport = WorldInputs->bWorldTeleportOverridesVelocity;
+	TeleportEffect->VelocityAfterTeleport          = WorldInputs->WorldTeleportExitVelocity;
 	Simulation->QueueInstantMovementEffect_Internal(TeleportEffect);
 }

@@ -12,18 +12,21 @@ void FYanAttractionSettings::NetSerialize(FArchive& Ar)
 {
 	Ar << SourceId << UpdateSequence << Location << CenterVelocity << SnapshotSimTimeMs;
 	Ar << Radius << InnerRadius << PullSpeed << DurationMs;
+	Ar << bDirectControl << bAutonomous << DirectVelocity << Acceleration;
 }
 
 bool FYanAttractionSettings::operator==(const FYanAttractionSettings& Other) const
 {
 	return SourceId == Other.SourceId && UpdateSequence == Other.UpdateSequence
 		&& Location == Other.Location && CenterVelocity == Other.CenterVelocity && SnapshotSimTimeMs == Other.SnapshotSimTimeMs
-		&& Radius == Other.Radius && InnerRadius == Other.InnerRadius && PullSpeed == Other.PullSpeed && DurationMs == Other.DurationMs;
+		&& Radius == Other.Radius && InnerRadius == Other.InnerRadius && PullSpeed == Other.PullSpeed && DurationMs == Other.DurationMs
+		&& bDirectControl == Other.bDirectControl && bAutonomous == Other.bAutonomous
+		&& DirectVelocity == Other.DirectVelocity && Acceleration == Other.Acceleration;
 }
 
 bool FYanAttractionSource::CanControl(const FVector& PawnLocation, double SimTimeMs) const
 {
-	return Settings.Radius > 0.0f && (bCaptured || (SimTimeMs < ExpirationSimTimeMs
+	return Settings.Radius > 0.0f && (bCaptured || (Settings.bDirectControl && SimTimeMs < ExpirationSimTimeMs) || (SimTimeMs < ExpirationSimTimeMs
 		&& FVector::DistSquared(PawnLocation, Settings.GetCenter(SimTimeMs)) <= FMath::Square(Settings.Radius)));
 }
 
@@ -84,7 +87,7 @@ void FYanAttractionState::UpdateCapture(const FVector& PawnLocation, double SimT
 	ActiveSourceId = Selected ? Selected->Settings.SourceId : 0;
 	for (FYanAttractionSource& Source : Sources)
 	{
-		if (Source.Settings.SourceId == ActiveSourceId
+		if (!Source.Settings.bDirectControl && Source.Settings.SourceId == ActiveSourceId
 			&& FVector::DistSquared(PawnLocation, Source.Settings.GetCenter(SimTimeMs)) <= FMath::Square(Source.Settings.InnerRadius))
 		{
 			Source.bCaptured = true;

@@ -208,7 +208,7 @@ class AYanTeleportActor : AActor
 			FRotator ExitRotation = OtherPawn.GetActorRotation();
 			ExitRotation.Yaw += DeltaYaw;
 
-			UYanWorldTriggerInputComponent TriggerInput = UYanWorldTriggerInputComponent::FindOrAdd(OtherPawn);
+			UWorldTriggerInputComponent TriggerInput = UWorldTriggerInputComponent::FindOrAdd(OtherPawn);
 			if (TriggerInput != nullptr)
 			{
 				TriggerInput.RequestTeleport(ExitLocation, ExitRotation, bLaunchOnTeleport, ExitForward * LaunchMultiplier);
