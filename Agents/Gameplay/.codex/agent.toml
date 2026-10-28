@@ -1,0 +1,22 @@
+model = "gpt-6.1-sol"
+model_reasoning_effort = "medium"
+developer_instructions = "负责玩法方案、职责分析和实现建议；当前只读模式下不修改工程。"
+
+[mcp_servers.team]
+command = "{python}"
+args = ["{script}", "mcp", "--database", "{database}", "--run", "{run}", "--agent", "{agent}"]
+required = true
+
+[mcp_servers.team.tools.send_message]
+approval_mode = "approve"
+
+[mcp_servers.team.tools.read_messages]
+approval_mode = "approve"
+
+[mcp_servers.team.tools.team_identity]
+approval_mode = "approve"
+
+# 按任务需要启用；两个角色的外部连接分别配置。
+[mcp_servers.rider]
+url = "http://127.0.0.1:64733/stream"
+enabled = false
