@@ -33,7 +33,8 @@ Agents/
   Gameplay/.codex/agent.toml
            .codex/skills/<任意层级>/SKILL.md
   Review/.codex/agent.toml
-         .codex/skills/yanreview/SKILL.md
+         .codex/skills/ue-perforce-review/SKILL.md
+         .codex/skills/ue-gameplay-review/SKILL.md
 ```
 
 `agent.toml` 示例：
