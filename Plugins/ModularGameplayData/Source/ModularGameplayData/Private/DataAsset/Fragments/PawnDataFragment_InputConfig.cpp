@@ -17,7 +17,7 @@ EDataValidationResult UPawnDataFragment_InputConfig::IsFragmentValid(FDataValida
 {
 	EDataValidationResult Result = Super::IsFragmentValid(Context);
 
-	if (!InputConfig && InputMappings.IsEmpty() && AdditionalAbilityInputConfigs.IsEmpty())
+	if (InputConfig.IsEmpty() && InputMappings.IsEmpty())
 	{
 		Result = EDataValidationResult::Invalid;
 		Context.AddError(LOCTEXT("EmptyInputFragment", "Input Config Fragment 未配置任何 InputConfig 或 InputMappings，不会产生任何效果。"));

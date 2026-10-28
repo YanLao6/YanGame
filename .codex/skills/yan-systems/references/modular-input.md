@@ -8,10 +8,10 @@ Use this reference before adding input bindings or replacing input asset configu
 |---|---|
 | `UInputAction` / `UInputMappingContext` | Logical input and device/context mappings; inspect the assets, not just their filenames |
 | `FModularInputConfigAction` / `UModularInputConfig` | Action-to-InputTag entries in `NativeInputActions` and `AbilityInputActions`; does not contain IMCs or grant abilities |
-| `UPawnDataFragment_InputConfig` | Pawn-scoped `InputConfig`, `InputMappings`, and `AdditionalAbilityInputConfigs`; queried by consumers, does not register itself; only one fragment is allowed |
+| `UPawnDataFragment_InputConfig` | Pawn-scoped `InputConfig` array and `InputMappings`; queried by consumers, does not register itself; only one fragment is allowed |
 | `UModularInputConfigComponent` | Enhanced Input binding component: `BindNativeAction`, `BindAbilityActions`, `RemoveBinds`, configuration registration and `FindInputActionForTag` |
 | `UModularInputComponent` | Init-state-driven local Native input setup; default/PawnData IMCs, supported Native callbacks, readiness event and additional Native configurations |
-| `UModularAbilityExtensionComponent` | Ability input binding and forwarding of InputTags to the ability system; consumes the primary and additional Ability input configurations |
+| `UModularAbilityExtensionComponent` | Ability input binding and forwarding of InputTags to the ability system; consumes each PawnData input configuration |
 | `UGameFeatureAction_AddInputContextMapping` | Adds/removes local-player IMCs for a feature; distinct from binding consumers |
 | `UGameFeatureAction_AddInputBinding` | Adds/removes configurations through the Native and Ability components once present consumers are ready; does not add IMCs or grant abilities |
 
@@ -19,11 +19,11 @@ Use this reference before adding input bindings or replacing input asset configu
 
 `UModularInputComponent::InitializePlayerInput` calls `InputActionMapping`, marks readiness, and sends `UModularInputConfigComponent::NAME_BindInputsNow` to the Controller and Pawn. `UModularAbilityExtensionComponent` also sends the Pawn event after its own setup. Follow the existing init-state flow rather than adding a competing `BeginPlay` installer.
 
-`InputActionMapping` resets mappings with `ClearAllMappings`, then registers `DefaultInputMappings` and the PawnData fragment's `InputMappings`, before registering/binding the primary Native configuration. Account for this reset when tracing feature overlays. In the current implementation, `bRegisterWithSettings == false` skips the whole entry, including activation; do not assume it only hides the mapping from the settings UI.
+`InputActionMapping` resets mappings with `ClearAllMappings`, then registers `DefaultInputMappings` and the PawnData fragment's `InputMappings`, before registering/binding Native actions from each PawnData `InputConfig`. Account for this reset when tracing feature overlays. In the current implementation, `bRegisterWithSettings == false` skips the whole entry, including activation; do not assume it only hides the mapping from the settings UI.
 
 `UGameFeatureAction_AddInputBinding::HandlePawnExtension` responds to extension/readiness events. `AddInputBindingForPlayer` requires a local player, waits for all present Native/Ability consumers, then calls their `AddAdditionalInputConfig`. Native dispatch only supports the callbacks already implemented by `UModularInputComponent::BindNativeInputActions` (Move, Look_Mouse, Look_Stick, Crouch). Adding an arbitrary Native tag to an asset does not install a new handler; extend the existing appropriate consumer when necessary.
 
-`AdditionalAbilityInputConfigs` on the PawnData fragment only adds Ability bindings. It does not install IMCs or Native handlers. `UModularInputConfigComponent::AddInputMappings` and `RemoveInputMappings` currently only check arguments; inspect the implementation rather than treating these names as IMC installers.
+Each PawnData `InputConfig` is offered to both Native and Ability consumers, which bind their respective action lists. The array does not install IMCs or grant abilities. `UModularInputConfigComponent::AddInputMappings` and `RemoveInputMappings` currently only check arguments; inspect the implementation rather than treating these names as IMC installers.
 
 `BindAbilityActions` currently binds `Triggered` to the pressed callback and `Completed` to the released callback. `Canceled` is not bound there. Inspect the action's triggers before using this path for Hold/Tap or cancellation-sensitive gameplay; do not silently change the global binding contract for one ability. Input configuration does not prove that a matching ability was granted by the Experience/AbilitySet.
 

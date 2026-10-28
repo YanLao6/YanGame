@@ -222,17 +222,17 @@ void UModularAbilityExtensionComponent::InputActionMapping(UInputComponent* Play
 		return;
 	}
 
-	if (InputFragment->InputConfig)
+	for (const UModularInputConfig* InputConfig : InputFragment->InputConfig)
 	{
+		if (!InputConfig)
+		{
+			continue;
+		}
+
 		// 将 InputAction 绑定到 GameplayTag，从而让 GameplayAbility Blueprint 能由 Trigger 事件直接驱动。
 		TArray<uint32> BindHandles;
-		InputConfigComponent->RegisterInputConfig(InputFragment->InputConfig);
-		InputConfigComponent->BindAbilityActions(InputFragment->InputConfig, this, &ThisClass::Input_AbilityInputTagPressed, &ThisClass::Input_AbilityInputTagReleased, /*out*/ BindHandles);
-	}
-
-	for (const UModularInputConfig* AdditionalConfig : InputFragment->AdditionalAbilityInputConfigs)
-	{
-		AddAdditionalInputConfig(AdditionalConfig);
+		InputConfigComponent->RegisterInputConfig(InputConfig);
+		InputConfigComponent->BindAbilityActions(InputConfig, this, &ThisClass::Input_AbilityInputTagPressed, &ThisClass::Input_AbilityInputTagReleased, /*out*/ BindHandles);
 	}
 }
 

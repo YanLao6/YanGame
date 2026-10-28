@@ -47,7 +47,7 @@ Appliers: `AModularExperiencePlayerState` (PlayerState + Controller scope) and `
 | Fragment | Plugin | Scope | Authority |
 |---|---|---|---|
 | `PawnDataFragment_AddComponents` | Data | configurable (default Pawn) | no — each entry has `bServerComponent` / `bClientComponent`, created per end without component replication |
-| `PawnDataFragment_InputConfig` | Data | Pawn | no; single instance. Holds `InputConfig`, `AdditionalAbilityInputConfigs`, `InputMappings`. Not applied by itself: `UModularInputComponent` / `UModularAbilityExtensionComponent` query it so registration stays in step with `ClearAllMappings` |
+| `PawnDataFragment_InputConfig` | Data | Pawn | no; single instance. Holds an `InputConfig` array and `InputMappings`. Not applied by itself: `UModularInputComponent` / `UModularAbilityExtensionComponent` query it so registration stays in step with `ClearAllMappings` |
 | `PawnDataFragment_AddAbilities` | Abilities | PlayerState | yes |
 | `PawnDataFragment_TagRelationship` | Abilities | PlayerState | no |
 | `PawnDataFragment_AddWidgets` | UI | Pawn | no; no-op without a LocalPlayer |

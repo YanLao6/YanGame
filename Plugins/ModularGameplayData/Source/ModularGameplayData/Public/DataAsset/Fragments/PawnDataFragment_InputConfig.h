@@ -36,11 +36,7 @@ public:
 
 	/** 将 UInputAction 映射到 InputTag，供 Ability 输入与原生输入共同查询。 */
 	UPROPERTY(EditDefaultsOnly, Category = "Input")
-	TObjectPtr<UModularInputConfig> InputConfig;
-
-	/** 仅追加 Ability 输入绑定的额外配置，不参与原生输入与键位映射。 */
-	UPROPERTY(EditDefaultsOnly, Category = "Input")
-	TArray<TObjectPtr<UModularInputConfig>> AdditionalAbilityInputConfigs;
+	TArray<TObjectPtr<UModularInputConfig>> InputConfig;
 
 	/** 该 Pawn 生效期间追加到本地玩家的 InputMappingContext。 */
 	UPROPERTY(EditDefaultsOnly, Category = "Input")

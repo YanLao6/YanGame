@@ -281,20 +281,23 @@ void UModularInputComponent::InputActionMapping(UInputComponent* PlayerInputComp
 
 	RegisterInputMappings(InputFragment->InputMappings);
 
-	const UModularInputConfig* InputConfig = InputFragment->InputConfig;
-	if (!InputConfig)
-	{
-		return;
-	}
 	if (UModularInputConfigComponent* InputConfigComponent = Cast<UModularInputConfigComponent>(PlayerInputComponent);
 		ensureMsgf(InputConfigComponent, TEXT("Unexpected Input Component class! The Input Mappings will not be bound to their inputs. Change the input component to UInputConfigComponent or a subclass of it.")))
 	{
-		// 合并玩家自定义键位映射
-		InputConfigComponent->AddInputMappings(InputConfig, Subsystem);
+		for (const UModularInputConfig* InputConfig : InputFragment->InputConfig)
+		{
+			if (!InputConfig)
+			{
+				continue;
+			}
 
-		// PawnData 自带的绑定与 Pawn 同生命周期，无需记录句柄，登记亦无需对称注销。
-		InputConfigComponent->RegisterInputConfig(InputConfig);
-		BindNativeInputActions(InputConfigComponent, InputConfig, /*OutHandles=*/ nullptr);
+			// 合并玩家自定义键位映射
+			InputConfigComponent->AddInputMappings(InputConfig, Subsystem);
+
+			// PawnData 自带的绑定与 Pawn 同生命周期，无需记录句柄，登记亦无需对称注销。
+			InputConfigComponent->RegisterInputConfig(InputConfig);
+			BindNativeInputActions(InputConfigComponent, InputConfig, /*OutHandles=*/ nullptr);
+		}
 	}
 }
 
