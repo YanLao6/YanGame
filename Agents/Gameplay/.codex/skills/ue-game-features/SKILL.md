@@ -1,22 +1,22 @@
 ---
 name: ue-game-features
-description: "在构建、激活或调试游戏功能插件和模块化游戏玩法时使用。当用户提及 'GameFeatureAction'、'UGameFeatureData'、'GameFeaturesSubsystem'、'LoadAndActivateGameFeaturePlugin'、'BuiltInInitialFeatureState'、'ExplicitlyLoaded'、'.uplugin'、'GameFrameworkComponentManager' 时也可使用， 'AddReceiver'、'AddComponentRequest'、'AddExtensionHandler'、'NAME_GameActorReady'、'init state'、'UPawnComponent'、'ModularGameplay'、'experience system' 或 'Lyra-style modular architecture'。插件模块及Build.cs接线参见ue-module-build-system；有关组件基础知识，请参阅ue-actor-component-architecture。"
+description: "用于 YanGame 的 GameFeature 插件、UGameFeatureData、ModularExperienceDefinition 与模块化组件的配置、激活和排错，包括功能插件内 Experience 的 PrimaryAssetTypesToScan。"
 metadata:
-  version: "2.0.0"
+  version: "2.1.0"
   engine: "5.8"
 ---
 
 <a id="ue-game-features-and-modular-gameplay"></a>
 # UE 游戏功能和模块化游戏玩法
 
-目标引擎：**UE 5.8**。下面的APIs针对5.8头文件进行了验证；旧形式列在“已弃用 - 请勿使用”下。
+目标引擎：**UE 5.8**。引擎 API 以当前源码为准；YanGame 的 Experience 以 `ModularGameplayExperiences` 模块和项目配置为准。
 
 游戏功能（5.8 中的测试版）将游戏玩法打包为 `Plugins/GameFeatures/` 下的独立插件。 `UGameFeaturesSubsystem`（`UEngineSubsystem`）通过状态机驱动每个插件；插件内的`UGameFeatureData`主要数据资产包含在注册、加载、激活和停用时运行的`UGameFeatureAction`对象的实例化列表。模块化游戏玩法（5.8 中的测试版）提供将组件注入选择加入的Actor的`UGameFrameworkComponentManager`（`UGameInstanceSubsystem`），以及`UGameFrameworkComponent`基础和初始化状态系统，该系统可以在独立加载的功能之间进行初始化。 Build.cs 模块：`GameFeatures` 和 `ModularGameplay`。 `GameFeatures`模块已经公开依赖于`ModularGameplay`和`DataRegistry`，因此仅消耗操作的代码需要单独的`GameFeatures`。
 
 <a id="context"></a>
 ## 背景
 
-读取`.agents/ue-project-context.md`（如果存在）（模块名称、约定、启用的插件、GAS/网络设置）。如果丢失，请不要停止。
+先读适用的 `AGENTS.md`、`.agents/ue-project-context.md`（若存在）及目标 GameFeature 的 `.uplugin`、`UGameFeatureData` 和 Experience 资产配置。项目核心路径在 `Config/DefaultGame.ini`；功能插件内的 PrimaryAsset 扫描路径归该插件的 `UGameFeatureData` 所有。实际资产值须通过编辑器读取，不能由磁盘文件名推断。
 
 从请求和代码库中识别区域。仅询问何时两个看似合理的读数会产生不同的代码。
 
@@ -30,7 +30,7 @@ metadata:
 | 在单独加载的组件之间排序初始化 | [初始化状态系统](#init-state-system) |
 | 为 Pawn/Controller/PlayerState/GameState 组件选择基类 | [模块化组件基类](#modular-component-bases) |
 | 过滤哪些插件加载、客户端/服务器数据、状态观察器 | [项目策略和观察员](#project-policies-and-observers) |
-| Lyra式体验合成（示例代码，非引擎API） | [references/experience-system.md](references/experience-system.md) |
+| YanGame Experience、ActionSet、AssetManager 扫描归属 | [references/experience-system.md](references/experience-system.md) |
 | 完整模板：自定义操作、接收器设置、策略子类 | [references/game-feature-patterns.md](references/game-feature-patterns.md) |
 
 <a id="plugin-layout-and-descriptor"></a>
@@ -92,9 +92,9 @@ const TArray<UGameFeatureAction*>& FeatureActions = FeatureData->GetActions();
 const TArray<FPrimaryAssetTypeInfo>& ScanTypes = FeatureData->GetPrimaryAssetTypesToScan();
 ```
 
-`Actions` 是在资产中内联创建的 `UGameFeatureAction` 子类的 `Instanced` 数组。 `PrimaryAssetTypesToScan` 告诉资产管理器在功能注册时要扫描插件内的主要资产类型；参见`ue-data-assets-tables`。
+`Actions` 是在资产中内联创建的 `UGameFeatureAction` 子类的 `Instanced` 数组。`PrimaryAssetTypesToScan` 在功能注册时向 AssetManager 添加插件资产扫描路径，并在注销时移除。插件内的 `ModularExperienceDefinition`、`ModularExperienceActionSet` 和 `ModularUserFacingExperienceDefinition` 应在该插件的 `UGameFeatureData` 配置，路径限定到该插件挂载点；不要为它们向项目级 `Config/DefaultGame.ini` 增加插件目录。项目核心资产仍保留项目级扫描配置。具体字段与注册时序见 [Experience 参考](references/experience-system.md)。
 
-子类`UGameFeatureData`仅更改`GetPrimaryAssetTypesToScan`，或者在编辑器中更改`GetDisallowedActions`。
+通常直接配置插件的 `UGameFeatureData` 资产；只有确需自定义扫描或编辑器过滤行为时才考虑子类。先核对现有资产和引擎 API，避免为配置增写 C++。
 
 <a id="plugin-states-and-the-subsystem"></a>
 ## 插件状态和子系统
@@ -445,7 +445,7 @@ UGameFeaturesSubsystem::Get().AddObserver(MyObserver,
 | 不带参数覆盖 `OnGameFeatureActivating()` |覆盖`OnGameFeatureActivating(FGameFeatureActivatingContext& Context)`| `GameFeatureAction.h:38-39` 中的“旧式激活函数”|
 | `GetGameFeaturePluginState(URL)` | `GetPluginState(URL)` |不是引擎功能；真正的电话是在`GameFeaturesSubsystem.h:731` |
 | `UGameFeatureData::Actions`直接触摸| `GetActions()` | `Actions` 在`GameFeatureData.h:120` 中受到保护；吸气剂`:102` |
-| `ULyraExperienceDefinition`、`ULyraExperienceManagerComponent`、`UGameFeatureAction_AddInputContextMapping` | Lyra 示例代码，而不是引擎 API — 编写您自己的等效代码，请参阅 [references/experience-system.md](references/experience-system.md) |不在任何 5.8 引擎头文件中 |
+| 将样例项目的 Experience 类名当成 YanGame 类型 | 使用项目的 `UModularExperienceDefinition`、`UModularExperienceComponent` 和 [Experience 参考](references/experience-system.md) | `Plugins/ModularGameplayExperiences/Source` |
 
 <a id="common-mistakes"></a>
 ## 常见错误
@@ -499,7 +499,7 @@ void UMyModularComponent::HandleChangeInitState(UGameFrameworkComponentManager* 
 
 **覆盖两个`OnGameFeatureActivating`重载：**基本上下文版本调用无参数版本，因此激活代码运行两次；仅覆盖上下文版本。
 
-**将 Lyra 类视为引擎 API：** `ULyraExperienceDefinition`、`ULyraExperienceManagerComponent` 和 Lyra 自己的动作子类随 Lyra 样本一起提供，并且不存在于引擎中；发动机部件为`UGameFeatureData`、`UGameFeatureAction` 和`UGameFrameworkComponentManager`。
+**把功能插件的 Experience 路径放进全局扫描：** 项目核心 Experience 可以放在项目级 AssetManager 配置；功能插件自己的扫描路径应在同名 `UGameFeatureData.PrimaryAssetTypesToScan`。先核对资产类型、基类、蓝图类标志和插件挂载路径，再验证 PrimaryAssetId 能否解析。
 
 <a id="related-skills"></a>
 ## 相关技能
