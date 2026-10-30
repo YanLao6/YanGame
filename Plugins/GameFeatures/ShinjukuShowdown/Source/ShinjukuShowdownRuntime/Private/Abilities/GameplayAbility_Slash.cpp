@@ -1,4 +1,4 @@
-#include "Abilities/YanGameplayAbility_Slash.h"
+#include "Abilities/GameplayAbility_Slash.h"
 
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
@@ -9,7 +9,7 @@
 #include "Messages/VerbMessageHelpers.h"
 #include "Weapon/WeaponAbilityTargetData.h"
 
-#include UE_INLINE_GENERATED_CPP_BY_NAME(YanGameplayAbility_Slash)
+#include UE_INLINE_GENERATED_CPP_BY_NAME(GameplayAbility_Slash)
 
 namespace SlashConsoleVariables
 {
@@ -65,11 +65,11 @@ static void AddUniqueHitResult(TArray<FHitResult>& OutHits, const FHitResult& Hi
 
 //////////////////////////////////////////////////////////////////////
 
-UYanGameplayAbility_Slash::UYanGameplayAbility_Slash(const FObjectInitializer& ObjectInitializer)
+UGameplayAbility_Slash::UGameplayAbility_Slash(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {}
 
-void UYanGameplayAbility_Slash::ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData)
+void UGameplayAbility_Slash::ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData)
 {
 	// 能力实例会被复用，每次激活都要清空上一次蓄力的残留状态
 	bSlashReleased    = false;
@@ -82,21 +82,21 @@ void UYanGameplayAbility_Slash::ActivateAbility(const FGameplayAbilitySpecHandle
 	StartRotationSampling();
 }
 
-void UYanGameplayAbility_Slash::EndAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo, bool bReplicateEndAbility, bool bWasCancelled)
+void UGameplayAbility_Slash::EndAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo, bool bReplicateEndAbility, bool bWasCancelled)
 {
 	StopRotationSampling();
 
 	Super::EndAbility(Handle, ActorInfo, ActivationInfo, bReplicateEndAbility, bWasCancelled);
 }
 
-void UYanGameplayAbility_Slash::InputReleased(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo)
+void UGameplayAbility_Slash::InputReleased(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo)
 {
 	Super::InputReleased(Handle, ActorInfo, ActivationInfo);
 
 	ReleaseSlash();
 }
 
-void UYanGameplayAbility_Slash::ReleaseSlash()
+void UGameplayAbility_Slash::ReleaseSlash()
 {
 	if (bSlashReleased)
 	{
@@ -113,7 +113,7 @@ void UYanGameplayAbility_Slash::ReleaseSlash()
 	}
 }
 
-void UYanGameplayAbility_Slash::StartSlashTargeting()
+void UGameplayAbility_Slash::StartSlashTargeting()
 {
 	TArray<FHitResult> FoundHits;
 	PerformLocalTargeting(FoundHits);
@@ -137,7 +137,7 @@ void UYanGameplayAbility_Slash::StartSlashTargeting()
 	OnTargetDataReadyCallback(TargetData, FGameplayTag());
 }
 
-float UYanGameplayAbility_Slash::GetChargeAlpha() const
+float UGameplayAbility_Slash::GetChargeAlpha() const
 {
 	return FMath::Clamp(ChargeElapsedTime / FMath::Max(MaxChargeTime, UE_KINDA_SMALL_NUMBER), 0.0f, 1.0f);
 }
@@ -145,7 +145,7 @@ float UYanGameplayAbility_Slash::GetChargeAlpha() const
 //////////////////////////////////////////////////////////////////////
 // 视角采样
 
-void UYanGameplayAbility_Slash::StartRotationSampling()
+void UGameplayAbility_Slash::StartRotationSampling()
 {
 	StopRotationSampling();
 
@@ -160,7 +160,7 @@ void UYanGameplayAbility_Slash::StartRotationSampling()
 	RotationSampleTickerHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateUObject(this, &ThisClass::TickSampleRotation));
 }
 
-void UYanGameplayAbility_Slash::StopRotationSampling()
+void UGameplayAbility_Slash::StopRotationSampling()
 {
 	if (RotationSampleTickerHandle.IsValid())
 	{
@@ -169,7 +169,7 @@ void UYanGameplayAbility_Slash::StopRotationSampling()
 	}
 }
 
-bool UYanGameplayAbility_Slash::TickSampleRotation(float DeltaTime)
+bool UGameplayAbility_Slash::TickSampleRotation(float DeltaTime)
 {
 	// 蓄力计时不依赖控制器是否可用，否则控制器短暂缺失会让蓄力时长偏小
 	ChargeElapsedTime += DeltaTime;
@@ -200,7 +200,7 @@ bool UYanGameplayAbility_Slash::TickSampleRotation(float DeltaTime)
 	return true;
 }
 
-FVector2D UYanGameplayAbility_Slash::ComputeSampledSlashDirection() const
+FVector2D UGameplayAbility_Slash::ComputeSampledSlashDirection() const
 {
 	if (RotationSamples.IsEmpty())
 	{
@@ -229,7 +229,7 @@ FVector2D UYanGameplayAbility_Slash::ComputeSampledSlashDirection() const
 //////////////////////////////////////////////////////////////////////
 // 瞄准解算
 
-void UYanGameplayAbility_Slash::PerformLocalTargeting(TArray<FHitResult>& OutHits)
+void UGameplayAbility_Slash::PerformLocalTargeting(TArray<FHitResult>& OutHits)
 {
 	APawn* const AvatarPawn = Cast<APawn>(GetAvatarActorFromActorInfo());
 	if ((AvatarPawn == nullptr) || !AvatarPawn->IsLocallyControlled())
@@ -261,7 +261,7 @@ void UYanGameplayAbility_Slash::PerformLocalTargeting(TArray<FHitResult>& OutHit
 	TraceSlashFan(SlashGeometry.SlashOrigin, AimDir, SlashDir, OutHits);
 }
 
-void UYanGameplayAbility_Slash::TraceSlashFan(const FVector& Origin, const FVector& AimDir, const FVector& SlashDir, TArray<FHitResult>& OutHits)
+void UGameplayAbility_Slash::TraceSlashFan(const FVector& Origin, const FVector& AimDir, const FVector& SlashDir, TArray<FHitResult>& OutHits)
 {
 	const float NearHalfWidth = NearSlashWidth * 0.5f;
 	const float FarHalfWidth  = FarSlashWidth * 0.5f;
@@ -287,7 +287,7 @@ void UYanGameplayAbility_Slash::TraceSlashFan(const FVector& Origin, const FVect
 	}
 }
 
-void UYanGameplayAbility_Slash::TraceSingleSlashRay(const FVector& RayStart, const FVector& RayEnd, TArray<FHitResult>& OutHits)
+void UGameplayAbility_Slash::TraceSingleSlashRay(const FVector& RayStart, const FVector& RayEnd, TArray<FHitResult>& OutHits)
 {
 	UWorld* World = GetWorld();
 	if (World == nullptr)
@@ -343,7 +343,7 @@ void UYanGameplayAbility_Slash::TraceSingleSlashRay(const FVector& RayStart, con
 //////////////////////////////////////////////////////////////////////
 // 结算
 
-void UYanGameplayAbility_Slash::OnTargetDataReadyCallback(const FGameplayAbilityTargetDataHandle& InData, FGameplayTag ApplicationTag)
+void UGameplayAbility_Slash::OnTargetDataReadyCallback(const FGameplayAbilityTargetDataHandle& InData, FGameplayTag ApplicationTag)
 {
 	// 父类会取走 InData 的所有权，命中结果必须在此之前拷贝出来
 	TArray<FHitResult> SlashHits;
@@ -387,7 +387,7 @@ void UYanGameplayAbility_Slash::OnTargetDataReadyCallback(const FGameplayAbility
 	K2_EndAbility();
 }
 
-void UYanGameplayAbility_Slash::ApplyDamageToPawnHits(const TArray<FHitResult>& Hits)
+void UGameplayAbility_Slash::ApplyDamageToPawnHits(const TArray<FHitResult>& Hits)
 {
 	UAbilitySystemComponent* SourceASC = GetAbilitySystemComponentFromActorInfo();
 	if ((SlashDamageEffect == nullptr) || (SourceASC == nullptr))
@@ -429,7 +429,7 @@ void UYanGameplayAbility_Slash::ApplyDamageToPawnHits(const TArray<FHitResult>& 
 	}
 }
 
-void UYanGameplayAbility_Slash::SpawnSlashFields(const TArray<FHitResult>& Hits)
+void UGameplayAbility_Slash::SpawnSlashFields(const TArray<FHitResult>& Hits)
 {
 	if (SlashFieldActorClass == nullptr)
 	{
@@ -458,7 +458,7 @@ void UYanGameplayAbility_Slash::SpawnSlashFields(const TArray<FHitResult>& Hits)
 	}
 }
 
-void UYanGameplayAbility_Slash::SpawnSlashFieldAt(const FVector& ImpactPoint, float SlashDepth)
+void UGameplayAbility_Slash::SpawnSlashFieldAt(const FVector& ImpactPoint, float SlashDepth)
 {
 	UWorld* World = GetWorld();
 	if (World == nullptr)

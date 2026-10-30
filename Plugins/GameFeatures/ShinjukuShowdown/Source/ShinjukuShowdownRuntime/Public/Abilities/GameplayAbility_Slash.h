@@ -4,7 +4,7 @@
 #include "Containers/Ticker.h"
 #include "Weapon/Abilities/GameplayAbility_RangedWeapon.h"
 
-#include "YanGameplayAbility_Slash.generated.h"
+#include "GameplayAbility_Slash.generated.h"
 
 #define UE_API SHINJUKUSHOWDOWNRUNTIME_API
 
@@ -20,12 +20,12 @@ class UGameplayEffect;
  * 客户端看到的破坏由 GeometryCollection 自身的复制驱动，因此参与 gameplay 的碎块各端一致。
  */
 UCLASS(MinimalAPI)
-class UYanGameplayAbility_Slash : public UGameplayAbility_RangedWeapon
+class UGameplayAbility_Slash : public UGameplayAbility_RangedWeapon
 {
 	GENERATED_BODY()
 
 public:
-	UE_API UYanGameplayAbility_Slash(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
+	UE_API UGameplayAbility_Slash(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 
 	//~Begin UGameplayAbility Interface
 	UE_API virtual void ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData) override;
@@ -118,8 +118,8 @@ private:
 	// 一帧的视角位移采样，X 为水平（向右为正），Y 为垂直（向上为正），单位为度
 	struct FSlashRotationSample
 	{
-		float TimeSeconds = 0.0f;
-		FVector2D Delta = FVector2D::ZeroVector;
+		float     TimeSeconds = 0.0f;
+		FVector2D Delta       = FVector2D::ZeroVector;
 	};
 
 	// 解算瞄准并把几何参数与命中一并提交；父类入口只能产出命中项，故不复用

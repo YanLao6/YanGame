@@ -29,7 +29,6 @@ public class ShinjukuShowdownRuntime : ModuleRules
 				"Slate",
 				"SlateCore",
 				"NetCore",      // FVector_NetQuantize 的序列化实现在 NetCore，import lib 不随 Engine 传递
-				"GameplayTasks",// UAbilityTask_WaitInputRelease
 				"EnhancedInput",
 				"ChaosMover",
 				"ModularGameplayExperiences" // UVerbMessageHelpers 解析 ASC
