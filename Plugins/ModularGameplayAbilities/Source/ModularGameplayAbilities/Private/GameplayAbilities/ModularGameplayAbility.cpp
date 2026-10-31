@@ -479,9 +479,15 @@ void UModularGameplayAbility::GetAbilitySource(FGameplayAbilitySpecHandle Handle
 
 void UModularGameplayAbility::TryActivateAbilityOnSpawn(const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilitySpec& Spec) const
 {
-	const bool bIsPredicting = (GetCurrentActivationInfo().ActivationMode == EGameplayAbilityActivationMode::Predicting);
+	if (ActivationPolicy != EModularAbilityActivationPolicy::OnSpawn)
+	{
+		return;
+	}
 
-	if (ActorInfo && !Spec.IsActive() && !bIsPredicting && (ActivationPolicy == EModularAbilityActivationPolicy::OnSpawn))
+	// 按次实例化的技能在授予时仍是 CDO，没有可读取的实例激活状态。
+	const bool bIsPredicting = IsInstantiated() && (GetCurrentActivationInfo().ActivationMode == EGameplayAbilityActivationMode::Predicting);
+
+	if (ActorInfo && !Spec.IsActive() && !bIsPredicting)
 	{
 		UAbilitySystemComponent* ASC = ActorInfo->AbilitySystemComponent.Get();
 		const AActor* AvatarActor = ActorInfo->AvatarActor.Get();
