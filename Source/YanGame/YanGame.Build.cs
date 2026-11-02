@@ -25,6 +25,9 @@ public class YanGame : ModuleRules
 		{
 		});
 
+		// 启动时提供 AS 原生类型，避免依赖 GameFeature 的运行时激活顺序。
+		DynamicallyLoadedModuleNames.Add("ShinjukuShowdownRuntime");
+
 		// Uncomment if you are using Slate UI
 		// PrivateDependencyModuleNames.AddRange(new string[] { "Slate", "SlateCore" });
 

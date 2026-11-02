@@ -1,6 +1,12 @@
 # 领域测试
 
-实现使用同一 World 内的动态 Level 实例，保留参战 Pawn。协调与网络桥接位于 YanGameplay，技能编排位于 ShinjukuShowdown/Script/Domain。领域专用 ADomainEntryPoint 不参与 PlayerStart 选择。
+实现使用同一 World 内的动态 Level 实例，保留参战 Pawn。协调与网络桥接位于 ShinjukuShowdownRuntime，技能编排位于 ShinjukuShowdown/Script/Domain。领域专用 ADomainEntryPoint 不参与 PlayerStart 选择。
+
+## 原生类型加载
+
+YanGame 主模块在 Default 阶段通过 FModuleManager 显式加载 ShinjukuShowdownRuntime，并在 Build.cs 的 DynamicallyLoadedModuleNames 声明该依赖，使领域类型先于 AngelScript 的 PostDefault 绑定与首次编译可用。ShinjukuShowdown 保持 ExplicitlyLoaded 和 Registered 初始状态；这里只提前加载 C++ 代码，组件注入、能力授予和停用清理仍由 GameFeature Action 管理。Runtime 模块的 StartupModule 不应加载依赖 AS 类的玩法资产。
+
+原生 Domain 类、结构体、枚举与动态委托的旧 /Script/YanGameplay 路径由 DefaultEngine.ini 的精确 CoreRedirects 转向 /Script/ShinjukuShowdownRuntime。已有 Blueprint、DataAsset 和地图可通过重定向加载；资产保存回读、首次启动 AS 编译和打包仍需分别验证。
 
 ## 测试入口
 
@@ -40,6 +46,7 @@
 
 ## 已执行验证
 
+- Domain 模块迁移后的 `YanGameEditor Win64 Development` 增量构建通过，包含 UHT、编译和 DLL 链接。迁移前快照对比确认领域实现和既有测试逐字节不变；原生类型使用 11 条精确重定向。此项仅验证静态源码与构建，未启动编辑器，尚未验证迁移后的首次 AS 编译、资产加载、自动化、PIE 或打包。构建日志与静态核对结果位于 `Saved/DomainModuleMigration/`。
 - 双 Level 配置、多实例流程与共享术师 AttributeSet 的 `YanGameEditor Win64 Development` 增量构建通过；后续交互过滤、资源初始化检查和测试通过 Live Coding 编译。新开编辑器中的 AS 类加载正常。
 - 组件延迟销毁修复通过 Live Coding 编译。当前已加载模块的 `YanGame.*` 共 23 项，22 项通过；领域的 PreparationBoundaries、ResourceLifecycle、ComponentRemovalReturnsPlayers 均通过。新增移除测试验证返回双方、保留实例等待双方客户端确认、确认后卸载和销毁。既有 `YanGame.Mover.RadialAttraction.LockLifecycle` 因“未配置模式名称时不切换”断言失败，未修改其实现。
 - 三份领域 Ability 与初始化 GE 已统一引用 `UAttribute_JujutsuSorcerer.Domain`，保存、重载后核对真实属性路径及 Override 100。结果在 `Saved/DomainAttributeMigrationVerification.json`。生成和校验脚本使用正确名称。
