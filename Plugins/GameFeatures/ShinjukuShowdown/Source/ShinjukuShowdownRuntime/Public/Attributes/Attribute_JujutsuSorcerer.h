@@ -9,23 +9,25 @@
 UCLASS(MinimalAPI)
 class UAttribute_JujutsuSorcerer : public UYanAttributeSet
 {
-    GENERATED_BODY()
+	GENERATED_BODY()
+
 public:
-    ATTRIBUTE_ACCESSORS(UAttribute_JujutsuSorcerer, Domain)
+	ATTRIBUTE_ACCESSORS(UAttribute_JujutsuSorcerer, Domain)
 
-    UPROPERTY(BlueprintReadOnly, ReplicatedUsing=OnRep_Domain)
-    FGameplayAttributeData Domain = 0.f;
+	UPROPERTY(BlueprintReadOnly, ReplicatedUsing=OnRep_Domain)
+	FGameplayAttributeData Domain = 0.f;
 
-    //~Begin UObject Interface
-    UE_API virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
-    //~End UObject Interface
-    //~Begin UAttributeSet Interface
-    UE_API virtual void PreAttributeChange(const FGameplayAttribute& Attribute, float& NewValue) override;
-    UE_API virtual void PreAttributeBaseChange(const FGameplayAttribute& Attribute, float& NewValue) const override;
-    //~End UAttributeSet Interface
+	//~Begin UObject Interface
+	UE_API virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+	//~End UObject Interface
+
+	//~Begin UAttributeSet Interface
+	UE_API virtual void PreAttributeChange(const FGameplayAttribute& Attribute, float& NewValue) override;
+	UE_API virtual void PreAttributeBaseChange(const FGameplayAttribute& Attribute, float& NewValue) const override;
+	//~End UAttributeSet Interface
 private:
-    UFUNCTION()
-    void OnRep_Domain(const FGameplayAttributeData& OldValue);
+	UFUNCTION()
+	void OnRep_Domain(const FGameplayAttributeData& OldValue);
 };
 
 #undef UE_API

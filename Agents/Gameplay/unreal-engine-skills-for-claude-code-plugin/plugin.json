@@ -1,0 +1,19 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "unreal-engine-skills",
+  "version": "3.1.2-codex.1",
+  "description": "Unreal Editor MCP workflows, ToolsetRegistry tool authoring, and Unreal Agent Skill authoring, adapted for Codex.",
+  "author": { "name": "Thomas Mansencal / Epic Games (upstream); local Codex adaptation" },
+  "repository": "https://github.com/EpicGames/unreal-engine-skills-for-claude-code-plugin",
+  "license": "MIT",
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "Unreal Engine Skills",
+        "shortDescription": "Unreal Editor MCP and toolset workflows",
+        "developerName": "Epic Games upstream / local adaptation",
+        "category": "Developer Tools"
+      }
+    }
+  }
+}

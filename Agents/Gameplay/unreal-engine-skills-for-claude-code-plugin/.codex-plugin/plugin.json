@@ -1,0 +1,14 @@
+{
+  "name": "unreal-engine-skills",
+  "version": "3.1.2-codex.1",
+  "description": "Unreal Editor MCP workflows and ToolsetRegistry/Agent Skill authoring for Codex.",
+  "author": { "name": "Thomas Mansencal / Epic Games (upstream); local Codex adaptation" },
+  "license": "MIT",
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "Unreal Engine Skills",
+    "shortDescription": "Unreal Editor MCP and toolset workflows",
+    "developerName": "Epic Games upstream / local adaptation",
+    "category": "Developer Tools"
+  }
+}
