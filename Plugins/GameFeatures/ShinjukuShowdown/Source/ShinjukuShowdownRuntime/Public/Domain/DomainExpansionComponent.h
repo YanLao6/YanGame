@@ -70,7 +70,8 @@ private:
 	UPROPERTY()
 	TArray<FDomainExpansionSession> Sessions;
 	UPROPERTY()
-	TArray<FDomainPreparation>                                     Preparations;
+	TArray<FDomainPreparation> Preparations;
+
 	TSet<TWeakObjectPtr<APawn>>                                    Reserved;
 	TMap<TWeakObjectPtr<UAbilitySystemComponent>, FDelegateHandle> EffectGuards;
 	bool                                                           bDestroyAfterReturn       = false;

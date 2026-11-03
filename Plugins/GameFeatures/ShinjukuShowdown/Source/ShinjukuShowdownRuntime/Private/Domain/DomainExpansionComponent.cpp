@@ -72,11 +72,13 @@ namespace
 		{
 			return;
 		}
+		// 领域入口只定义水平朝向，避免资产的 Pitch/Roll 倾斜角色与视角。
+		const FRotator DestinationRotation(0.f, Destination.Rotator().Yaw, 0.f);
 		if (UMoverComponent* Mover = Pawn->FindComponentByClass<UMoverComponent>())
 		{
 			TSharedPtr<FYanTeleportEffect> Effect  = MakeShared<FYanTeleportEffect>();
 			Effect->TargetLocation                 = Destination.GetLocation();
-			Effect->TargetRotation                 = Destination.Rotator();
+			Effect->TargetRotation                 = DestinationRotation;
 			Effect->bUseActorRotation              = false;
 			Effect->bOverrideVelocityAfterTeleport = true;
 			Effect->VelocityAfterTeleport          = FVector::ZeroVector;
@@ -84,11 +86,11 @@ namespace
 		}
 		else
 		{
-			Pawn->TeleportTo(Destination.GetLocation(), Destination.Rotator());
+			Pawn->TeleportTo(Destination.GetLocation(), DestinationRotation);
 		}
 		if (APlayerController* Player = GetPlayer(Pawn))
 		{
-			UDomainExpansionClientComponent::GetOrCreate(Player)->ClientSetView(Destination.Rotator());
+			UDomainExpansionClientComponent::GetOrCreate(Player)->ClientSetView(DestinationRotation);
 		}
 	}
 

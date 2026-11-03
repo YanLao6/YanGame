@@ -58,7 +58,7 @@ def make_map(role):
         wall.set_actor_scale3d(unreal.Vector(*scale))
     for index, x in enumerate([-500, 500]):
         entry = actors.spawn_actor_from_class(unreal.DomainEntryPoint, unreal.Vector(x, 0, 130),
-                                              unreal.Rotator(0, 0 if index == 0 else 180, 0))
+                                              unreal.Rotator(pitch=0, yaw=0 if index == 0 else 180, roll=0))
         entry.set_editor_property('ParticipantIndex', index)
         entry.set_actor_label('DomainEntry_' + str(index))
     light = actors.spawn_actor_from_class(unreal.PointLight, unreal.Vector(0, 0, 1800))
