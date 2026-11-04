@@ -69,10 +69,10 @@ bool UAimControlComponent::StartControl(AActor* Actor, UInputAction* InPushActio
 		return false;
 	}
 	ControlledActor = Actor;
-	PushAction = InPushAction;
-	PullAction = InPullAction;
-	ControlMapping = InControlMapping;
-	AimDistance = FMath::Max(InitialDistance, 0.0f);
+	PushAction      = InPushAction;
+	PullAction      = InPullAction;
+	ControlMapping  = InControlMapping;
+	AimDistance     = FMath::Max(InitialDistance, 0.0f);
 	GetOwner()->ForceNetUpdate();
 	return true;
 }
@@ -96,7 +96,7 @@ FVector UAimControlComponent::ComputeTarget(FVector Origin, FVector Forward, FVe
 	else
 	{
 		const float Minimum = FMath::Max(InDistanceRange.X, 0.0f);
-		InOutDistance = FMath::Clamp(InOutDistance + FMath::Clamp(Throttle, -1, 1) * FMath::Max(InPushSpeed, 0.0f) * FMath::Max(DeltaSeconds, 0.0f), Minimum, FMath::Max(InDistanceRange.Y, Minimum));
+		InOutDistance       = FMath::Clamp(InOutDistance + FMath::Clamp(Throttle, -1, 1) * FMath::Max(InPushSpeed, 0.0f) * FMath::Max(DeltaSeconds, 0.0f), Minimum, FMath::Max(InDistanceRange.Y, Minimum));
 	}
 	return Origin + Forward * InOutDistance;
 }
@@ -108,37 +108,37 @@ bool UAimControlComponent::UpdateTarget(float DeltaSeconds, FVector ActorLocatio
 	{
 		return false;
 	}
-	const FMoverInputCmdContext& Cmd = CachedMover->GetLastInputCmd();
-	const FAimControlInputs* Intent = Cmd.InputCollection.FindDataByType<FAimControlInputs>();
+	const FMoverInputCmdContext& Cmd    = CachedMover->GetLastInputCmd();
+	const FAimControlInputs*     Intent = Cmd.InputCollection.FindDataByType<FAimControlInputs>();
 	if (!Intent || !Intent->bHasAimControl || Intent->AimCameraRotation.ContainsNaN() || Intent->AimCameraOffset.ContainsNaN() || Intent->AimControlThrottle < -1 || Intent->AimControlThrottle > 1)
 	{
 		return false;
 	}
 	const FVector Origin = Pawn->GetPawnViewLocation() + Intent->AimCameraOffset.GetClampedToMaxSize(FMath::Max(MaxCameraOffset, 0.0f));
-	OutTarget = ComputeTarget(Origin, Intent->AimCameraRotation.Vector(), ActorLocation, Intent->AimControlThrottle, DeltaSeconds, PushSpeed, DistanceRange, AimDistance);
+	OutTarget            = ComputeTarget(Origin, Intent->AimCameraRotation.Vector(), ActorLocation, Intent->AimControlThrottle, DeltaSeconds, PushSpeed, DistanceRange, AimDistance);
 	return !OutTarget.ContainsNaN();
 }
 
 void UAimControlComponent::ProduceInput_Implementation(int32 SimTimeMs, FMoverInputCmdContext& InputCmdResult)
 {
-	FAimControlInputs& Intent = InputCmdResult.InputCollection.FindOrAddMutableDataByType<FAimControlInputs>();
-	Intent.bHasAimControl = false;
-	Intent.AimControlThrottle = 0;
-	Intent.AimCameraOffset = FVector::ZeroVector;
-	Intent.AimCameraRotation = FRotator::ZeroRotator;
-	const APawn* Pawn = Cast<APawn>(GetOwner());
-	const APlayerController* PC = Pawn ? Cast<APlayerController>(Pawn->GetController()) : nullptr;
+	FAimControlInputs& Intent     = InputCmdResult.InputCollection.FindOrAddMutableDataByType<FAimControlInputs>();
+	Intent.bHasAimControl         = false;
+	Intent.AimControlThrottle     = 0;
+	Intent.AimCameraOffset        = FVector::ZeroVector;
+	Intent.AimCameraRotation      = FRotator::ZeroRotator;
+	const APawn*             Pawn = Cast<APawn>(GetOwner());
+	const APlayerController* PC   = Pawn ? Cast<APlayerController>(Pawn->GetController()) : nullptr;
 	if (!PC || !PC->IsLocalController() || !IsValid(ControlledActor) || !PC->PlayerCameraManager)
 	{
 		return;
 	}
-	FVector CameraLocation;
+	FVector  CameraLocation;
 	FRotator CameraRotation;
 	PC->GetPlayerViewPoint(CameraLocation, CameraRotation);
-	Intent.bHasAimControl = true;
+	Intent.bHasAimControl     = true;
 	Intent.AimControlThrottle = static_cast<int8>((bPushHeld ? 1 : 0) - (bPullHeld ? 1 : 0));
-	Intent.AimCameraOffset = (CameraLocation - Pawn->GetPawnViewLocation()).GetClampedToMaxSize(FMath::Max(MaxCameraOffset, 0.0f));
-	Intent.AimCameraRotation = CameraRotation;
+	Intent.AimCameraOffset    = (CameraLocation - Pawn->GetPawnViewLocation()).GetClampedToMaxSize(FMath::Max(MaxCameraOffset, 0.0f));
+	Intent.AimCameraRotation  = CameraRotation;
 }
 
 void UAimControlComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
@@ -149,7 +149,7 @@ void UAimControlComponent::TickComponent(float DeltaTime, ELevelTick TickType, F
 
 void UAimControlComponent::RefreshBindings()
 {
-	const APawn* Pawn = Cast<APawn>(GetOwner());
+	const APawn*             Pawn  = Cast<APawn>(GetOwner());
 	UEnhancedInputComponent* Input = Pawn && Pawn->IsLocallyControlled() && IsValid(ControlledActor) ? Cast<UEnhancedInputComponent>(Pawn->InputComponent) : nullptr;
 	if (Input == BoundInput.Get() && (!Input || (BindingHandles.Num() > 0 && BoundPushAction == PushAction && BoundPullAction == PullAction && BoundMapping == ControlMapping)))
 	{
@@ -160,13 +160,13 @@ void UAimControlComponent::RefreshBindings()
 	{
 		return;
 	}
-	BoundInput = Input;
-	BoundPushAction = PushAction;
-	BoundPullAction = PullAction;
-	BoundMapping = ControlMapping;
-	const APlayerController* PC = Cast<APlayerController>(Pawn->GetController());
-	ULocalPlayer* LocalPlayer = PC ? PC->GetLocalPlayer() : nullptr;
-	UEnhancedInputLocalPlayerSubsystem* Subsystem = LocalPlayer ? LocalPlayer->GetSubsystem<UEnhancedInputLocalPlayerSubsystem>() : nullptr;
+	BoundInput                                      = Input;
+	BoundPushAction                                 = PushAction;
+	BoundPullAction                                 = PullAction;
+	BoundMapping                                    = ControlMapping;
+	const APlayerController*            PC          = Cast<APlayerController>(Pawn->GetController());
+	ULocalPlayer*                       LocalPlayer = PC ? PC->GetLocalPlayer() : nullptr;
+	UEnhancedInputLocalPlayerSubsystem* Subsystem   = LocalPlayer ? LocalPlayer->GetSubsystem<UEnhancedInputLocalPlayerSubsystem>() : nullptr;
 	if (Subsystem && ControlMapping)
 	{
 		Subsystem->AddMappingContext(ControlMapping, 100);

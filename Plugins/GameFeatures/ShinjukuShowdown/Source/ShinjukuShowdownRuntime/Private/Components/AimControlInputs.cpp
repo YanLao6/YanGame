@@ -18,8 +18,8 @@ bool FAimControlInputs::NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutS
 	else if (Ar.IsLoading())
 	{
 		AimControlThrottle = 0;
-		AimCameraOffset = FVector::ZeroVector;
-		AimCameraRotation = FRotator::ZeroRotator;
+		AimCameraOffset    = FVector::ZeroVector;
+		AimCameraRotation  = FRotator::ZeroRotator;
 	}
 
 	bOutSuccess = !Ar.IsError();
@@ -41,10 +41,10 @@ bool FAimControlInputs::ShouldReconcile(const FMoverDataStructBase& AuthoritySta
 void FAimControlInputs::Interpolate(const FMoverDataStructBase& From, const FMoverDataStructBase& To, float Pct)
 {
 	const FAimControlInputs& Src = static_cast<const FAimControlInputs&>((Pct < 0.5f) ? From : To);
-	bHasAimControl = Src.bHasAimControl;
-	AimControlThrottle = Src.AimControlThrottle;
-	AimCameraOffset = Src.AimCameraOffset;
-	AimCameraRotation = Src.AimCameraRotation;
+	bHasAimControl               = Src.bHasAimControl;
+	AimControlThrottle           = Src.AimControlThrottle;
+	AimCameraOffset              = Src.AimCameraOffset;
+	AimCameraRotation            = Src.AimCameraRotation;
 }
 
 void FAimControlInputs::Merge(const FMoverDataStructBase& From)
@@ -52,10 +52,10 @@ void FAimControlInputs::Merge(const FMoverDataStructBase& From)
 	const FAimControlInputs& Src = static_cast<const FAimControlInputs&>(From);
 	if (Src.bHasAimControl)
 	{
-		bHasAimControl = true;
+		bHasAimControl     = true;
 		AimControlThrottle = Src.AimControlThrottle;
-		AimCameraOffset = Src.AimCameraOffset;
-		AimCameraRotation = Src.AimCameraRotation;
+		AimCameraOffset    = Src.AimCameraOffset;
+		AimCameraRotation  = Src.AimCameraRotation;
 	}
 }
 

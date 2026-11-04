@@ -3,12 +3,10 @@
 #define LOCTEXT_NAMESPACE "FShinjukuShowdownRuntimeModule"
 
 void FShinjukuShowdownRuntimeModule::StartupModule()
-{
-}
+{}
 
 void FShinjukuShowdownRuntimeModule::ShutdownModule()
-{
-}
+{}
 
 #undef LOCTEXT_NAMESPACE
 

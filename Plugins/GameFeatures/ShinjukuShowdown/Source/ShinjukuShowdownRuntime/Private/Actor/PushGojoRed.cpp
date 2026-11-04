@@ -15,8 +15,8 @@ namespace
 {
 	struct FRedGravityLease
 	{
-		int32 ActiveHits = 0;
-		bool bHadOverride = false;
+		int32   ActiveHits      = 0;
+		bool    bHadOverride    = false;
 		FVector OverrideGravity = FVector::ZeroVector;
 	};
 
@@ -39,7 +39,7 @@ namespace
 		}
 
 		FRedGravityLease Lease;
-		Lease.ActiveHits = 1;
+		Lease.ActiveHits   = 1;
 		Lease.bHadOverride = OverrideProperty->GetPropertyValue_InContainer(Mover);
 		if (Lease.bHadOverride)
 		{
@@ -68,7 +68,7 @@ namespace
 APushGojoRed::APushGojoRed()
 {
 	PrimaryActorTick.bCanEverTick = false;
-	bReplicates = true;
+	bReplicates                   = true;
 	SetReplicateMovement(true);
 
 	Collision = CreateDefaultSubobject<USphereComponent>(TEXT("Collision"));
@@ -77,12 +77,12 @@ APushGojoRed::APushGojoRed()
 	Collision->OnComponentHit.AddDynamic(this, &APushGojoRed::HandleHit);
 	SetRootComponent(Collision);
 
-	ProjectileMovement = CreateDefaultSubobject<UProjectileMovementComponent>(TEXT("ProjectileMovement"));
-	ProjectileMovement->UpdatedComponent = Collision;
-	ProjectileMovement->ProjectileGravityScale = 0.0f;
+	ProjectileMovement                           = CreateDefaultSubobject<UProjectileMovementComponent>(TEXT("ProjectileMovement"));
+	ProjectileMovement->UpdatedComponent         = Collision;
+	ProjectileMovement->ProjectileGravityScale   = 0.0f;
 	ProjectileMovement->bRotationFollowsVelocity = true;
-	ProjectileMovement->InitialSpeed = 0.0f;
-	ProjectileMovement->bShouldBounce = false;
+	ProjectileMovement->InitialSpeed             = 0.0f;
+	ProjectileMovement->bShouldBounce            = false;
 }
 
 void APushGojoRed::Launch(const FVector& Location, const FVector& Direction)
@@ -133,10 +133,10 @@ void APushGojoRed::HandleHit(UPrimitiveComponent* HitComponent, AActor* OtherAct
 		Destroy();
 		return;
 	}
-	AffectedMover = Mover;
+	AffectedMover    = Mover;
 	bHasGravityLease = true;
-	AffectedPawn = Target;
-	bAlwaysRelevant = true;
+	AffectedPawn     = Target;
+	bAlwaysRelevant  = true;
 	ForceNetUpdate();
 	UMoverAuthorityLibrary::ApplyNoLanding(Mover, NoGravityDuration);
 	ProjectileMovement->StopMovementImmediately();
@@ -156,7 +156,7 @@ void APushGojoRed::OnRep_AffectedPawn()
 	{
 		if (AcquireRedGravityLease(Mover))
 		{
-			AffectedMover = Mover;
+			AffectedMover    = Mover;
 			bHasGravityLease = true;
 		}
 	}
@@ -179,7 +179,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRedGravityLeaseTest, "YanGame.ShinjukuShowdown
 
 bool FRedGravityLeaseTest::RunTest(const FString& Parameters)
 {
-	UMoverComponent* Mover = NewObject<UMoverComponent>(GetTransientPackage());
+	UMoverComponent*     Mover            = NewObject<UMoverComponent>(GetTransientPackage());
 	const FBoolProperty* OverrideProperty = FindFProperty<FBoolProperty>(UMoverComponent::StaticClass(), TEXT("bHasGravityOverride"));
 	if (!TestNotNull(TEXT("Mover 重力覆盖属性"), OverrideProperty))
 	{

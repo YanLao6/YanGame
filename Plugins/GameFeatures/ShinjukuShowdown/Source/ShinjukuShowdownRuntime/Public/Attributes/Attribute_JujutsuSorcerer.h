@@ -25,6 +25,7 @@ public:
 	UE_API virtual void PreAttributeChange(const FGameplayAttribute& Attribute, float& NewValue) override;
 	UE_API virtual void PreAttributeBaseChange(const FGameplayAttribute& Attribute, float& NewValue) const override;
 	//~End UAttributeSet Interface
+
 private:
 	UFUNCTION()
 	void OnRep_Domain(const FGameplayAttributeData& OldValue);

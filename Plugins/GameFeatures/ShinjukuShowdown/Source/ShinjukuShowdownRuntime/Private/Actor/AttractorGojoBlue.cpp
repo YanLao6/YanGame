@@ -164,7 +164,7 @@ void AAttractorGojoBlue::HandlePawnOverlap(UPrimitiveComponent* OverlappedCompon
 	{
 		return;
 	}
-	CapturedMover    = Mover;
+	CapturedMover = Mover;
 	if (!UpdateCapturedMovement(GetActorLocation()))
 	{
 		CapturedMover.Reset();

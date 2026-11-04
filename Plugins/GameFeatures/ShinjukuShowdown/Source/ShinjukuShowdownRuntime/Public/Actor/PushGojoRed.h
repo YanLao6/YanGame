@@ -55,7 +55,7 @@ private:
 	TObjectPtr<APawn> AffectedPawn;
 
 	TWeakObjectPtr<UMoverComponent> AffectedMover;
-	bool bHasGravityLease = false;
+	bool                            bHasGravityLease = false;
 };
 
 #undef UE_API

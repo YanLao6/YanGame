@@ -11,8 +11,8 @@ UGameplayAbility_SpawnRed::UGameplayAbility_SpawnRed(const FObjectInitializer& O
 	: Super(ObjectInitializer)
 {
 	NetExecutionPolicy = EGameplayAbilityNetExecutionPolicy::ServerOnly;
-	ActivationPolicy = EModularAbilityActivationPolicy::OnInputTriggered;
-	RedActorClass = APushGojoRed::StaticClass();
+	ActivationPolicy   = EModularAbilityActivationPolicy::OnInputTriggered;
+	RedActorClass      = APushGojoRed::StaticClass();
 }
 
 void UGameplayAbility_SpawnRed::ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData)
@@ -22,20 +22,20 @@ void UGameplayAbility_SpawnRed::ActivateAbility(const FGameplayAbilitySpecHandle
 	{
 		return;
 	}
-	APawn* Pawn = Cast<APawn>(GetAvatarActorFromActorInfo());
+	APawn*  Pawn  = Cast<APawn>(GetAvatarActorFromActorInfo());
 	UWorld* World = Pawn ? Pawn->GetWorld() : nullptr;
 	if (Pawn && Pawn->HasAuthority() && World && RedActorClass)
 	{
-		FVector ViewLocation = FVector::ZeroVector;
-		FVector ViewForward = FVector::ZeroVector;
-		UMoverComponent* Mover = Pawn->FindComponentByClass<UMoverComponent>();
+		FVector          ViewLocation = FVector::ZeroVector;
+		FVector          ViewForward  = FVector::ZeroVector;
+		UMoverComponent* Mover        = Pawn->FindComponentByClass<UMoverComponent>();
 		if (UMoverQueryLibrary::GetOwnerViewLocationAndForward(Mover, ViewLocation, ViewForward) && !ViewForward.IsNearlyZero())
 		{
 			FActorSpawnParameters Params;
-			Params.Owner = Pawn;
-			Params.Instigator = Pawn;
+			Params.Owner                          = Pawn;
+			Params.Instigator                     = Pawn;
 			Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-			const FVector Origin = ViewLocation + ViewForward * SpawnForwardOffset;
+			const FVector Origin                  = ViewLocation + ViewForward * SpawnForwardOffset;
 			if (APushGojoRed* Red = World->SpawnActor<APushGojoRed>(RedActorClass, Origin, ViewForward.Rotation(), Params))
 			{
 				Red->Launch(Origin, ViewForward);
