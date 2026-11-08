@@ -73,11 +73,11 @@ public:
 	bool IsReadyToBindInputs() const { return bReadyToBindInputs; }
 
 	//~IGameFrameworkInitStateInterface
-	virtual FName GetFeatureName() const override { return NAME_ActorFeatureName; }
-	UE_API virtual bool  CanChangeInitState(UGameFrameworkComponentManager* Manager, FGameplayTag CurrentState, FGameplayTag DesiredState) const override;
-	UE_API virtual void  HandleChangeInitState(UGameFrameworkComponentManager* Manager, FGameplayTag CurrentState, FGameplayTag DesiredState) override;
-	UE_API virtual void  OnActorInitStateChanged(const FActorInitStateChangedParams& Params) override;
-	UE_API virtual void  CheckDefaultInitialization() override;
+	virtual FName       GetFeatureName() const override { return NAME_ActorFeatureName; }
+	UE_API virtual bool CanChangeInitState(UGameFrameworkComponentManager* Manager, FGameplayTag CurrentState, FGameplayTag DesiredState) const override;
+	UE_API virtual void HandleChangeInitState(UGameFrameworkComponentManager* Manager, FGameplayTag CurrentState, FGameplayTag DesiredState) override;
+	UE_API virtual void OnActorInitStateChanged(const FActorInitStateChangedParams& Params) override;
+	UE_API virtual void CheckDefaultInitialization() override;
 	//~IGameFrameworkInitStateInterface 结束
 
 	static UE_API const FName NAME_ActorFeatureName;
@@ -106,6 +106,9 @@ protected:
 
 	/** 运行期追加的 InputConfig 与其绑定句柄，用于停用时对称解绑。 */
 	TMap<TObjectKey<UModularInputConfig>, TArray<uint32>> AdditionalInputBindHandles;
+
+	/** 记录已经完成输入绑定的那个组件，用于防止重复绑定 */
+	TWeakObjectPtr<UInputComponent> BoundInputComponent;
 };
 
 #undef UE_API

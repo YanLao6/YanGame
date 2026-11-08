@@ -137,10 +137,33 @@ void UModularAbilityExtensionComponent::InitializePlayerInput(UInputComponent* P
 	{
 		return;
 	}
+	const UModularPawnComponent* PawnExtension = UModularPawnComponent::FindModularPawnComponent(Pawn);
+	if (!Pawn->IsLocallyControlled() || !PawnExtension || !PawnExtension->GetPawnData<UModularPawnData>())
+	{
+		return;
+	}
+	if (!PlayerInputComponent || BoundInputComponent == PlayerInputComponent)
+	{
+		return;
+	}
+	BoundInputComponent = PlayerInputComponent;
+	TArray<const UModularInputConfig*> AdditionalConfigs;
+	for (const auto& Entry : AdditionalInputBindHandles)
+	{
+		if (const UModularInputConfig* Config = Entry.Key.ResolveObjectPtr())
+		{
+			AdditionalConfigs.Add(Config);
+		}
+	}
+	AdditionalInputBindHandles.Reset();
 
 	InputActionMapping(PlayerInputComponent, Pawn);
 
 	bReadyToBindInputs = true;
+	for (const UModularInputConfig* Config : AdditionalConfigs)
+	{
+		AddAdditionalInputConfig(Config);
+	}
 
 	// 本组件与 UModularInputComponent 同在 DataAvailable→DataInitialized 一跳内初始化，推进顺序不固定。
 	// 此处补发一次事件，确保监听方（GameFeatureAction_AddInputBinding）至少收到一次 IsReadyToBindInputs 为真的通知。
@@ -416,6 +439,10 @@ void UModularAbilityExtensionComponent::CheckDefaultInitialization()
 
 	// 自 Spawned 起沿链推进，直至 GameplayReady（BeginPlay 中先设 Spawned）。
 	ContinueInitStateChain(StateChain);
+	if (const APawn* Pawn = GetPawn<APawn>(); Pawn && Pawn->InputComponent)
+	{
+		InitializePlayerInput(Pawn->InputComponent);
+	}
 }
 
 void UModularAbilityExtensionComponent::OnRegister()

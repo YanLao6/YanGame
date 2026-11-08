@@ -14,6 +14,11 @@ public class ShinjukuShowdownRuntime : ModuleRules
 				"Engine",
 				"GameplayAbilities",
 				"YanGameAbility",
+				"YanGameplay",
+				"AIModule",
+				"ModularGameplayData",
+				"ModularGameplayExperiences",
+				"ModularGameplayActors",
 				"YanGameMover",
 				"Mover",
 				"GameplayTags",
@@ -30,9 +35,11 @@ public class ShinjukuShowdownRuntime : ModuleRules
 				"SlateCore",
 				"NetCore",      // FVector_NetQuantize 的序列化实现在 NetCore，import lib 不随 Engine 传递
 				"EnhancedInput",
+				"ModularGameplay",
+				"NavigationSystem",
+				"GameplayCameras",
 				"ChaosMover",
-				"ModularTeams", // 领域目标选择与友伤判断
-				"ModularGameplayExperiences" // UVerbMessageHelpers 解析 ASC
+				"ModularTeams" // 领域目标选择与友伤判断
 			}
 		);
 

@@ -5,6 +5,8 @@
 #include "MoverDataModelTypes.h"
 #include "ActorComponent/ModularAbilitySystemComponent.h"
 #include "ActorComponent/ModularInputConfigComponent.h"
+#include "ActorComponent/ModularPawnComponent.h"
+#include "DataAsset/ModularPawnData.h"
 #include "ModularGameplayTags.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(YanHeroInputComponent)
@@ -18,8 +20,37 @@ UYanHeroInputComponent::UYanHeroInputComponent(const FObjectInitializer& ObjectI
 
 void UYanHeroInputComponent::InitializePlayerInput(UInputComponent* PlayerInputComponent)
 {
+	if (!PlayerInputComponent || BoundPlayerInputComponent == PlayerInputComponent)
+	{
+		return;
+	}
+	const APawn* InputPawn = GetPawn<APawn>();
+	if (!InputPawn || !InputPawn->IsLocallyControlled() || !InputPawn->IsPlayerControlled())
+	{
+		return;
+	}
+	const UModularPawnComponent* PawnExtension = UModularPawnComponent::FindModularPawnComponent(InputPawn);
+	if (!PawnExtension || !PawnExtension->GetPawnData<UModularPawnData>())
+	{
+		return;
+	}
+	TArray<const UModularInputConfig*> AdditionalConfigs;
+	for (const auto& Entry : AdditionalInputBindHandles)
+	{
+		if (const UModularInputConfig* Config = Entry.Key.ResolveObjectPtr())
+		{
+			AdditionalConfigs.Add(Config);
+		}
+	}
+	BoundPlayerInputComponent = PlayerInputComponent;
+	bReadyToBindInputs = false;
+	AdditionalInputBindHandles.Reset();
 	// 执行基类的 MappingContext 注册与 NativeAction 绑定（Move / Look 等）
 	Super::InitializePlayerInput(PlayerInputComponent);
+	for (const UModularInputConfig* Config : AdditionalConfigs)
+	{
+		AddAdditionalInputConfig(Config);
+	}
 
 	const APawn* Pawn = GetPawn<APawn>();
 	if (!Pawn)
@@ -33,6 +64,16 @@ void UYanHeroInputComponent::InitializePlayerInput(UInputComponent* PlayerInputC
 	if (UMoverComponent* MoverComp = Pawn->FindComponentByClass<UMoverComponent>())
 	{
 		MoverComp->InputProducers.AddUnique(this);
+	}
+}
+
+void UYanHeroInputComponent::CheckDefaultInitialization()
+{
+	Super::CheckDefaultInitialization();
+	// PawnData 与 Controller 的复制可晚于 ClientRestart；已就绪的 AI 也需要重新检查输入归属。
+	if (const APawn* Pawn = GetPawn<APawn>(); Pawn && Pawn->InputComponent)
+	{
+		InitializePlayerInput(Pawn->InputComponent);
 	}
 }
 

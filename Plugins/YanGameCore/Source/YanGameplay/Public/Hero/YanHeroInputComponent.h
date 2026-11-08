@@ -41,6 +41,13 @@ class UYanHeroInputComponent : public UModularInputComponent, public IMoverInput
 public:
 	UE_API UYanHeroInputComponent(const FObjectInitializer& ObjectInitializer);
 
+	/** 每个新建的 Pawn InputComponent 绑定一次，支持重新接管同一个 Pawn。 */
+	UE_API virtual void InitializePlayerInput(UInputComponent* PlayerInputComponent) override;
+
+	//~Begin IGameFrameworkInitStateInterface Interface
+	UE_API virtual void CheckDefaultInitialization() override;
+	//~End IGameFrameworkInitStateInterface Interface
+
 	//~Begin IMoverInputProducerInterface
 	/** 将本帧基础移动输入（方向/朝向/控制旋转）写入 Mover 命令包。 */
 	UE_API virtual void ProduceInput_Implementation(int32 SimTimeMs, FMoverInputCmdContext& InputCmdResult) override;
@@ -58,9 +65,8 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan|Orientation")
 	EYanOrientationMode OrientationMode = EYanOrientationMode::FaceCamera;
 
-protected:
-	/** 将技能输入路由至 ASC，并注册自身为 MoverComponent 的基础移动 InputProducer。 */
-	UE_API virtual void InitializePlayerInput(UInputComponent* PlayerInputComponent) override;
+private:
+	TWeakObjectPtr<UInputComponent> BoundPlayerInputComponent;
 };
 
 #undef UE_API

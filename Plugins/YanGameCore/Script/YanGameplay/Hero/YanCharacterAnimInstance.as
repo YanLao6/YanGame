@@ -1,5 +1,5 @@
 /**
- * 角色动画数据层：每帧从 Pawn 侧的 BlueprintPure getter 采样运动学状态，
+ * 角色动画数据层：每帧通过 MoverAnimLibrary 采样 Mover 运动状态，
  * 归一化为 BlueprintReadOnly 属性供 AnimGraph 消费，本身不含任何动画资产引用。
  *
  * 更新分两阶段：
@@ -173,9 +173,6 @@ class UYanCharacterAnimInstance : UAnimInstance
 	UPROPERTY(BlueprintReadOnly, Category = "Yan|Anim|State")
 	FYanStateHistory MovementDirectionHistory;
 
-	// 强类型 Pawn；接口即其上一组 BlueprintPure getter
-	private AYanDefaultPawn YanPawn;
-
 	// 传送判定用，无需暴露
 	private FVector CharacterLocationLastFrame;
 
@@ -189,17 +186,18 @@ class UYanCharacterAnimInstance : UAnimInstance
 	UFUNCTION(BlueprintOverride)
 	void BlueprintUpdateAnimation(float DeltaTimeX)
 	{
-		if (YanPawn == nullptr)
+		if (OwnerPawn == nullptr)
 		{
 			ResolveOwner();
-			if (YanPawn == nullptr)
+			if (OwnerPawn == nullptr)
 			{
 				return;
 			}
 		}
 
-		UpdateEssentialValues(DeltaTimeX);
-		UpdateStates(DeltaTimeX);
+		const FMoverAnimData Data = MoverAnim::GetAnimData(OwnerPawn.GetComponentByClass(UMoverComponent));
+		UpdateEssentialValues(DeltaTimeX, Data);
+		UpdateStates(DeltaTimeX, Data);
 	}
 	//~End UAnimInstance Interface
 
@@ -321,10 +319,10 @@ class UYanCharacterAnimInstance : UAnimInstance
 
 	// ---- 内部 ----
 
-	private void UpdateEssentialValues(float DeltaTimeX)
+	private void UpdateEssentialValues(float DeltaTimeX, const FMoverAnimData& Data)
 	{
 		VelocityLastFrame = Velocity;
-		Velocity = YanPawn.GetKinematicVelocity();
+		Velocity = Data.Velocity;
 		Speed2D = Velocity.Size2D();
 		bHasVelocity = Speed2D > MovingSpeedThreshold;
 		if (bHasVelocity)
@@ -340,24 +338,25 @@ class UYanCharacterAnimInstance : UAnimInstance
 		bHasAcceleration = AccelSize > 1.f;
 		AccelerationAmount = Math::Clamp(AccelSize / MaxAnimAcceleration, 0.f, 1.f);
 
-		bHasMovementInput = YanPawn.HasMovementInput();
-		bIsInAir = YanPawn.IsInAir();
-		bIsCrouching = YanPawn.IsCrouching();
-		bIsFirstPerson = YanPawn.IsFirstPersonView();
+		bHasMovementInput = Data.bHasMovementInput;
+		bIsInAir = Data.bIsInAir;
+		bIsCrouching = Data.bIsCrouching;
+		AYanDefaultPawn DefaultPawn = Cast<AYanDefaultPawn>(OwnerPawn);
+		bIsFirstPerson = DefaultPawn != nullptr && DefaultPawn.IsFirstPersonView();
 
 		CharacterLocationLastFrame = CharacterLocation;
-		CharacterLocation = YanPawn.GetActorLocation();
-		GroundDistance = YanPawn.GetGroundDistance();
+		CharacterLocation = OwnerPawn.GetActorLocation();
+		GroundDistance = Data.GroundDistance;
 
-		FRotator OwnerRotation = YanPawn.GetActorRotation();
+		FRotator OwnerRotation = OwnerPawn.GetActorRotation();
 		LocomotionDirectionAngle = CalculateDirection(Velocity, OwnerRotation);
 		AccelerationDirectionAngle = CalculateDirection(Acceleration, OwnerRotation);
 
-		float ControlPitch = YanPawn.GetControlRotation().Pitch;
+		float ControlPitch = OwnerPawn.GetControlRotation().Pitch;
 		AimPitch = ControlPitch > 180.f ? ControlPitch - 360.f : ControlPitch;
 	}
 
-	private void UpdateStates(float DeltaTimeX)
+	private void UpdateStates(float DeltaTimeX, const FMoverAnimData& Data)
 	{
 		EYanMovementMode NewMovementMode = bIsInAir ? EYanMovementMode::InAir : EYanMovementMode::Grounded;
 		MovementModeHistory.Update(int(NewMovementMode), DeltaTimeX, MovementModeRecentWindow);
@@ -379,7 +378,7 @@ class UYanCharacterAnimInstance : UAnimInstance
 		MovementStateHistory.Update(int(NewMovementState), DeltaTimeX, RecentStateWindow);
 
 		EYanGait NewGait = EYanGait::Walk;
-		if (YanPawn.IsSprinting() && Speed2D >= GaitRunSpeedThreshold)
+		if (Data.bIsSprinting && Speed2D >= GaitRunSpeedThreshold)
 		{
 			NewGait = EYanGait::Sprint;
 		}
@@ -420,6 +419,5 @@ class UYanCharacterAnimInstance : UAnimInstance
 	private void ResolveOwner()
 	{
 		OwnerPawn = TryGetPawnOwner();
-		YanPawn = Cast<AYanDefaultPawn>(OwnerPawn);
 	}
 }

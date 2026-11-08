@@ -1,8 +1,8 @@
 /**
  * 角色动画数据层共用类型：枚举状态轴与状态历史结构。
  *
- * 动画层（UYanCharacterAnimInstance）只通过 AYanDefaultPawn 上一组 BlueprintPure getter
- * 读取运动学状态——这组 getter 即 Pawn→动画层的约定契约，动画层不承担运动解算。
+ * 动画层通过 MoverAnimLibrary 采样 Mover 运动状态，再维护动画所需的状态历史，
+ * 不承担运动解算，也不依赖具体 Pawn 类型的运动查询接口。
  */
 
 /** 移动大类：贴地 / 腾空 */

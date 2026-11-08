@@ -24,19 +24,19 @@ class UYanLocomotionAnimInstance : UAnimInstance
 	// ---- Mover 侧读数 ----
 	// 迁入的 ABP 原先经 property access 读 CharacterMovementComponent，本项目为 Mover 体系，
 	// 该组件恒为 null。故在游戏线程采样到下列属性，ABP 改读它们——属性读取本身线程安全，
-	// 而 Pawn 上的 getter 未标记 thread-safe，不能在 ABP 的 worker 线程更新中直接调用。
+	// Library 包含组件查询与地面射线，必须在游戏线程采样，不能从动画 worker 线程直接调用。
 
 	/** 贴地标志，替代 CharacterMovementComponent::IsMovingOnGround */
 	UPROPERTY(BlueprintReadOnly, Category = "Mover State")
-	bool MoverIsOnGround = false;
+	bool bMoverIsOnGround = false;
 
 	/** 蹲伏标志，替代 CharacterMovementComponent::IsCrouching */
 	UPROPERTY(BlueprintReadOnly, Category = "Mover State")
-	bool MoverIsCrouching = false;
+	bool bMoverIsCrouching = false;
 
 	/** 滑铲标志，驱动 LocomotionSM 的滑铲状态；模式经 Mover 复制，各端一致 */
 	UPROPERTY(BlueprintReadOnly, Category = "Mover State")
-	bool MoverIsSliding = false;
+	bool bMoverIsSliding = false;
 
 	/**
 	 * 世界空间水平加速度（cm/s²，Z 恒为 0），由速度差分得到，
@@ -61,7 +61,7 @@ class UYanLocomotionAnimInstance : UAnimInstance
 
 	/** 是否使用独立的制动摩擦 */
 	UPROPERTY(EditDefaultsOnly, Category = "Mover Braking")
-	bool MoverUseSeparateBrakingFriction = false;
+	bool bMoverUseSeparateBrakingFriction = false;
 
 	/** 制动摩擦系数，仅在启用独立制动摩擦时生效 */
 	UPROPERTY(EditDefaultsOnly, Category = "Mover Braking")
@@ -79,8 +79,8 @@ class UYanLocomotionAnimInstance : UAnimInstance
 	UPROPERTY(EditDefaultsOnly, Category = "Mover Braking")
 	float MoverBrakingDeceleration = 2000.f;
 
-	// 运动学读数的唯一来源，即 Pawn 上那组 BlueprintPure getter
-	private AYanDefaultPawn YanPawn;
+	// Pawn 仅用于查找 Mover 和 ASC，运动数据由 Library 统一采样。
+	private APawn OwnerPawn;
 
 	// 标签映射只需绑定一次
 	private bool bTagPropertyMapInitialized = false;
@@ -95,10 +95,10 @@ class UYanLocomotionAnimInstance : UAnimInstance
 	UFUNCTION(BlueprintOverride)
 	void BlueprintUpdateAnimation(float DeltaTimeX)
 	{
-		if (YanPawn == nullptr)
+		if (OwnerPawn == nullptr)
 		{
 			ResolveOwner();
-			if (YanPawn == nullptr)
+			if (OwnerPawn == nullptr)
 			{
 				return;
 			}
@@ -106,17 +106,18 @@ class UYanLocomotionAnimInstance : UAnimInstance
 
 		TryInitializeTagPropertyMap();
 
-		GroundDistance = YanPawn.GetGroundDistance();
-		MoverIsOnGround = !YanPawn.IsInAir();
-		MoverIsCrouching = YanPawn.IsCrouching();
-		MoverIsSliding = YanPawn.IsSliding();
-		MoverGravityZ = YanPawn.GetGravityZ();
+		const FMoverAnimData Data = MoverAnim::GetAnimData(OwnerPawn.GetComponentByClass(UMoverComponent));
+		GroundDistance = Data.GroundDistance;
+		bMoverIsOnGround = !Data.bIsInAir;
+		bMoverIsCrouching = Data.bIsCrouching;
+		bMoverIsSliding = Data.bIsSliding;
+		MoverGravityZ = Data.GravityZ;
 
-		MoverLastUpdateVelocity = YanPawn.GetKinematicVelocity();
+		MoverLastUpdateVelocity = Data.Velocity;
 
 		// 取移动意图而非速度差分：差分会把物理求解的速度噪声放大数十倍，使方向判定
 		// 在相邻象限间反复跳变，表现为移动动画抽搐。消费方只用其水平方向与非零判定。
-		MoverAcceleration = YanPawn.GetMovementIntentWorld();
+		MoverAcceleration = Data.MovementIntent;
 		MoverAcceleration.Z = 0.f;
 	}
 	//~End UAnimInstance Interface
@@ -124,7 +125,7 @@ class UYanLocomotionAnimInstance : UAnimInstance
 	// 解析 Pawn 拥有者；BeginPlay 前动画实例可能已初始化，故允许延迟重试
 	private void ResolveOwner()
 	{
-		YanPawn = Cast<AYanDefaultPawn>(TryGetPawnOwner());
+		OwnerPawn = TryGetPawnOwner();
 	}
 
 	// ASC 在 Possess 后才就绪，可能晚于动画实例初始化，故每帧重试直至绑定成功
@@ -135,7 +136,7 @@ class UYanLocomotionAnimInstance : UAnimInstance
 			return;
 		}
 
-		UAbilitySystemComponent ASC = UVerbMessageHelpers::GetAbilitySystemComponentFromObject(YanPawn);
+		UAbilitySystemComponent ASC = UVerbMessageHelpers::GetAbilitySystemComponentFromObject(OwnerPawn);
 		if (ASC == nullptr)
 		{
 			return;

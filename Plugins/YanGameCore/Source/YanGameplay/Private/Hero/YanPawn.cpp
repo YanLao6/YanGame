@@ -11,7 +11,10 @@
 #include "DefaultMovementSet/CharacterMoverComponent.h"
 #include "GameFramework/GameplayCameraComponent.h"
 #include "GameFramework/PlayerController.h"
+#include "GameFramework/InputSettings.h"
+#include "Components/InputComponent.h"
 #include "Hero/YanHealthComponent.h"
+#include "Hero/YanHeroInputComponent.h"
 #include "ModularTeams.h"
 #include "Net/UnrealNetwork.h"
 #include "TimerManager.h"
@@ -199,6 +202,7 @@ void AYanPawn::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetime
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 
 	DOREPLIFETIME(ThisClass, MyTeamID);
+	DOREPLIFETIME(ThisClass, bRetainAbilitySystemOnUnpossess);
 }
 
 void AYanPawn::PossessedBy(AController* NewController)
@@ -206,6 +210,7 @@ void AYanPawn::PossessedBy(AController* NewController)
 	const FGenericTeamId OldTeamID = MyTeamID;
 
 	Super::PossessedBy(NewController);
+	AbilityExtensionComponent->HandleControllerChanged();
 
 	// 取当前队伍并监听后续变化
 	if (IModularTeamAgentInterface* ControllerAsTeamProvider = Cast<IModularTeamAgentInterface>(NewController))
@@ -228,10 +233,11 @@ void AYanPawn::UnPossessed()
 
 	Super::UnPossessed();
 
-	// ASC 挂在 PlayerState 上，会随控制器转到下一个 Pawn；本 Pawn 必须在此让出 Avatar，
-	// 否则重生路径（ServerRestartPlayer 先 UnPossess 再 RestartPlayer）会让新旧两个 Pawn 抢同一个 ASC。
-	// 前提是 Pawn 不复用：脱离控制器后只会被销毁，不会再被 Possess 回来。
-	ReleaseAbilitySystemAvatar();
+	// 临时接管召唤物时原身体仍保留 ASC；普通重生仍让出 Avatar。
+	if (!bRetainAbilitySystemOnUnpossess)
+	{
+		ReleaseAbilitySystemAvatar();
+	}
 
 	// ASC 的 ActorInfo 缓存了控制器，脱离后需刷新，否则技能仍按旧控制器解析输入与预测
 	if (AbilityExtensionComponent)
@@ -239,7 +245,7 @@ void AYanPawn::UnPossessed()
 		AbilityExtensionComponent->HandleControllerChanged();
 	}
 
-	MyTeamID = DetermineNewTeamAfterPossessionEnds(OldTeamID);
+	MyTeamID = bRetainAbilitySystemOnUnpossess ? OldTeamID : DetermineNewTeamAfterPossessionEnds(OldTeamID);
 	ConditionalBroadcastTeamChanged(this, OldTeamID, MyTeamID);
 }
 
@@ -286,11 +292,41 @@ void AYanPawn::UninitAndDestroy()
 	SetActorHiddenInGame(true);
 }
 
+UInputComponent* AYanPawn::CreatePlayerInputComponent()
+{
+	UClass* InputClass = GetOverrideInputComponentClass();
+	if (!InputClass)
+	{
+		InputClass = UInputSettings::GetDefaultInputComponentClass();
+	}
+	// 固定名称会复用尚未回收的旧对象，使输入绑定缓存误认为新组件已经绑定。
+	return NewObject<UInputComponent>(this, InputClass, MakeUniqueObjectName(this, InputClass, TEXT("PawnInputComponent")));
+}
+
 void AYanPawn::PawnClientRestart()
 {
+	// 一个身体可反复接管；重建输入组件，使映射与绑定在同一次就绪流程中恢复。
+	if (IsLocallyControlled() && IsPlayerControlled())
+	{
+		DestroyPlayerInputComponent();
+	}
 	Super::PawnClientRestart();
+	if (InputComponent)
+	{
+		SetupPlayerInputComponent(InputComponent);
+	}
 
 	ActivateGameplayCamera();
+}
+
+void AYanPawn::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)
+{
+	Super::SetupPlayerInputComponent(PlayerInputComponent);
+	if (UYanHeroInputComponent* HeroInput = FindComponentByClass<UYanHeroInputComponent>())
+	{
+		HeroInput->InitializePlayerInput(PlayerInputComponent);
+	}
+	AbilityExtensionComponent->InitializePlayerInput(PlayerInputComponent);
 }
 
 void AYanPawn::NotifyRestarted()
