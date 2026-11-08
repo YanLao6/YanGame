@@ -20,6 +20,9 @@
 * meaningful names, no extra project prefix or suffix such as "Yan","Lyra". But need "Server" "Client" 
 * early building of simple abstractions.
 
+## 禁止事项
+* 禁止在c++和as脚本中硬编码 ObjectPath
+
 ## C++ 模块导出约束
 
 * 头文件统一在 `*.generated.h` 之后用 `#define UE_API <当前模块>_API` 定义导出别名，声明使用 `UE_API`，文件末尾使用 `#undef UE_API`；例如 `#define UE_API Yan_API`，不在各个声明上直接重复模块导出宏
@@ -36,7 +39,7 @@
 3. 编写c++和as脚本
 4. 检查UE编辑器是否关闭，如果没有则请求用户关闭
 5. 使用rider mcp：rider.xdebug_start_debugger_session 使用 `configurationName="ProjectName"` 启动调试，以调试模式构建并运行UE编辑器。如果构建失败，到Engine/Programs/UnrealBuildTool/Log.txt 删选出错误并修复，关闭UE进程重新启动调试。如果返回as脚本错误，则修改as脚本并热编译保存，编辑器会回归正常。如果as脚本错误需要修改c++来解决，则关闭UE进程重新启动调试 （as脚本错误由两个hook：`PreToolUse`：`Record UE startup log boundary` `PostToolUse`：`Wait for UE startup or AngelScript errors` 提供）
-6. 使用 mcp 编辑蓝图资产
+6. 使用 mcp 编辑蓝图资产,复杂玩法将其配置进独立的ExperienceDefinition(Experiences/ExperienceDefinitions/NewExperienceName/)中，便于测试
 7. 向 review agent 发出 review 请求
 
 ## UE 编译与验证范围

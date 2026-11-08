@@ -323,10 +323,12 @@ Blueprint，或来自任务的子类。仅需要回调的纯 C++ 通常更好
 #include "Abilities/Tasks/AbilityTask.h"
 #include "MyAbilityTask_WaitInputRelease.generated.h"
 
+#define UE_API MYGAME_API
+
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FMyInputReleasedDelegate);
 
-UCLASS()
-class MYGAME_API UMyAbilityTask_WaitInputRelease : public UAbilityTask
+UCLASS(MinimalAPI)
+class UMyAbilityTask_WaitInputRelease : public UAbilityTask
 {
     GENERATED_BODY()
 
@@ -334,21 +336,25 @@ public:
     UFUNCTION(BlueprintCallable, Category = "Ability|Tasks",
         meta = (HidePin = "OwningAbility", DefaultToSelf = "OwningAbility",
                 BlueprintInternalUseOnly = "TRUE"))
-    static UMyAbilityTask_WaitInputRelease* WaitInputRelease(UGameplayAbility* OwningAbility);
+    UE_API static UMyAbilityTask_WaitInputRelease* WaitInputRelease(UGameplayAbility* OwningAbility);
 
     UPROPERTY(BlueprintAssignable)
     FMyInputReleasedDelegate OnReleased;
 
-    virtual void Activate() override;
-    virtual void TickTask(float DeltaTime) override;
-    virtual void OnDestroy(bool bInOwnerFinished) override;
+    UE_API virtual void Activate() override;
+    UE_API virtual void TickTask(float DeltaTime) override;
+    UE_API virtual void OnDestroy(bool bInOwnerFinished) override;
 };
+
+#undef UE_API
 ```
 
 ```cpp
 // MyAbilityTask_WaitInputRelease.cpp
 #include "MyAbilityTask_WaitInputRelease.h"
 #include "AbilitySystemComponent.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MyAbilityTask_WaitInputRelease)
 
 UMyAbilityTask_WaitInputRelease* UMyAbilityTask_WaitInputRelease::WaitInputRelease(
     UGameplayAbility* OwningAbility)

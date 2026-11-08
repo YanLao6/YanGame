@@ -191,21 +191,23 @@ virtual void OnGameFeatureDeactivating(FGameFeatureDeactivatingContext& Context)
 #include "GameplayTagContainer.h"
 #include "MyGameFeatureAction_GrantTag.generated.h"
 
+#define UE_API MYGAME_API
+
 struct FGameFeatureActivatingContext;
 struct FGameFeatureDeactivatingContext;
 struct FWorldContext;
 
-UCLASS(meta = (DisplayName = "My Grant Tag"))
-class MYGAME_API UMyGameFeatureAction_GrantTag : public UGameFeatureAction
+UCLASS(MinimalAPI, meta = (DisplayName = "My Grant Tag"))
+class UMyGameFeatureAction_GrantTag : public UGameFeatureAction
 {
     GENERATED_BODY()
 
 public:
-    virtual void OnGameFeatureActivating(FGameFeatureActivatingContext& Context) override;
-    virtual void OnGameFeatureDeactivating(FGameFeatureDeactivatingContext& Context) override;
+    UE_API virtual void OnGameFeatureActivating(FGameFeatureActivatingContext& Context) override;
+    UE_API virtual void OnGameFeatureDeactivating(FGameFeatureDeactivatingContext& Context) override;
 
 #if WITH_EDITOR
-    virtual EDataValidationResult IsDataValid(class FDataValidationContext& Context) const override;
+    UE_API virtual EDataValidationResult IsDataValid(class FDataValidationContext& Context) const override;
 #endif
 
     UPROPERTY(EditAnywhere, Category = "Tags")
@@ -214,6 +216,8 @@ public:
 private:
     void ApplyToWorld(const FWorldContext& WorldContext);
 };
+
+#undef UE_API
 ```
 
 操作实例由该功能所应用的每个世界共享，因此切勿将每个世界的状态保留在裸成员中。通过 `FObjectKey` 过滤具有上下文和关键状态的世界：

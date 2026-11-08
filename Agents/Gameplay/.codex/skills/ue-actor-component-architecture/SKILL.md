@@ -80,22 +80,24 @@ AActor::Destroyed()                    explicit Destroy() only; not on level str
 #include "GameFramework/Actor.h"
 #include "MyActor.generated.h"
 
+#define UE_API MYGAME_API
+
 class UStaticMeshComponent;
 class UMyHealthComponent;
 
-UCLASS()
-class MYGAME_API AMyActor : public AActor
+UCLASS(MinimalAPI)
+class AMyActor : public AActor
 {
     GENERATED_BODY()
 public:
-    AMyActor();
+    UE_API AMyActor();
 protected:
-    virtual void PostInitializeComponents() override;
-    virtual void BeginPlay() override;
-    virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+    UE_API virtual void PostInitializeComponents() override;
+    UE_API virtual void BeginPlay() override;
+    UE_API virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
     UFUNCTION()
-    void HandleDeath();
+    UE_API void HandleDeath();
 
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components")
     TObjectPtr<UStaticMeshComponent> MeshComp;
@@ -103,6 +105,8 @@ protected:
     UPROPERTY(VisibleAnywhere, Category="Components")
     TObjectPtr<UMyHealthComponent> HealthComp;
 };
+
+#undef UE_API
 ```
 
 ```cpp
@@ -111,6 +115,8 @@ protected:
 #include "Components/StaticMeshComponent.h"
 #include "TimerManager.h"
 #include "MyHealthComponent.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MyActor)
 
 AMyActor::AMyActor()
 {
@@ -173,22 +179,24 @@ void AMyActor::HandleDeath() { Destroy(); }
 #include "Components/ActorComponent.h"
 #include "MyHealthComponent.generated.h"
 
+#define UE_API MYGAME_API
+
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FMyOnDeathSignature);
 
-UCLASS(ClassGroup=(MyGame), meta=(BlueprintSpawnableComponent))
-class MYGAME_API UMyHealthComponent : public UActorComponent
+UCLASS(MinimalAPI, ClassGroup=(MyGame), meta=(BlueprintSpawnableComponent))
+class UMyHealthComponent : public UActorComponent
 {
     GENERATED_BODY()
 public:
-    UMyHealthComponent();
+    UE_API UMyHealthComponent();
 
     UPROPERTY(BlueprintAssignable, Category="Health")
     FMyOnDeathSignature OnDeath;
 
     UFUNCTION(BlueprintCallable, Category="Health")
-    void ApplyDamage(float Amount);
+    UE_API void ApplyDamage(float Amount);
 protected:
-    virtual void InitializeComponent() override;
+    UE_API virtual void InitializeComponent() override;
 
     UPROPERTY(EditAnywhere, Category="Health")
     float MaxHealth = 100.f;
@@ -196,11 +204,15 @@ protected:
     UPROPERTY(VisibleInstanceOnly, Transient, Category="Health")
     float CurrentHealth = 0.f;
 };
+
+#undef UE_API
 ```
 
 ```cpp
 // MyHealthComponent.cpp
 #include "MyHealthComponent.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MyHealthComponent)
 
 UMyHealthComponent::UMyHealthComponent()
 {
@@ -377,13 +389,15 @@ AMyEnemy::AMyEnemy()
 #include "UObject/Interface.h"
 #include "MyInteractable.generated.h"
 
+#define UE_API MYGAME_API
+
 UINTERFACE(MinimalAPI, Blueprintable)
 class UMyInteractable : public UInterface
 {
     GENERATED_BODY()
 };
 
-class MYGAME_API IMyInteractable
+class UE_API IMyInteractable
 {
     GENERATED_BODY()
 public:
@@ -391,9 +405,11 @@ public:
     UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category="Interaction")
     void OnInteract(AActor* InstigatorActor);
 };
+
+#undef UE_API
 ```
 
-实现者继承两个类`class MYGAME_API AMyChest : public AActor, public IMyInteractable`，并覆盖`virtual void OnInteract_Implementation(AActor* InstigatorActor) override;`。调用者永远不会直接调用`OnInteract`：
+实现者继承两个类`UCLASS(MinimalAPI)`、`class AMyChest : public AActor, public IMyInteractable`，并覆盖`UE_API virtual void OnInteract_Implementation(AActor* InstigatorActor) override;`。调用者永远不会直接调用`OnInteract`：
 
 ```cpp
 // Caller (AMyCharacter, declared: void TryInteract(AActor* Target);)

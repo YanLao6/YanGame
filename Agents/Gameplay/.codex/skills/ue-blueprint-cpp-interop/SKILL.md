@@ -59,25 +59,27 @@ metadata:
 #include "GameFramework/Actor.h"
 #include "MyActor.generated.h"
 
-UCLASS(Blueprintable)
-class MYGAME_API AMyActor : public AActor
+#define UE_API MYGAME_API
+
+UCLASS(MinimalAPI, Blueprintable)
+class AMyActor : public AActor
 {
     GENERATED_BODY()
 public:
     UFUNCTION(BlueprintCallable, Category="MyGame|Combat", meta=(Keywords="damage hurt"))
-    void ApplyDamage(float Amount);
+    UE_API void ApplyDamage(float Amount);
 
     UFUNCTION(BlueprintPure, Category="MyGame|Combat", meta=(CompactNodeTitle="HP", ReturnDisplayName="Health"))
-    float GetHealth() const;
+    UE_API float GetHealth() const;
 
     /** Blueprint supplies the whole body; C++ never defines this. */
     UFUNCTION(BlueprintImplementableEvent, Category="MyGame|Combat")
-    void OnDamaged(float Amount);
+    UE_API void OnDamaged(float Amount);
 
     /** C++ supplies the default in OnDied_Implementation; Blueprint may override it. */
     UFUNCTION(BlueprintNativeEvent, Category="MyGame|Combat")
-    void OnDied();
-    virtual void OnDied_Implementation();
+    UE_API void OnDied();
+    UE_API virtual void OnDied_Implementation();
 
     UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="MyGame|Combat")
     void ResetOnServer() { Health = MaxHealth; }     // Blueprint calls skipped on clients
@@ -94,11 +96,15 @@ private:
 
     float MaxHealth = 100.f;
 };
+
+#undef UE_API
 ```
 
 ```cpp
 // MyActor.cpp
 #include "MyActor.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MyActor)
 
 void AMyActor::ApplyDamage(float Amount)
 {
@@ -169,6 +175,8 @@ void AMyActor::OnDied_Implementation() {}            // the C++ default, overrid
 #include "Templates/SubclassOf.h"
 #include "MyBlueprintLibrary.generated.h"
 
+#define UE_API MYGAME_API
+
 class AActor;
 
 UENUM(BlueprintType)
@@ -178,23 +186,25 @@ enum class EMyConsumeResult : uint8
     NotEnough
 };
 
-UCLASS()
-class MYGAME_API UMyBlueprintLibrary : public UBlueprintFunctionLibrary
+UCLASS(MinimalAPI)
+class UMyBlueprintLibrary : public UBlueprintFunctionLibrary
 {
     GENERATED_BODY()
 public:
     /** WorldContextObject is hidden on the node and filled in by the graph. */
     UFUNCTION(BlueprintCallable, Category="MyGame|Utility", meta=(WorldContext="WorldContextObject"))
-    static int32 CountPawns(const UObject* WorldContextObject);
+    UE_API static int32 CountPawns(const UObject* WorldContextObject);
 
     /** The return pin takes the type plugged into ActorClass, so Blueprint needs no cast. */
     UFUNCTION(BlueprintPure, Category="MyGame|Utility", meta=(DefaultToSelf="Target", DeterminesOutputType="ActorClass"))
-    static AActor* FindAttachedActorOfClass(AActor* Target, TSubclassOf<AActor> ActorClass);
+    UE_API static AActor* FindAttachedActorOfClass(AActor* Target, TSubclassOf<AActor> ActorClass);
 
     /** One input enum becomes one output exec pin per enumerator. */
     UFUNCTION(BlueprintCallable, Category="MyGame|Utility", meta=(ExpandEnumAsExecs="Result"))
-    static void TryConsume(int32 Available, int32 Amount, EMyConsumeResult& Result);
+    UE_API static void TryConsume(int32 Available, int32 Amount, EMyConsumeResult& Result);
 };
+
+#undef UE_API
 ```
 
 匹配`.cpp`：[references/blueprint-node-patterns.md](references/blueprint-node-patterns.md#function-library-implementation)。 `ExpandEnumAsExecs` 只接受一个输入参数（UHT 一秒钟错误）；命名`ReturnValue`来扩展返回值，并使用`ExpandBoolAsExecs`作为布尔值。通配符数组节点使用`meta=(ArrayParm="Items", ArrayTypeDependentParams="Item")`。
@@ -212,6 +222,9 @@ static void WaitSeconds(const UObject* WorldContextObject, float Duration, FLate
 
 ```cpp
 // MyLatentLibrary.cpp — the UUID guard is mandatory
+#include "MyLatentLibrary.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MyLatentLibrary)
 void UMyLatentLibrary::WaitSeconds(const UObject* WorldContextObject, float Duration, FLatentActionInfo LatentInfo)
 {
     if (UWorld* World = GEngine->GetWorldFromContextObject(WorldContextObject, EGetWorldErrorMode::LogAndReturnNull))
@@ -239,19 +252,21 @@ void UMyLatentLibrary::WaitSeconds(const UObject* WorldContextObject, float Dura
 #include "Kismet/BlueprintAsyncActionBase.h"
 #include "MyWaitForHealthAction.generated.h"
 
+#define UE_API MYGAME_API
+
 class UMyStatsComponent;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FMyHealthThresholdSignature, double, Health);
 
-UCLASS()
-class MYGAME_API UMyWaitForHealthAction : public UBlueprintAsyncActionBase
+UCLASS(MinimalAPI)
+class UMyWaitForHealthAction : public UBlueprintAsyncActionBase
 {
     GENERATED_BODY()
 public:
     UFUNCTION(BlueprintCallable, Category="MyGame|Async", meta=(BlueprintInternalUseOnly="true", WorldContext="WorldContextObject", DisplayName="Wait For Health Below"))
-    static UMyWaitForHealthAction* WaitForHealthBelow(UObject* WorldContextObject, UMyStatsComponent* Stats, double Threshold);
+    UE_API static UMyWaitForHealthAction* WaitForHealthBelow(UObject* WorldContextObject, UMyStatsComponent* Stats, double Threshold);
 
-    virtual void Activate() override;
+    UE_API virtual void Activate() override;
 
     UPROPERTY(BlueprintAssignable)
     FMyHealthThresholdSignature OnReached;      // one output exec pin
@@ -268,6 +283,8 @@ private:
 
     double ThresholdValue = 0.0;
 };
+
+#undef UE_API
 ```
 
 工厂执行`NewObject<UMyWaitForHealthAction>()`，存储其输入，调用`RegisterWithGameInstance(WorldContextObject)`并返回操作；然后，节点绑定委托并调用`Activate()`，工作从这里开始。每个完成路径广播一次并调用`SetReadyToDestroy()`。未注册的动作仅在创建它的帧（`RF_StrongRefOnFrame`）内有效，因此稍后触发的委托会发现它已被收集。引擎确保同时存在超过 `bp.MaxAsyncActionCount`（默认 10000）个操作。
@@ -286,6 +303,8 @@ private:
 #include "UObject/Interface.h"
 #include "MyInteractable.generated.h"
 
+#define UE_API MYGAME_API
+
 class AActor;
 
 UINTERFACE(Blueprintable, BlueprintType, MinimalAPI)
@@ -294,7 +313,7 @@ class UMyInteractable : public UInterface
     GENERATED_BODY()
 };
 
-class MYGAME_API IMyInteractable
+class UE_API IMyInteractable
 {
     GENERATED_BODY()
 public:
@@ -305,6 +324,8 @@ public:
 
     virtual float GetInteractRange() const { return 200.f; }   // native-only: invisible to Blueprint
 };
+
+#undef UE_API
 ```
 
 ```cpp
@@ -336,6 +357,8 @@ bool MyTryInteract(UObject* Target, AActor* Interactor)
 #include "Engine/DataTable.h"
 #include "MyTypes.generated.h"
 
+#define UE_API MYGAME_API
+
 UENUM(BlueprintType)
 enum class EMyWeaponState : uint8      // BlueprintType enums must be uint8-based
 {
@@ -346,7 +369,7 @@ enum class EMyWeaponState : uint8      // BlueprintType enums must be uint8-base
 };
 
 USTRUCT(BlueprintType)
-struct MYGAME_API FMyWeaponStats
+struct UE_API FMyWeaponStats
 {
     GENERATED_BODY()
 
@@ -361,13 +384,15 @@ struct MYGAME_API FMyWeaponStats
 };
 
 USTRUCT(BlueprintType)
-struct MYGAME_API FMyWeaponRow : public FTableRowBase   // data table row type
+struct UE_API FMyWeaponRow : public FTableRowBase   // data table row type
 {
     GENERATED_BODY()
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Weapon")
     FMyWeaponStats Stats;
 };
+
+#undef UE_API
 ```
 
 - `UENUM(BlueprintType)`需要`enum class : uint8`； UHT 拒绝任何其他基数（“无效 BlueprintType 枚举基数 - 目前仅支持 uint8”）。 `UMETA(DisplayName="…")` 重命名枚举器，`UMETA(Hidden)` 对选择器隐藏它。

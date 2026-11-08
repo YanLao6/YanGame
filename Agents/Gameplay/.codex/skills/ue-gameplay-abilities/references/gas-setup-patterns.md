@@ -23,18 +23,20 @@
 #include "AbilitySystemInterface.h"
 #include "MyPlayerState.generated.h"
 
+#define UE_API MYGAME_API
+
 class UAbilitySystemComponent;
 class UMyHealthSet;
 
-UCLASS()
-class MYGAME_API AMyPlayerState : public APlayerState, public IAbilitySystemInterface
+UCLASS(MinimalAPI)
+class AMyPlayerState : public APlayerState, public IAbilitySystemInterface
 {
     GENERATED_BODY()
 
 public:
-    AMyPlayerState();
+    UE_API AMyPlayerState();
 
-    virtual UAbilitySystemComponent* GetAbilitySystemComponent() const override;
+    UE_API virtual UAbilitySystemComponent* GetAbilitySystemComponent() const override;
 
     UMyHealthSet* GetHealthSet() const { return HealthSet; }
 
@@ -45,6 +47,8 @@ protected:
     UPROPERTY()
     TObjectPtr<UMyHealthSet> HealthSet;
 };
+
+#undef UE_API
 ```
 
 ```cpp
@@ -52,6 +56,8 @@ protected:
 #include "MyPlayerState.h"
 #include "MyHealthSet.h"
 #include "AbilitySystemComponent.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MyPlayerState)
 
 AMyPlayerState::AMyPlayerState()
 {
@@ -83,19 +89,21 @@ UAbilitySystemComponent* AMyPlayerState::GetAbilitySystemComponent() const
 #include "AbilitySystemInterface.h"
 #include "MyPlayerCharacter.generated.h"
 
+#define UE_API MYGAME_API
+
 class UAbilitySystemComponent;
 class UGameplayAbility;
 
-UCLASS()
-class MYGAME_API AMyPlayerCharacter : public ACharacter, public IAbilitySystemInterface
+UCLASS(MinimalAPI)
+class AMyPlayerCharacter : public ACharacter, public IAbilitySystemInterface
 {
     GENERATED_BODY()
 
 public:
-    virtual UAbilitySystemComponent* GetAbilitySystemComponent() const override;
+    UE_API virtual UAbilitySystemComponent* GetAbilitySystemComponent() const override;
 
-    virtual void PossessedBy(AController* NewController) override;
-    virtual void OnRep_PlayerState() override;
+    UE_API virtual void PossessedBy(AController* NewController) override;
+    UE_API virtual void OnRep_PlayerState() override;
 
 protected:
     UPROPERTY(EditDefaultsOnly, Category = "GAS")
@@ -105,6 +113,8 @@ private:
     void InitGAS();
     void GiveDefaultAbilities();
 };
+
+#undef UE_API
 ```
 
 ```cpp
@@ -113,6 +123,8 @@ private:
 #include "MyPlayerState.h"
 #include "AbilitySystemComponent.h"
 #include "Abilities/GameplayAbility.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MyPlayerCharacter)
 
 UAbilitySystemComponent* AMyPlayerCharacter::GetAbilitySystemComponent() const
 {
@@ -188,20 +200,22 @@ PlayerState拥有的ASC未受到Pawn破坏的影响。新的Pawn只需重新运�
 #include "AbilitySystemInterface.h"
 #include "MyAICharacter.generated.h"
 
+#define UE_API MYGAME_API
+
 class UAbilitySystemComponent;
 class UGameplayAbility;
 class UMyHealthSet;
 
-UCLASS()
-class MYGAME_API AMyAICharacter : public ACharacter, public IAbilitySystemInterface
+UCLASS(MinimalAPI)
+class AMyAICharacter : public ACharacter, public IAbilitySystemInterface
 {
     GENERATED_BODY()
 
 public:
-    AMyAICharacter();
+    UE_API AMyAICharacter();
 
-    virtual UAbilitySystemComponent* GetAbilitySystemComponent() const override;
-    virtual void BeginPlay() override;
+    UE_API virtual UAbilitySystemComponent* GetAbilitySystemComponent() const override;
+    UE_API virtual void BeginPlay() override;
 
 protected:
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "GAS")
@@ -213,6 +227,8 @@ protected:
     UPROPERTY(EditDefaultsOnly, Category = "GAS")
     TArray<TSubclassOf<UGameplayAbility>> DefaultAbilities;
 };
+
+#undef UE_API
 ```
 
 ```cpp
@@ -221,6 +237,8 @@ protected:
 #include "MyHealthSet.h"
 #include "AbilitySystemComponent.h"
 #include "Abilities/GameplayAbility.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MyAICharacter)
 
 AMyAICharacter::AMyAICharacter()
 {
@@ -265,6 +283,8 @@ void AMyAICharacter::BeginPlay()
 #include "MyHealthSet.h"
 #include "GameplayEffectExtension.h" // FGameplayEffectModCallbackData
 #include "Net/UnrealNetwork.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MyHealthSet)
 
 UMyHealthSet::UMyHealthSet()
 {
@@ -380,6 +400,9 @@ GrantedAbilityHandles.Empty();
 
 ```cpp
 // MyCharacter.cpp — bind after InitAbilityActorInfo has run.
+#include "MyCharacter.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MyCharacter)
 void AMyCharacter::BindGASDelegates(UAbilitySystemComponent* ASC)
 {
     StunnedTagDelegateHandle = ASC->RegisterGameplayTagEvent(

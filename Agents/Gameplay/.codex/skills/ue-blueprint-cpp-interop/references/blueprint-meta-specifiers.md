@@ -202,13 +202,15 @@ UHT 错误，而不是警告：
 #include "Templates/SubclassOf.h"
 #include "MyStatsComponent.generated.h"
 
+#define UE_API MYGAME_API
+
 class AActor;
 class UStaticMesh;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FMyHealthChangedSignature, double, NewHealth);
 
-UCLASS(ClassGroup=(Custom), meta=(BlueprintSpawnableComponent))
-class MYGAME_API UMyStatsComponent : public UActorComponent
+UCLASS(MinimalAPI, ClassGroup=(Custom), meta=(BlueprintSpawnableComponent))
+class UMyStatsComponent : public UActorComponent
 {
     GENERATED_BODY()
 public:
@@ -246,20 +248,24 @@ public:
     double GetShield() const { return Shield; }
 
     UFUNCTION(BlueprintSetter)
-    void SetShield(double NewShield);
+    UE_API void SetShield(double NewShield);
 
     UFUNCTION(BlueprintCallable, Category="Stats")
-    void ApplyDamage(double Amount);
+    UE_API void ApplyDamage(double Amount);
 
 private:
     UPROPERTY(EditAnywhere, Category="Stats", meta=(AllowPrivateAccess="true"))
     double CurrentHealth = 100.0;
 };
+
+#undef UE_API
 ```
 
 ```cpp
 // MyStatsComponent.cpp
 #include "MyStatsComponent.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MyStatsComponent)
 
 void UMyStatsComponent::SetShield(double NewShield)
 {

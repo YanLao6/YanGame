@@ -96,18 +96,20 @@ DefaultInputComponentClass=/Script/EnhancedInput.EnhancedInputComponent
 #include "GameFramework/Character.h"
 #include "MyCharacter.generated.h"
 
+#define UE_API MYGAME_API
+
 class UInputAction;
 class UInputMappingContext;
 struct FInputActionValue;
 
-UCLASS()
-class MYGAME_API AMyCharacter : public ACharacter
+UCLASS(MinimalAPI)
+class AMyCharacter : public ACharacter
 {
 	GENERATED_BODY()
 
 public:
-	virtual void BeginPlay() override;
-	virtual void SetupPlayerInputComponent(UInputComponent* PlayerInputComponent) override;
+	UE_API virtual void BeginPlay() override;
+	UE_API virtual void SetupPlayerInputComponent(UInputComponent* PlayerInputComponent) override;
 
 protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Input")
@@ -117,10 +119,12 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Input")
 	TObjectPtr<UInputAction> JumpAction;
 
-	void Move(const FInputActionValue& Value);
-	void StartJump();
-	void StopJump();
+	UE_API void Move(const FInputActionValue& Value);
+	UE_API void StartJump();
+	UE_API void StopJump();
 };
+
+#undef UE_API
 ```
 
 ```cpp
@@ -132,6 +136,8 @@ protected:
 #include "InputActionValue.h"
 #include "Engine/LocalPlayer.h"
 #include "GameFramework/PlayerController.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MyCharacter)
 
 void AMyCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)
 {
@@ -403,8 +409,10 @@ void AMyDoor::BeginPlay()
 #include "InputTriggers.h"
 #include "MyDoubleClickTrigger.generated.h"
 
-UCLASS(EditInlineNew, meta = (DisplayName = "Double Click"))
-class MYGAME_API UMyDoubleClickTrigger : public UInputTrigger
+#define UE_API MYGAME_API
+
+UCLASS(MinimalAPI, EditInlineNew, meta = (DisplayName = "Double Click"))
+class UMyDoubleClickTrigger : public UInputTrigger
 {
 	GENERATED_BODY()
 
@@ -443,6 +451,8 @@ private:
 	float LastPressTime = 0.f;
 	bool bWasActuated = false;
 };
+
+#undef UE_API
 ```
 
 `IsActuated(Value)` 是 `Value.GetMagnitudeSq() >= ActuationThreshold * ActuationThreshold`。对于基于时间的触发器，源自`UInputTriggerTimedBase`，在启动时转换为`Ongoing`，并为您提供`HeldDuration`加上`CalculateHeldDuration(PlayerInput, DeltaTime)`和`bAffectedByTimeDilation`。对于拦截器覆盖`IsBlocking(const ETriggerState State) const`，对于调试HUD覆盖`GetDebugState() const`。如果您的触发器在映射重建过程中保持状态，请覆盖`ReceiveTriggerReinstanced_Implementation(const UInputTrigger* OldTrigger)`并调用`Super`。

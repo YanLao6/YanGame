@@ -16,18 +16,20 @@ UE 5.8 的工作示例。每个模式都给出头文件、实现和客户端回�
 #include "GameFramework/Character.h"
 #include "MyCharacter.generated.h"
 
+#define UE_API MYGAME_API
+
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FMyHealthChanged, float, OldHealth, float, NewHealth);
 
-UCLASS()
-class MYGAME_API AMyCharacter : public ACharacter
+UCLASS(MinimalAPI)
+class AMyCharacter : public ACharacter
 {
     GENERATED_BODY()
 
 public:
-    virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+    UE_API virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
     /** Server-side entry point for damage. */
-    void ApplyDamageOnServer(float Damage);
+    UE_API void ApplyDamageOnServer(float Damage);
 
     UPROPERTY(BlueprintAssignable)
     FMyHealthChanged OnHealthChanged;
@@ -40,17 +42,21 @@ protected:
     float MaxHealth = 100.f;
 
     UFUNCTION()
-    void OnRep_Health(float PreviousHealth);
+    UE_API void OnRep_Health(float PreviousHealth);
 
-    void PlayHurtReaction();
-    void HandleDeathOnServer();
+    UE_API void PlayHurtReaction();
+    UE_API void HandleDeathOnServer();
 };
+
+#undef UE_API
 ```
 
 ```cpp
 // MyCharacter.cpp
 #include "MyCharacter.h"
 #include "Net/UnrealNetwork.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MyCharacter)
 
 void AMyCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
@@ -101,13 +107,15 @@ void AMyCharacter::OnRep_Health(float PreviousHealth)
 #include "GameFramework/PlayerState.h"
 #include "MyPlayerState.generated.h"
 
-UCLASS()
-class MYGAME_API AMyPlayerState : public APlayerState
+#define UE_API MYGAME_API
+
+UCLASS(MinimalAPI)
+class AMyPlayerState : public APlayerState
 {
     GENERATED_BODY()
 
 public:
-    virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+    UE_API virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
     int32 GetTeamId() const { return TeamId; }
 
@@ -123,20 +131,24 @@ protected:
     int32 Currency = 0;
 
     UFUNCTION()
-    void OnRep_TeamId();
+    UE_API void OnRep_TeamId();
 
     UFUNCTION()
-    void OnRep_Currency();
+    UE_API void OnRep_Currency();
 
-    void RefreshTeamVisuals();
-    void RefreshShopUI();
+    UE_API void RefreshTeamVisuals();
+    UE_API void RefreshShopUI();
 };
+
+#undef UE_API
 ```
 
 ```cpp
 // MyPlayerState.cpp
 #include "MyPlayerState.h"
 #include "Net/UnrealNetwork.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MyPlayerState)
 
 void AMyPlayerState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
@@ -173,8 +185,10 @@ void AMyPlayerState::OnRep_Currency()
 #include "Net/Serialization/FastArraySerializer.h"
 #include "MyInventoryTypes.generated.h"
 
+#define UE_API MYGAME_API
+
 USTRUCT(BlueprintType)
-struct MYGAME_API FMyInventoryItem : public FFastArraySerializerItem
+struct UE_API FMyInventoryItem : public FFastArraySerializerItem
 {
     GENERATED_BODY()
 
@@ -190,7 +204,7 @@ struct MYGAME_API FMyInventoryItem : public FFastArraySerializerItem
 };
 
 USTRUCT(BlueprintType)
-struct MYGAME_API FMyInventoryList : public FFastArraySerializer
+struct UE_API FMyInventoryList : public FFastArraySerializer
 {
     GENERATED_BODY()
 
@@ -211,6 +225,8 @@ struct TStructOpsTypeTraits<FMyInventoryList> : public TStructOpsTypeTraitsBase2
 {
     enum { WithNetDeltaSerializer = true };
 };
+
+#undef UE_API
 ```
 
 ```cpp
@@ -222,29 +238,35 @@ struct TStructOpsTypeTraits<FMyInventoryList> : public TStructOpsTypeTraitsBase2
 #include "MyInventoryTypes.h"
 #include "MyInventoryComponent.generated.h"
 
-UCLASS(ClassGroup = (Custom), meta = (BlueprintSpawnableComponent))
-class MYGAME_API UMyInventoryComponent : public UActorComponent
+#define UE_API MYGAME_API
+
+UCLASS(MinimalAPI, ClassGroup = (Custom), meta = (BlueprintSpawnableComponent))
+class UMyInventoryComponent : public UActorComponent
 {
     GENERATED_BODY()
 
 public:
-    UMyInventoryComponent();
+    UE_API UMyInventoryComponent();
 
-    virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+    UE_API virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
-    void AddItemOnServer(int32 ItemId, int32 Quantity);
-    void RemoveItemOnServer(int32 ItemId);
+    UE_API void AddItemOnServer(int32 ItemId, int32 Quantity);
+    UE_API void RemoveItemOnServer(int32 ItemId);
 
 protected:
     UPROPERTY(Replicated)
     FMyInventoryList Inventory;
 };
+
+#undef UE_API
 ```
 
 ```cpp
 // MyInventoryComponent.cpp
 #include "MyInventoryComponent.h"
 #include "Net/UnrealNetwork.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MyInventoryComponent)
 
 UMyInventoryComponent::UMyInventoryComponent()
 {
@@ -302,6 +324,8 @@ void UMyInventoryComponent::RemoveItemOnServer(int32 ItemId)
 // MyInventoryTypes.cpp
 #include "MyInventoryTypes.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MyInventoryTypes)
+
 void FMyInventoryItem::PostReplicatedAdd(const FMyInventoryList& InArraySerializer)
 {
     // New item arrived on the client.
@@ -338,22 +362,26 @@ void FMyInventoryList::PostReplicatedReceive(const FFastArraySerializer::FPostRe
 #include "GameFramework/Actor.h"
 #include "MyTurret.generated.h"
 
-UCLASS()
-class MYGAME_API AMyTurret : public AActor
+#define UE_API MYGAME_API
+
+UCLASS(MinimalAPI)
+class AMyTurret : public AActor
 {
     GENERATED_BODY()
 
 public:
-    AMyTurret();
+    UE_API AMyTurret();
 
-    virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+    UE_API virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
-    void SetTargetIdOnServer(int32 NewTargetId);
+    UE_API void SetTargetIdOnServer(int32 NewTargetId);
 
 protected:
     UPROPERTY(Replicated)
     int32 TargetId = INDEX_NONE;
 };
+
+#undef UE_API
 ```
 
 ```cpp
@@ -361,6 +389,8 @@ protected:
 #include "MyTurret.h"
 #include "Net/UnrealNetwork.h"
 #include "Net/Core/PushModel/PushModel.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MyTurret)
 
 AMyTurret::AMyTurret()
 {
@@ -407,13 +437,15 @@ void AMyTurret::SetTargetIdOnServer(int32 NewTargetId)
 #include "UObject/Object.h"
 #include "MyQuestData.generated.h"
 
-UCLASS()
-class MYGAME_API UMyQuestData : public UObject
+#define UE_API MYGAME_API
+
+UCLASS(MinimalAPI)
+class UMyQuestData : public UObject
 {
     GENERATED_BODY()
 
 public:
-    virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+    UE_API virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
     virtual bool IsSupportedForNetworking() const override { return true; }
 
     UPROPERTY(Replicated)
@@ -422,12 +454,16 @@ public:
     UPROPERTY(Replicated)
     int32 Progress = 0;
 };
+
+#undef UE_API
 ```
 
 ```cpp
 // MyQuestData.cpp
 #include "MyQuestData.h"
 #include "Net/UnrealNetwork.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MyQuestData)
 
 void UMyQuestData::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
@@ -445,26 +481,30 @@ void UMyQuestData::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLife
 #include "GameFramework/PlayerController.h"
 #include "MyPlayerController.generated.h"
 
+#define UE_API MYGAME_API
+
 class UMyQuestData;
 
-UCLASS()
-class MYGAME_API AMyPlayerController : public APlayerController
+UCLASS(MinimalAPI)
+class AMyPlayerController : public APlayerController
 {
     GENERATED_BODY()
 
 public:
-    AMyPlayerController();
+    UE_API AMyPlayerController();
 
-    virtual void BeginPlay() override;
-    virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+    UE_API virtual void BeginPlay() override;
+    UE_API virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 protected:
     UPROPERTY(Replicated)
     TObjectPtr<UMyQuestData> ActiveQuest;
 
 public:
-    virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+    UE_API virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 };
+
+#undef UE_API
 ```
 
 ```cpp
@@ -472,6 +512,8 @@ public:
 #include "MyPlayerController.h"
 #include "MyQuestData.h"
 #include "Net/UnrealNetwork.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MyPlayerController)
 
 AMyPlayerController::AMyPlayerController()
 {
@@ -544,24 +586,30 @@ virtual bool ReplicateSubobjects(class UActorChannel* Channel, class FOutBunch* 
 #include "GameFramework/Pawn.h"
 #include "MyVehicle.generated.h"
 
-UCLASS()
-class MYGAME_API AMyVehicle : public APawn
+#define UE_API MYGAME_API
+
+UCLASS(MinimalAPI)
+class AMyVehicle : public APawn
 {
     GENERATED_BODY()
 
 public:
-    AMyVehicle();
+    UE_API AMyVehicle();
 
-    virtual void OnRep_ReplicatedMovement() override;
+    UE_API virtual void OnRep_ReplicatedMovement() override;
 
 protected:
-    void SyncWheelPositions();
+    UE_API void SyncWheelPositions();
 };
+
+#undef UE_API
 ```
 
 ```cpp
 // MyVehicle.cpp
 #include "MyVehicle.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MyVehicle)
 
 AMyVehicle::AMyVehicle()
 {
@@ -594,18 +642,22 @@ void AMyVehicle::OnRep_ReplicatedMovement()
 #include "GameFramework/Actor.h"
 #include "MyTeamActor.generated.h"
 
-UCLASS()
-class MYGAME_API AMyTeamActor : public AActor
+#define UE_API MYGAME_API
+
+UCLASS(MinimalAPI)
+class AMyTeamActor : public AActor
 {
     GENERATED_BODY()
 
 public:
-    virtual bool IsNetRelevantFor(const AActor* RealViewer, const AActor* ViewTarget, const FVector& SrcLocation) const override;
+    UE_API virtual bool IsNetRelevantFor(const AActor* RealViewer, const AActor* ViewTarget, const FVector& SrcLocation) const override;
 
 protected:
     UPROPERTY(Replicated)
     int32 TeamId = 0;
 };
+
+#undef UE_API
 ```
 
 ```cpp
@@ -614,6 +666,8 @@ protected:
 #include "MyPlayerState.h"
 #include "GameFramework/PlayerController.h"
 #include "Net/UnrealNetwork.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MyTeamActor)
 
 // A UPROPERTY(Replicated) member makes UHT declare this override; it must be defined or linking fails.
 void AMyTeamActor::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
@@ -659,15 +713,17 @@ bool AMyTeamActor::IsNetRelevantFor(const AActor* RealViewer, const AActor* View
 #include "GameFramework/Actor.h"
 #include "MyPickup.generated.h"
 
-UCLASS()
-class MYGAME_API AMyPickup : public AActor
+#define UE_API MYGAME_API
+
+UCLASS(MinimalAPI)
+class AMyPickup : public AActor
 {
     GENERATED_BODY()
 
 public:
-    AMyPickup();
+    UE_API AMyPickup();
 
-    void CollectOnServer();
+    UE_API void CollectOnServer();
 
 protected:
     UPROPERTY(ReplicatedUsing = OnRep_PickedUp)
@@ -679,13 +735,15 @@ protected:
     FTimerHandle RespawnTimer;
 
     UFUNCTION()
-    void OnRep_PickedUp();
+    UE_API void OnRep_PickedUp();
 
-    void RespawnOnServer();
+    UE_API void RespawnOnServer();
 
 public:
-    virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+    UE_API virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 };
+
+#undef UE_API
 ```
 
 ```cpp
@@ -694,6 +752,8 @@ public:
 #include "Net/UnrealNetwork.h"
 #include "TimerManager.h"
 #include "Engine/World.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MyPickup)
 
 AMyPickup::AMyPickup()
 {

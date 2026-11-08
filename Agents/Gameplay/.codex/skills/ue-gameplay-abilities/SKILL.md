@@ -62,28 +62,34 @@ GAS 作为 `GameplayAbilities` 插件 (`Engine/Plugins/Runtime/GameplayAbilities
 #include "AbilitySystemInterface.h"
 #include "MyCharacter.generated.h"
 
+#define UE_API MYGAME_API
+
 class UAbilitySystemComponent;
 
-UCLASS()
+UCLASS(MinimalAPI)
 class AMyCharacter : public ACharacter, public IAbilitySystemInterface
 {
     GENERATED_BODY()
 
 public:
-    AMyCharacter();
+    UE_API AMyCharacter();
 
-    virtual UAbilitySystemComponent* GetAbilitySystemComponent() const override;
+    UE_API virtual UAbilitySystemComponent* GetAbilitySystemComponent() const override;
 
 protected:
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "GAS")
     TObjectPtr<UAbilitySystemComponent> AbilitySystemComponent;
 };
+
+#undef UE_API
 ```
 
 ```cpp
 // MyCharacter.cpp
 #include "MyCharacter.h"
 #include "AbilitySystemComponent.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MyCharacter)
 
 AMyCharacter::AMyCharacter()
 {
@@ -118,33 +124,35 @@ UAbilitySystemComponent* AMyCharacter::GetAbilitySystemComponent() const
 #include "Abilities/GameplayAbility.h"
 #include "MyFireballAbility.generated.h"
 
+#define UE_API MYGAME_API
+
 class UGameplayEffect;
 
-UCLASS()
+UCLASS(MinimalAPI)
 class UMyFireballAbility : public UGameplayAbility
 {
     GENERATED_BODY()
 
 public:
-    UMyFireballAbility();
+    UE_API UMyFireballAbility();
 
-    virtual bool CanActivateAbility(const FGameplayAbilitySpecHandle Handle,
+    UE_API virtual bool CanActivateAbility(const FGameplayAbilitySpecHandle Handle,
         const FGameplayAbilityActorInfo* ActorInfo,
         const FGameplayTagContainer* SourceTags = nullptr,
         const FGameplayTagContainer* TargetTags = nullptr,
         OUT FGameplayTagContainer* OptionalRelevantTags = nullptr) const override;
 
-    virtual void ActivateAbility(const FGameplayAbilitySpecHandle Handle,
+    UE_API virtual void ActivateAbility(const FGameplayAbilitySpecHandle Handle,
         const FGameplayAbilityActorInfo* ActorInfo,
         const FGameplayAbilityActivationInfo ActivationInfo,
         const FGameplayEventData* TriggerEventData) override;
 
-    virtual void EndAbility(const FGameplayAbilitySpecHandle Handle,
+    UE_API virtual void EndAbility(const FGameplayAbilitySpecHandle Handle,
         const FGameplayAbilityActorInfo* ActorInfo,
         const FGameplayAbilityActivationInfo ActivationInfo,
         bool bReplicateEndAbility, bool bWasCancelled) override;
 
-    virtual void CancelAbility(const FGameplayAbilitySpecHandle Handle,
+    UE_API virtual void CancelAbility(const FGameplayAbilitySpecHandle Handle,
         const FGameplayAbilityActorInfo* ActorInfo,
         const FGameplayAbilityActivationInfo ActivationInfo,
         bool bReplicateCancelAbility) override;
@@ -153,6 +161,8 @@ protected:
     UPROPERTY(EditDefaultsOnly, Category = "GAS")
     TSubclassOf<UGameplayEffect> DamageEffect;
 };
+
+#undef UE_API
 ```
 
 构造函数设置策略和能力自己的Tag：
@@ -162,6 +172,8 @@ protected:
 #include "MyFireballAbility.h"
 #include "AbilitySystemBlueprintLibrary.h"
 #include "AbilitySystemComponent.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MyFireballAbility)
 
 UMyFireballAbility::UMyFireballAbility()
 {
@@ -319,17 +331,19 @@ ASC->RemoveActiveGameplayEffectBySourceEffect(UMyDamageEffect::StaticClass(), nu
 #include "AbilitySystemComponent.h"
 #include "MyHealthSet.generated.h"
 
-UCLASS()
+#define UE_API MYGAME_API
+
+UCLASS(MinimalAPI)
 class UMyHealthSet : public UAttributeSet
 {
     GENERATED_BODY()
 
 public:
-    UMyHealthSet();
+    UE_API UMyHealthSet();
 
-    virtual void PreAttributeChange(const FGameplayAttribute& Attribute, float& NewValue) override;
-    virtual void PostGameplayEffectExecute(const struct FGameplayEffectModCallbackData& Data) override;
-    virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+    UE_API virtual void PreAttributeChange(const FGameplayAttribute& Attribute, float& NewValue) override;
+    UE_API virtual void PostGameplayEffectExecute(const struct FGameplayEffectModCallbackData& Data) override;
+    UE_API virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
     UPROPERTY(BlueprintReadOnly, ReplicatedUsing = OnRep_Health, Category = "Health")
     FGameplayAttributeData Health;
@@ -341,11 +355,13 @@ public:
 
 protected:
     UFUNCTION()
-    void OnRep_Health(const FGameplayAttributeData& OldHealth);
+    UE_API void OnRep_Health(const FGameplayAttributeData& OldHealth);
 
     UFUNCTION()
-    void OnRep_MaxHealth(const FGameplayAttributeData& OldMaxHealth);
+    UE_API void OnRep_MaxHealth(const FGameplayAttributeData& OldMaxHealth);
 };
+
+#undef UE_API
 ```
 
 `ATTRIBUTE_ACCESSORS_BASIC` 生成 `GetHealthAttribute()`、`GetHealth()`、`SetHealth()` 和 `InitHealth()`。需要额外访问器的项目定义自己的宏链接 `GAMEPLAYATTRIBUTE_PROPERTY_GETTER`、`GAMEPLAYATTRIBUTE_VALUE_GETTER`、`GAMEPLAYATTRIBUTE_VALUE_SETTER` 和 `GAMEPLAYATTRIBUTE_VALUE_INITTER`。
@@ -436,15 +452,19 @@ const bool bActive = ASC->IsGameplayCueActive(BuffCueTag);
 #include "GameplayCueNotify_Static.h"
 #include "MyHitCue.generated.h"
 
-UCLASS()
+#define UE_API MYGAME_API
+
+UCLASS(MinimalAPI)
 class UMyHitCue : public UGameplayCueNotify_Static
 {
     GENERATED_BODY()
 
 public:
-    virtual bool OnExecute_Implementation(AActor* MyTarget,
+    UE_API virtual bool OnExecute_Implementation(AActor* MyTarget,
         const FGameplayCueParameters& Parameters) const override;
 };
+
+#undef UE_API
 ```
 
 `UGameplayCueManager` 在项目设置中配置的扫描路径下发现提示资源。

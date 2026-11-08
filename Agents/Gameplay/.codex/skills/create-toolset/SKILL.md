@@ -94,11 +94,22 @@ Keep what can't be inferred: units, ranges, non-obvious encodings (e.g. "a singl
 - All AI-callable tools are **static methods** marked with `UFUNCTION(meta = (AICallable))`. The function's doc comment becomes the AI-visible tool description. Write it clearly.
 - Private helpers are static methods without `UFUNCTION(meta = (AICallable))`. Simply omit the macro and they won't be exposed.
 ```cpp
+// MyToolset.h
+#pragma once
+
+#include "CoreMinimal.h"
+#include "ToolsetRegistry/ToolsetDefinition.h"
+#include "MyToolset.generated.h"
+
+#define UE_API MYGAME_API
+
+class UMyThing;
+
 /**
  * Snapshot of a MyThing's current state, returned by GetThingInfo.
  */
 USTRUCT(BlueprintType)
-struct FMyThingInfo
+struct UE_API FMyThingInfo
 {
     GENERATED_BODY()
 
@@ -125,7 +136,7 @@ public:
      * @return Matching things, or an empty array if none are found.
      */
     UFUNCTION(meta = (AICallable), Category = "MyToolset")
-    static TArray<UMyThing*> FindThings(const FString& NamePattern);
+    UE_API static TArray<UMyThing*> FindThings(const FString& NamePattern);
 
     /**
      * Returns detailed info about the given thing.
@@ -133,15 +144,17 @@ public:
      * @return The thing's current state.
      */
     UFUNCTION(meta = (AICallable), Category = "MyToolset")
-    static FMyThingInfo GetThingInfo(UMyThing* Thing);
+    UE_API static FMyThingInfo GetThingInfo(UMyThing* Thing);
 
     /**
      * Performs the primary operation on the given thing.
      * @param Thing The thing to perform the operation on.
      */
     UFUNCTION(meta = (AICallable), Category = "MyToolset")
-    static void DoTheThing(UMyThing* Thing);
+    UE_API static void DoTheThing(UMyThing* Thing);
 };
+
+#undef UE_API
 ```
 
 ### Async Tool Calls

@@ -413,15 +413,17 @@ UObject* Named = Actor->GetDefaultSubobjectByName(TEXT("Mesh"));
 #include "GameFramework/Actor.h"
 #include "MyProjectilePool.generated.h"
 
+#define UE_API MYGAME_API
+
 class AMyProjectile;
 
-UCLASS()
-class MYGAME_API AMyProjectilePool : public AActor
+UCLASS(MinimalAPI)
+class AMyProjectilePool : public AActor
 {
     GENERATED_BODY()
 public:
-    AMyProjectile* Acquire(const FTransform& SpawnTransform);
-    void Release(AMyProjectile* Projectile);
+    UE_API AMyProjectile* Acquire(const FTransform& SpawnTransform);
+    UE_API void Release(AMyProjectile* Projectile);
 protected:
     UPROPERTY(EditDefaultsOnly, Category="Pool")
     TSubclassOf<AMyProjectile> ProjectileClass;
@@ -429,6 +431,8 @@ protected:
     UPROPERTY(Transient)                          // UPROPERTY keeps pooled actors reachable for the GC
     TArray<TObjectPtr<AMyProjectile>> Pool;
 };
+
+#undef UE_API
 ```
 
 ```cpp
@@ -436,6 +440,8 @@ protected:
 #include "MyProjectilePool.h"
 #include "MyProjectile.h"
 #include "Engine/World.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MyProjectilePool)
 
 AMyProjectile* AMyProjectilePool::Acquire(const FTransform& SpawnTransform)
 {

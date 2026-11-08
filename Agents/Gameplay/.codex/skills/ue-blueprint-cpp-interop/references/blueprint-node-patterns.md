@@ -30,6 +30,8 @@ Latent 节点只能存在于事件图中：Blueprint编译器会拒绝其他任�
 #include "GameFramework/Actor.h"
 #include "GameFramework/Pawn.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MyBlueprintLibrary)
+
 int32 UMyBlueprintLibrary::CountPawns(const UObject* WorldContextObject)
 {
     // meta=(WorldContext="WorldContextObject") hides this pin; the graph fills it in.
@@ -142,6 +144,8 @@ public:
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MyLatentLibrary)
+
 void UMyLatentLibrary::WaitSeconds(const UObject* WorldContextObject, float Duration, FLatentActionInfo LatentInfo)
 {
     if (UWorld* World = GEngine->GetWorldFromContextObject(WorldContextObject, EGetWorldErrorMode::LogAndReturnNull))
@@ -202,6 +206,8 @@ else
 // MyWaitForHealthAction.cpp
 #include "MyWaitForHealthAction.h"
 #include "MyStatsComponent.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MyWaitForHealthAction)
 
 UMyWaitForHealthAction* UMyWaitForHealthAction::WaitForHealthBelow(UObject* WorldContextObject, UMyStatsComponent* Stats, double Threshold)
 {
@@ -266,18 +272,20 @@ void UMyWaitForHealthAction::HandleHealthChanged(double NewHealth)
 #include "Engine/TimerHandle.h"
 #include "MyTimedAction.generated.h"
 
+#define UE_API MYGAME_API
+
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FMyTimedActionSignature);
 
-UCLASS()
-class MYGAME_API UMyTimedAction : public UCancellableAsyncAction
+UCLASS(MinimalAPI)
+class UMyTimedAction : public UCancellableAsyncAction
 {
     GENERATED_BODY()
 public:
     UFUNCTION(BlueprintCallable, Category="MyGame|Async", meta=(BlueprintInternalUseOnly="true", WorldContext="WorldContextObject", DisplayName="Repeat Every"))
-    static UMyTimedAction* RepeatEvery(UObject* WorldContextObject, float Interval);
+    UE_API static UMyTimedAction* RepeatEvery(UObject* WorldContextObject, float Interval);
 
-    virtual void Activate() override;
-    virtual void Cancel() override;
+    UE_API virtual void Activate() override;
+    UE_API virtual void Cancel() override;
 
     UPROPERTY(BlueprintAssignable)
     FMyTimedActionSignature OnTick;
@@ -288,6 +296,8 @@ private:
     FTimerHandle TimerHandle;
     float IntervalSeconds = 1.f;
 };
+
+#undef UE_API
 ```
 
 ```cpp
@@ -295,6 +305,8 @@ private:
 #include "MyTimedAction.h"
 #include "Engine/GameInstance.h"
 #include "TimerManager.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MyTimedAction)
 
 UMyTimedAction* UMyTimedAction::RepeatEvery(UObject* WorldContextObject, float Interval)
 {

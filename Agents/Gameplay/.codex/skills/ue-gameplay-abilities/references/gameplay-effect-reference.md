@@ -85,25 +85,31 @@
 #include "GameplayModMagnitudeCalculation.h"
 #include "MyDamageMagnitudeCalc.generated.h"
 
-UCLASS()
+#define UE_API MYGAME_API
+
+UCLASS(MinimalAPI)
 class UMyDamageMagnitudeCalc : public UGameplayModMagnitudeCalculation
 {
     GENERATED_BODY()
 
 public:
-    UMyDamageMagnitudeCalc();
+    UE_API UMyDamageMagnitudeCalc();
 
-    virtual float CalculateBaseMagnitude_Implementation(const FGameplayEffectSpec& Spec) const override;
+    UE_API virtual float CalculateBaseMagnitude_Implementation(const FGameplayEffectSpec& Spec) const override;
 
 private:
     FGameplayEffectAttributeCaptureDefinition AttackPowerDef;
 };
+
+#undef UE_API
 ```
 
 ```cpp
 // MyDamageMagnitudeCalc.cpp
 #include "MyDamageMagnitudeCalc.h"
 #include "MyCombatSet.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MyDamageMagnitudeCalc)
 
 UMyDamageMagnitudeCalc::UMyDamageMagnitudeCalc()
 {
@@ -160,15 +166,17 @@ SpecHandle.Data->SetSetByCallerMagnitude(
 #include "GameplayEffectExecutionCalculation.h"
 #include "MyDamageExecution.generated.h"
 
-UCLASS()
+#define UE_API MYGAME_API
+
+UCLASS(MinimalAPI)
 class UMyDamageExecution : public UGameplayEffectExecutionCalculation
 {
     GENERATED_BODY()
 
 public:
-    UMyDamageExecution();
+    UE_API UMyDamageExecution();
 
-    virtual void Execute_Implementation(
+    UE_API virtual void Execute_Implementation(
         const FGameplayEffectCustomExecutionParameters& ExecutionParams,
         FGameplayEffectCustomExecutionOutput& OutExecutionOutput) const override;
 
@@ -176,6 +184,8 @@ private:
     FGameplayEffectAttributeCaptureDefinition AttackPowerDef;
     FGameplayEffectAttributeCaptureDefinition ArmorDef;
 };
+
+#undef UE_API
 ```
 
 ```cpp
@@ -183,6 +193,8 @@ private:
 #include "MyDamageExecution.h"
 #include "MyCombatSet.h"
 #include "MyHealthSet.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MyDamageExecution)
 
 UMyDamageExecution::UMyDamageExecution()
 {

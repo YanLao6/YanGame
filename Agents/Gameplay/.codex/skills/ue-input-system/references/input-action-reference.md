@@ -690,8 +690,10 @@ X stick axis mapping: Dead Zone (Radial, 0.2, 1.0)
 #include "InputModifiers.h"
 #include "MyClampMagnitudeModifier.generated.h"
 
-UCLASS(EditInlineNew, meta = (DisplayName = "Clamp Magnitude"))
-class MYGAME_API UMyClampMagnitudeModifier : public UInputModifier
+#define UE_API MYGAME_API
+
+UCLASS(MinimalAPI, EditInlineNew, meta = (DisplayName = "Clamp Magnitude"))
+class UMyClampMagnitudeModifier : public UInputModifier
 {
 	GENERATED_BODY()
 
@@ -711,6 +713,8 @@ protected:
 		return FInputActionValue(CurrentValue.GetValueType(), Direction);
 	}
 };
+
+#undef UE_API
 ```
 
 ---

@@ -154,26 +154,28 @@ UGameInstance  [persists across every level load]
 #include "GameFramework/GameMode.h"
 #include "MyGameMode.generated.h"
 
-UCLASS()
-class MYGAME_API AMyGameMode : public AGameMode
+#define UE_API MYGAME_API
+
+UCLASS(MinimalAPI)
+class AMyGameMode : public AGameMode
 {
     GENERATED_BODY()
 
 public:
-    AMyGameMode();
+    UE_API AMyGameMode();
 
-    virtual void InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage) override;
-    virtual void PreLogin(const FString& Options, const FString& Address, const FUniqueNetIdRepl& UniqueId, FString& ErrorMessage) override;
-    virtual void PostLogin(APlayerController* NewPlayer) override;
-    virtual void Logout(AController* Exiting) override;
+    UE_API virtual void InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage) override;
+    UE_API virtual void PreLogin(const FString& Options, const FString& Address, const FUniqueNetIdRepl& UniqueId, FString& ErrorMessage) override;
+    UE_API virtual void PostLogin(APlayerController* NewPlayer) override;
+    UE_API virtual void Logout(AController* Exiting) override;
 
 protected:
-    virtual void OnPostLogin(AController* NewPlayer) override;
-    virtual AActor* ChoosePlayerStart_Implementation(AController* Player) override;
-    virtual APawn* SpawnDefaultPawnFor_Implementation(AController* NewPlayer, AActor* StartSpot) override;
-    virtual bool ReadyToStartMatch_Implementation() override;
-    virtual bool ReadyToEndMatch_Implementation() override;
-    virtual void HandleMatchHasStarted() override;
+    UE_API virtual void OnPostLogin(AController* NewPlayer) override;
+    UE_API virtual AActor* ChoosePlayerStart_Implementation(AController* Player) override;
+    UE_API virtual APawn* SpawnDefaultPawnFor_Implementation(AController* NewPlayer, AActor* StartSpot) override;
+    UE_API virtual bool ReadyToStartMatch_Implementation() override;
+    UE_API virtual bool ReadyToEndMatch_Implementation() override;
+    UE_API virtual void HandleMatchHasStarted() override;
 
     UPROPERTY(EditDefaultsOnly, Category = "Match")
     int32 MinPlayersToStart = 2;
@@ -181,6 +183,8 @@ protected:
     UPROPERTY(EditDefaultsOnly, Category = "Match")
     int32 ScoreLimit = 10;
 };
+
+#undef UE_API
 ```
 
 <a id="team-aware-player-start-selection"></a>
@@ -188,6 +192,9 @@ protected:
 
 ```cpp
 // MyGameMode.cpp - also include EngineUtils.h, GameFramework/PlayerStart.h and MyPlayerState.h
+#include "MyGameMode.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MyGameMode)
 AActor* AMyGameMode::ChoosePlayerStart_Implementation(AController* Player)
 {
     const AMyPlayerState* PS = Player ? Player->GetPlayerState<AMyPlayerState>() : nullptr;
@@ -226,29 +233,36 @@ void AMyGameMode::HandleMatchHasStarted()
 #include "GameFramework/PlayerController.h"
 #include "MyPlayerController.generated.h"
 
+#define UE_API MYGAME_API
+
 class UInputMappingContext;
 
-UCLASS()
-class MYGAME_API AMyPlayerController : public APlayerController
+UCLASS(MinimalAPI)
+class AMyPlayerController : public APlayerController
 {
     GENERATED_BODY()
 
 public:
     UFUNCTION(Server, Reliable, WithValidation)
-    void ServerRequestRespawn();
+    UE_API void ServerRequestRespawn();
+    UE_API virtual void ServerRequestRespawn_Implementation();
+    UE_API virtual bool ServerRequestRespawn_Validate();
 
     UFUNCTION(Client, Reliable)
-    void ClientNotifyMatchStart(float ServerStartTime);
+    UE_API void ClientNotifyMatchStart(float ServerStartTime);
+    UE_API virtual void ClientNotifyMatchStart_Implementation(float ServerStartTime);
 
 protected:
-    virtual void BeginPlay() override;
-    virtual void SetupInputComponent() override;
-    virtual void OnPossess(APawn* aPawn) override;
-    virtual void OnUnPossess() override;
+    UE_API virtual void BeginPlay() override;
+    UE_API virtual void SetupInputComponent() override;
+    UE_API virtual void OnPossess(APawn* aPawn) override;
+    UE_API virtual void OnUnPossess() override;
 
     UPROPERTY(EditDefaultsOnly, Category = "Input")
     TObjectPtr<UInputMappingContext> DefaultMappingContext;
 };
+
+#undef UE_API
 ```
 
 `ClientNotifyMatchStart_Implementation(float ServerStartTime)` 完成`Client` RPC； `ServerRequestRespawn_Implementation()`加上`ServerRequestRespawn_Validate()`完成`Server, WithValidation`RPC。 `_Implementation` 和 `_Validate` 都是 `.cpp` 中的普通成员函数 — 切勿使用 `UFUNCTION()` 重新标记它们。
@@ -263,16 +277,20 @@ protected:
 #include "GameFramework/HUD.h"
 #include "MyHUD.generated.h"
 
-UCLASS()
-class MYGAME_API AMyHUD : public AHUD
+#define UE_API MYGAME_API
+
+UCLASS(MinimalAPI)
+class AMyHUD : public AHUD
 {
     GENERATED_BODY()
 
 public:
-    virtual void DrawHUD() override;
-    virtual void NotifyHitBoxClick(FName BoxName) override;
-    virtual void ShowDebugInfo(float& YL, float& YPos) override;
+    UE_API virtual void DrawHUD() override;
+    UE_API virtual void NotifyHitBoxClick(FName BoxName) override;
+    UE_API virtual void ShowDebugInfo(float& YL, float& YPos) override;
 };
+
+#undef UE_API
 ```
 
 <a id="umygameinstanceh"></a>
@@ -285,18 +303,22 @@ public:
 #include "Engine/GameInstance.h"
 #include "MyGameInstance.generated.h"
 
-UCLASS()
-class MYGAME_API UMyGameInstance : public UGameInstance
+#define UE_API MYGAME_API
+
+UCLASS(MinimalAPI)
+class UMyGameInstance : public UGameInstance
 {
     GENERATED_BODY()
 
 public:
-    virtual void Init() override;
-    virtual void Shutdown() override;
+    UE_API virtual void Init() override;
+    UE_API virtual void Shutdown() override;
 
 protected:
-    virtual void OnStart() override;
+    UE_API virtual void OnStart() override;
 };
+
+#undef UE_API
 ```
 
 ---

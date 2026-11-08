@@ -56,9 +56,13 @@ metadata:
 
 #include "NativeGameplayTags.h"
 
-MYGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(TAG_MyGame_State_Stunned);
-MYGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(TAG_MyGame_Damage_Fire);
-MYGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(TAG_MyGame_Message_ScoreChanged);
+#define UE_API MYGAME_API
+
+UE_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(TAG_MyGame_State_Stunned);
+UE_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(TAG_MyGame_Damage_Fire);
+UE_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(TAG_MyGame_Message_ScoreChanged);
+
+#undef UE_API
 ```
 
 ```cpp
@@ -256,23 +260,29 @@ FGameplayTagQuery ActivationQuery;
 #include "GameplayTagContainer.h"
 #include "MyTaggedActor.generated.h"
 
-UCLASS()
-class MYGAME_API AMyTaggedActor : public AActor, public IGameplayTagAssetInterface
+#define UE_API MYGAME_API
+
+UCLASS(MinimalAPI)
+class AMyTaggedActor : public AActor, public IGameplayTagAssetInterface
 {
     GENERATED_BODY()
 
 public:
-    virtual void GetOwnedGameplayTags(FGameplayTagContainer& TagContainer) const override;
+    UE_API virtual void GetOwnedGameplayTags(FGameplayTagContainer& TagContainer) const override;
 
 protected:
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Tags", meta = (Categories = "MyGame.State"))
     FGameplayTagContainer OwnedTags;
 };
+
+#undef UE_API
 ```
 
 ```cpp
 // MyTaggedActor.cpp
 #include "MyTaggedActor.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MyTaggedActor)
 
 void AMyTaggedActor::GetOwnedGameplayTags(FGameplayTagContainer& TagContainer) const
 {
@@ -339,22 +349,29 @@ FMyScoreChanged OnScoreChanged;
 #include "StructUtils/InstancedStruct.h"
 #include "MyScorePayload.generated.h"
 
+#define UE_API MYGAME_API
+
 USTRUCT()
-struct FMyScorePayload
+struct UE_API FMyScorePayload
 {
     GENERATED_BODY()
 
     UPROPERTY()
     int32 NewScore = 0;
 };
+
+#undef UE_API
 ```
 
 ```cpp
 // MyScoreComponent.cpp — queue side
+#include "MyScoreComponent.h"
 #include "AsyncMessageWorldSubsystem.h"
 #include "AsyncMessageSystemBase.h"
 #include "MyGameplayTags.h"
 #include "MyScorePayload.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MyScoreComponent)
 
 void UMyScoreComponent::BroadcastScore(int32 NewScore)
 {

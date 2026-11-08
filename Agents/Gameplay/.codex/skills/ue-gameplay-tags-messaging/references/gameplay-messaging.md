@@ -31,10 +31,12 @@
 #include "Subsystems/WorldSubsystem.h"
 #include "MyScoreSubsystem.generated.h"
 
+#define UE_API MYGAME_API
+
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FMyScoreChanged, AActor*, Scorer, int32, NewScore);
 
-UCLASS()
-class MYGAME_API UMyScoreSubsystem : public UWorldSubsystem
+UCLASS(MinimalAPI)
+class UMyScoreSubsystem : public UWorldSubsystem
 {
     GENERATED_BODY()
 
@@ -43,13 +45,17 @@ public:
     FMyScoreChanged OnScoreChanged;
 
     UFUNCTION(BlueprintCallable, Category = "Score")
-    void ReportScore(AActor* Scorer, int32 NewScore);
+    UE_API void ReportScore(AActor* Scorer, int32 NewScore);
 };
+
+#undef UE_API
 ```
 
 ```cpp
 // MyScoreSubsystem.cpp
 #include "MyScoreSubsystem.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MyScoreSubsystem)
 
 void UMyScoreSubsystem::ReportScore(AActor* Scorer, int32 NewScore)
 {
@@ -212,7 +218,11 @@ UE::Tasks::EExtendedTaskPriority GetExtendedTaskPriority() const;
 
 #include "NativeGameplayTags.h"
 
-MYGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(TAG_MyGame_Message_ScoreChanged);
+#define UE_API MYGAME_API
+
+UE_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(TAG_MyGame_Message_ScoreChanged);
+
+#undef UE_API
 ```
 
 ```cpp
@@ -231,10 +241,12 @@ UE_DEFINE_GAMEPLAY_TAG_COMMENT(TAG_MyGame_Message_ScoreChanged, "MyGame.Message.
 #include "StructUtils/InstancedStruct.h"
 #include "MyScorePayload.generated.h"
 
+#define UE_API MYGAME_API
+
 class AActor;
 
 USTRUCT()
-struct FMyScorePayload
+struct UE_API FMyScorePayload
 {
     GENERATED_BODY()
 
@@ -244,6 +256,8 @@ struct FMyScorePayload
     UPROPERTY()
     int32 NewScore = 0;
 };
+
+#undef UE_API
 ```
 
 监听器——在`BeginPlay`中绑定，在`EndPlay`中解除绑定：
@@ -256,22 +270,26 @@ struct FMyScorePayload
 #include "AsyncMessageHandle.h"
 #include "MyScoreWidgetActor.generated.h"
 
+#define UE_API MYGAME_API
+
 struct FAsyncMessage;
 
-UCLASS()
-class MYGAME_API AMyScoreWidgetActor : public AActor
+UCLASS(MinimalAPI)
+class AMyScoreWidgetActor : public AActor
 {
     GENERATED_BODY()
 
 public:
-    virtual void BeginPlay() override;
-    virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+    UE_API virtual void BeginPlay() override;
+    UE_API virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 private:
     void HandleScoreChanged(const FAsyncMessage& Message);
 
     FAsyncMessageHandle ScoreHandle;
 };
+
+#undef UE_API
 ```
 
 ```cpp
@@ -281,6 +299,8 @@ private:
 #include "AsyncMessageWorldSubsystem.h"
 #include "MyMessageTags.h"
 #include "MyScorePayload.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MyScoreWidgetActor)
 
 void AMyScoreWidgetActor::BeginPlay()
 {
@@ -327,6 +347,8 @@ void AMyScoreWidgetActor::HandleScoreChanged(const FAsyncMessage& Message)
 #include "AsyncMessageWorldSubsystem.h"
 #include "MyMessageTags.h"
 #include "MyScorePayload.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MyScoreComponent)
 
 void UMyScoreComponent::BroadcastScore(AActor* Scorer, int32 NewScore)
 {

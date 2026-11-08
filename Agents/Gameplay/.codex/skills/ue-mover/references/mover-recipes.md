@@ -16,28 +16,30 @@ Mover 插件的完整、可编译模板（5.8 中的实验）。每个签名都�
 #include "MoverSimulationTypes.h"
 #include "MyMoverPawn.generated.h"
 
+#define UE_API MYGAME_API
+
 class UCapsuleComponent;
 class UCharacterMoverComponent;
 class UInputAction;
 struct FInputActionValue;
 
-UCLASS()
-class MYGAME_API AMyMoverPawn : public APawn, public IMoverInputProducerInterface
+UCLASS(MinimalAPI)
+class AMyMoverPawn : public APawn, public IMoverInputProducerInterface
 {
     GENERATED_BODY()
 
 public:
-    AMyMoverPawn(const FObjectInitializer& ObjectInitializer);
+    UE_API AMyMoverPawn(const FObjectInitializer& ObjectInitializer);
 
-    virtual void BeginPlay() override;
-    virtual void SetupPlayerInputComponent(UInputComponent* PlayerInputComponent) override;
+    UE_API virtual void BeginPlay() override;
+    UE_API virtual void SetupPlayerInputComponent(UInputComponent* PlayerInputComponent) override;
 
     UFUNCTION(BlueprintPure, Category = "My Game|Movement")
     UCharacterMoverComponent* GetMoverComponent() const { return MoverComponent; }
 
 protected:
     /** Entry point called by UMoverComponent::ProduceInput just before a simulation frame. */
-    virtual void ProduceInput_Implementation(int32 SimTimeMs, FMoverInputCmdContext& InputCmdResult) override;
+    UE_API virtual void ProduceInput_Implementation(int32 SimTimeMs, FMoverInputCmdContext& InputCmdResult) override;
 
     UPROPERTY(EditDefaultsOnly, Category = "My Game|Input")
     TObjectPtr<UInputAction> MoveAction;
@@ -61,6 +63,8 @@ private:
     bool bJumpHeld = false;
     bool bJumpPressedThisFrame = false;
 };
+
+#undef UE_API
 ```
 
 ```cpp
@@ -71,6 +75,8 @@ private:
 #include "DefaultMovementSet/CharacterMoverComponent.h"
 #include "EnhancedInputComponent.h"
 #include "MoverDataModelTypes.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MyMoverPawn)
 
 AMyMoverPawn::AMyMoverPawn(const FObjectInitializer& ObjectInitializer)
     : Super(ObjectInitializer)
@@ -161,6 +167,8 @@ void AMyMoverPawn::ProduceInput_Implementation(int32 SimTimeMs, FMoverInputCmdCo
 #include "MovementMode.h"
 #include "MyClimbingMode.generated.h"
 
+#define UE_API MYGAME_API
+
 class UCommonLegacyMovementSettings;
 
 namespace MyModeNames
@@ -168,29 +176,31 @@ namespace MyModeNames
     const FName Climbing = TEXT("Climbing");
 }
 
-UCLASS(Blueprintable, BlueprintType)
-class MYGAME_API UMyClimbingMode : public UBaseMovementMode
+UCLASS(MinimalAPI, Blueprintable, BlueprintType)
+class UMyClimbingMode : public UBaseMovementMode
 {
     GENERATED_BODY()
 
 public:
-    UMyClimbingMode(const FObjectInitializer& ObjectInitializer);
+    UE_API UMyClimbingMode(const FObjectInitializer& ObjectInitializer);
 
-    virtual void GenerateMove_Implementation(const FMoverSimContext& SimContext, const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const override;
-    virtual void SimulationTick_Implementation(const FSimulationTickParams& Params, FMoverTickEndData& OutputState) override;
+    UE_API virtual void GenerateMove_Implementation(const FMoverSimContext& SimContext, const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const override;
+    UE_API virtual void SimulationTick_Implementation(const FSimulationTickParams& Params, FMoverTickEndData& OutputState) override;
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "My Game|Climbing", meta = (ClampMin = "1", ForceUnits = "cm/s"))
     float ClimbSpeed = 250.f;
 
 protected:
-    virtual void Activate(const FMoverEventContext& Context, FName PrevModeName, const FMoverSimContext& SimContext, const FMoverTickStartData& StartState, FMoverSyncState* OutSyncState, FMoverAuxStateContext* OutAuxState) override;
-    virtual void Deactivate(const FMoverEventContext& Context, FName NextModeName, const FMoverSimContext& SimContext) override;
-    virtual void OnRegistered(const FName ModeName, const FMoverSimContext& SimContext) override;
-    virtual void OnUnregistered(const FMoverSimContext& SimContext) override;
+    UE_API virtual void Activate(const FMoverEventContext& Context, FName PrevModeName, const FMoverSimContext& SimContext, const FMoverTickStartData& StartState, FMoverSyncState* OutSyncState, FMoverAuxStateContext* OutAuxState) override;
+    UE_API virtual void Deactivate(const FMoverEventContext& Context, FName NextModeName, const FMoverSimContext& SimContext) override;
+    UE_API virtual void OnRegistered(const FName ModeName, const FMoverSimContext& SimContext) override;
+    UE_API virtual void OnUnregistered(const FMoverSimContext& SimContext) override;
 
     /** Cached shared settings instance, owned by the Mover component. Never per-frame state. */
     TObjectPtr<const UCommonLegacyMovementSettings> CommonLegacySettings;
 };
+
+#undef UE_API
 ```
 
 ```cpp
@@ -203,6 +213,8 @@ protected:
 #include "MoveLibrary/MoverBlackboard.h"
 #include "MoverComponent.h"
 #include "MoverDataModelTypes.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MyClimbingMode)
 
 UMyClimbingMode::UMyClimbingMode(const FObjectInitializer& ObjectInitializer)
     : Super(ObjectInitializer)
@@ -332,8 +344,10 @@ static void MyEnterClimbing(UMoverComponent& MoverComp)
 #include "MoverTypes.h"
 #include "MyClimbState.generated.h"
 
+#define UE_API MYGAME_API
+
 USTRUCT(BlueprintType)
-struct FMyClimbState : public FMoverDataStructBase
+struct UE_API FMyClimbState : public FMoverDataStructBase
 {
     GENERATED_BODY()
 
@@ -362,6 +376,8 @@ struct TStructOpsTypeTraits<FMyClimbState> : public TStructOpsTypeTraitsBase2<FM
         WithCopy = true
     };
 };
+
+#undef UE_API
 ```
 
 ```cpp
@@ -369,6 +385,8 @@ struct TStructOpsTypeTraits<FMyClimbState> : public TStructOpsTypeTraitsBase2<FM
 #include "MyClimbState.h"
 
 #include "Engine/NetSerialization.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MyClimbState)
 
 FMoverDataStructBase* FMyClimbState::Clone() const
 {
@@ -440,8 +458,10 @@ static void MyRegisterPersistentClimbState(UMoverComponent& MoverComp)
 #include "LayeredMove.h"
 #include "MyGrappleMove.generated.h"
 
+#define UE_API MYGAME_API
+
 USTRUCT(BlueprintType)
-struct FMyGrappleMove : public FLayeredMoveBase
+struct UE_API FMyGrappleMove : public FLayeredMoveBase
 {
     GENERATED_BODY()
 
@@ -478,6 +498,8 @@ struct TStructOpsTypeTraits<FMyGrappleMove> : public TStructOpsTypeTraitsBase2<F
         WithCopy = true
     };
 };
+
+#undef UE_API
 ```
 
 ```cpp
@@ -487,6 +509,8 @@ struct TStructOpsTypeTraits<FMyGrappleMove> : public TStructOpsTypeTraitsBase2<F
 #include "Engine/NetSerialization.h"
 #include "MoverDataModelTypes.h"
 #include "MoverSimulationTypes.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MyGrappleMove)
 
 FMyGrappleMove::FMyGrappleMove()
 {
@@ -581,8 +605,10 @@ static void MyInspectAndCancelGrapple(UMoverComponent& MoverComp)
 #include "MovementModifier.h"
 #include "MySlowModifier.generated.h"
 
+#define UE_API MYGAME_API
+
 USTRUCT(BlueprintType)
-struct FMySlowModifier : public FMovementModifierBase
+struct UE_API FMySlowModifier : public FMovementModifierBase
 {
     GENERATED_BODY()
 
@@ -613,6 +639,8 @@ struct TStructOpsTypeTraits<FMySlowModifier> : public TStructOpsTypeTraitsBase2<
         WithCopy = true
     };
 };
+
+#undef UE_API
 ```
 
 ```cpp
@@ -621,6 +649,8 @@ struct TStructOpsTypeTraits<FMySlowModifier> : public TStructOpsTypeTraitsBase2<
 
 #include "DefaultMovementSet/Settings/CommonLegacyMovementSettings.h"
 #include "MoverComponent.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MySlowModifier)
 
 FMySlowModifier::FMySlowModifier()
 {
@@ -695,8 +725,10 @@ Mover 为每种类型保留一个修饰符，因为默认的 `Matches` 仅比较
 #include "InstantMovementEffect.h"
 #include "MyForceModeEffect.generated.h"
 
+#define UE_API MYGAME_API
+
 USTRUCT(BlueprintType)
-struct FMyForceModeEffect : public FInstantMovementEffect
+struct UE_API FMyForceModeEffect : public FInstantMovementEffect
 {
     GENERATED_BODY()
 
@@ -720,6 +752,8 @@ struct TStructOpsTypeTraits<FMyForceModeEffect> : public TStructOpsTypeTraitsBas
         WithCopy = true
     };
 };
+
+#undef UE_API
 ```
 
 ```cpp
@@ -727,6 +761,8 @@ struct TStructOpsTypeTraits<FMyForceModeEffect> : public TStructOpsTypeTraitsBas
 #include "MyForceModeEffect.h"
 
 #include "MoverSimulationTypes.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MyForceModeEffect)
 
 bool FMyForceModeEffect::ApplyMovementEffect(FApplyMovementEffectParams& ApplyEffectParams, FMoverSyncState& OutputState)
 {
@@ -781,18 +817,22 @@ static void MyForceClimbingNow(UMoverComponent& MoverComp)
 #include "MovementModeTransition.h"
 #include "MyLedgeGrabTransition.generated.h"
 
-UCLASS(Blueprintable, BlueprintType)
-class MYGAME_API UMyLedgeGrabTransition : public UBaseMovementModeTransition
+#define UE_API MYGAME_API
+
+UCLASS(MinimalAPI, Blueprintable, BlueprintType)
+class UMyLedgeGrabTransition : public UBaseMovementModeTransition
 {
     GENERATED_BODY()
 
 public:
-    virtual FTransitionEvalResult Evaluate_Implementation(const FSimulationTickParams& Params) const override;
-    virtual void Trigger_Implementation(const FSimulationTickParams& Params) override;
+    UE_API virtual FTransitionEvalResult Evaluate_Implementation(const FSimulationTickParams& Params) const override;
+    UE_API virtual void Trigger_Implementation(const FSimulationTickParams& Params) override;
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "My Game|Climbing", meta = (ClampMin = "0", ForceUnits = "cm/s"))
     float MaxUpwardSpeedToGrab = 100.f;
 };
+
+#undef UE_API
 ```
 
 ```cpp
@@ -803,6 +843,8 @@ public:
 #include "MoverDataModelTypes.h"
 #include "MoverSimulationTypes.h"
 #include "MyClimbingMode.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MyLedgeGrabTransition)
 
 FTransitionEvalResult UMyLedgeGrabTransition::Evaluate_Implementation(const FSimulationTickParams& Params) const
 {
@@ -846,31 +888,35 @@ void UMyLedgeGrabTransition::Trigger_Implementation(const FSimulationTickParams&
 #include "MoverSimulationTypes.h"
 #include "MyMoverListenerComponent.generated.h"
 
+#define UE_API MYGAME_API
+
 class UMoverComponent;
 
-UCLASS(ClassGroup = (Custom), meta = (BlueprintSpawnableComponent))
-class MYGAME_API UMyMoverListenerComponent : public UActorComponent
+UCLASS(MinimalAPI, ClassGroup = (Custom), meta = (BlueprintSpawnableComponent))
+class UMyMoverListenerComponent : public UActorComponent
 {
     GENERATED_BODY()
 
 public:
-    virtual void BeginPlay() override;
-    virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+    UE_API virtual void BeginPlay() override;
+    UE_API virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 protected:
     UFUNCTION()
-    void HandleMovementModeChanged(const FName& PreviousMovementModeName, const FName& NewMovementModeName);
+    UE_API void HandleMovementModeChanged(const FName& PreviousMovementModeName, const FName& NewMovementModeName);
 
     UFUNCTION()
-    void HandlePostSimulationRollback(const FMoverTimeStep& CurrentTimeStep, const FMoverTimeStep& ExpungedTimeStep);
+    UE_API void HandlePostSimulationRollback(const FMoverTimeStep& CurrentTimeStep, const FMoverTimeStep& ExpungedTimeStep);
 
     UFUNCTION()
-    void HandlePostFinalize(const FMoverSyncState& SyncState, const FMoverAuxStateContext& AuxState);
+    UE_API void HandlePostFinalize(const FMoverSyncState& SyncState, const FMoverAuxStateContext& AuxState);
 
 private:
     UPROPERTY(Transient)
     TObjectPtr<UMoverComponent> MoverComponent;
 };
+
+#undef UE_API
 ```
 
 ```cpp
@@ -878,6 +924,8 @@ private:
 #include "MyMoverListenerComponent.h"
 
 #include "MoverComponent.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MyMoverListenerComponent)
 
 void UMyMoverListenerComponent::BeginPlay()
 {

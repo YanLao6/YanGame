@@ -49,17 +49,22 @@ Must every machine react at the same moment, with no recovery for late joiners?
 #include "Engine/NetSerialization.h"
 #include "MyWeapon.generated.h"
 
-UCLASS()
-class MYGAME_API AMyWeapon : public AActor
+#define UE_API MYGAME_API
+
+UCLASS(MinimalAPI)
+class AMyWeapon : public AActor
 {
     GENERATED_BODY()
 
 public:
     UFUNCTION(Server, Reliable, WithValidation)
-    void ServerFireWeapon(FVector_NetQuantize MuzzleLocation, FVector_NetQuantizeNormal Direction);
+    UE_API void ServerFireWeapon(FVector_NetQuantize MuzzleLocation, FVector_NetQuantizeNormal Direction);
+    UE_API virtual void ServerFireWeapon_Implementation(FVector_NetQuantize MuzzleLocation, FVector_NetQuantizeNormal Direction);
+    UE_API virtual bool ServerFireWeapon_Validate(FVector_NetQuantize MuzzleLocation, FVector_NetQuantizeNormal Direction);
 
     UFUNCTION(NetMulticast, Unreliable)
-    void MulticastSpawnTracer(FVector_NetQuantize Start, FVector_NetQuantize End);
+    UE_API void MulticastSpawnTracer(FVector_NetQuantize Start, FVector_NetQuantize End);
+    UE_API virtual void MulticastSpawnTracer_Implementation(FVector_NetQuantize Start, FVector_NetQuantize End);
 
 protected:
     UPROPERTY(EditDefaultsOnly, Category = "Weapon")
@@ -68,6 +73,8 @@ protected:
     UPROPERTY(EditDefaultsOnly, Category = "Weapon")
     float MaxRange = 10000.f;
 };
+
+#undef UE_API
 ```
 
 ```cpp
@@ -75,6 +82,8 @@ protected:
 #include "MyWeapon.h"
 #include "MyCharacter.h"
 #include "Engine/World.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MyWeapon)
 
 void AMyWeapon::ServerFireWeapon_Implementation(FVector_NetQuantize MuzzleLocation, FVector_NetQuantizeNormal Direction)
 {
@@ -163,6 +172,8 @@ void ClientShowMatchResult(bool bWon, int32 FinalScore);
 #include "MyPlayerController.h"
 #include "MyHUD.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MyPlayerController)
+
 void AMyPlayerController::ClientShowMatchResult_Implementation(bool bWon, int32 FinalScore)
 {
     // Owning client only — local UI is safe to touch here.
@@ -223,17 +234,20 @@ ENGINE_API void ClientAckTimeDilation(float TimeDilation, int32 ServerStep);
 #include "Engine/NetSerialization.h"
 #include "MyExplosive.generated.h"
 
+#define UE_API MYGAME_API
+
 class UNiagaraSystem;
 class USoundBase;
 
-UCLASS()
-class MYGAME_API AMyExplosive : public AActor
+UCLASS(MinimalAPI)
+class AMyExplosive : public AActor
 {
     GENERATED_BODY()
 
 public:
     UFUNCTION(NetMulticast, Unreliable)
-    void MulticastPlayExplosion(FVector_NetQuantize Location);
+    UE_API void MulticastPlayExplosion(FVector_NetQuantize Location);
+    UE_API virtual void MulticastPlayExplosion_Implementation(FVector_NetQuantize Location);
 
 protected:
     UPROPERTY(EditDefaultsOnly, Category = "FX")
@@ -242,6 +256,8 @@ protected:
     UPROPERTY(EditDefaultsOnly, Category = "FX")
     TObjectPtr<USoundBase> ExplosionSound;
 };
+
+#undef UE_API
 ```
 
 ```cpp
@@ -250,6 +266,8 @@ protected:
 #include "NiagaraFunctionLibrary.h"
 #include "Kismet/GameplayStatics.h"
 #include "Engine/World.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MyExplosive)
 
 void AMyExplosive::MulticastPlayExplosion_Implementation(FVector_NetQuantize Location)
 {

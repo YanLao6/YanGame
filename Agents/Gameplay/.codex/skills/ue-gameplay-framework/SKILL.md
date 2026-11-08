@@ -74,6 +74,8 @@ metadata:
 // MyGameMode.cpp - include the header of every class named below
 #include "MyGameMode.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MyGameMode)
+
 AMyGameMode::AMyGameMode()
 {
     DefaultPawnClass      = AMyCharacter::StaticClass();
@@ -113,13 +115,15 @@ bool AMyGameMode::ReadyToStartMatch_Implementation()
 #include "GameFramework/GameStateBase.h"
 #include "MyGameState.generated.h"
 
-UCLASS()
-class MYGAME_API AMyGameState : public AGameStateBase
+#define UE_API MYGAME_API
+
+UCLASS(MinimalAPI)
+class AMyGameState : public AGameStateBase
 {
     GENERATED_BODY()
 
 public:
-    virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+    UE_API virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
     UPROPERTY(Replicated, BlueprintReadOnly, Category = "Match")
     int32 TeamAScore = 0;
@@ -129,10 +133,14 @@ public:
 
 protected:
     UFUNCTION()
-    void OnRep_MatchTimeRemaining();
+    UE_API void OnRep_MatchTimeRemaining();
 };
 
+#undef UE_API
 // MyGameState.cpp - also include Net/UnrealNetwork.h
+#include "MyGameState.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MyGameState)
 
 void AMyGameState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
@@ -160,6 +168,8 @@ void AMyGameState::OnRep_MatchTimeRemaining()
 #include "EnhancedInputSubsystems.h"
 #include "Engine/LocalPlayer.h"
 #include "InputMappingContext.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MyPlayerController)
 
 void AMyPlayerController::BeginPlay()
 {
@@ -210,14 +220,16 @@ bool AMyPlayerController::ServerRequestRespawn_Validate()
 #include "GameFramework/PlayerState.h"
 #include "MyPlayerState.generated.h"
 
-UCLASS()
-class MYGAME_API AMyPlayerState : public APlayerState
+#define UE_API MYGAME_API
+
+UCLASS(MinimalAPI)
+class AMyPlayerState : public APlayerState
 {
     GENERATED_BODY()
 
 public:
-    virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
-    virtual void CopyProperties(APlayerState* PlayerState) override;
+    UE_API virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+    UE_API virtual void CopyProperties(APlayerState* PlayerState) override;
 
     UPROPERTY(Replicated, BlueprintReadOnly, Category = "Score")
     int32 Kills = 0;
@@ -227,10 +239,14 @@ public:
 
 protected:
     UFUNCTION()
-    void OnRep_TeamIndex();
+    UE_API void OnRep_TeamIndex();
 };
 
+#undef UE_API
 // MyPlayerState.cpp - also include Net/UnrealNetwork.h
+#include "MyPlayerState.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MyPlayerState)
 
 void AMyPlayerState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
@@ -300,7 +316,10 @@ CharacterAPI您将直接到达：`virtual void Jump()`、`virtual void StopJumpi
 
 ```cpp
 // MyHUD.cpp — declares: virtual void DrawHUD() override; virtual void NotifyHitBoxClick(FName BoxName) override;
+#include "MyHUD.h"
 #include "Engine/Canvas.h"   // plus MyHUD.h and GameFramework/PlayerController.h
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MyHUD)
 
 static const FName MenuBoxName(TEXT("MenuButton"));
 

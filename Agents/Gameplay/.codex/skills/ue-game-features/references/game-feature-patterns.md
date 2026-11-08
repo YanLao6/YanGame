@@ -78,20 +78,22 @@ PublicDependencyModuleNames.AddRange(new string[]
 #include "UObject/ObjectKey.h"
 #include "MyGameFeatureAction_SpawnManagers.generated.h"
 
+#define UE_API MYGAME_API
+
 class AActor;
 class UGameInstance;
 struct FGameFeatureActivatingContext;
 struct FGameFeatureDeactivatingContext;
 struct FWorldContext;
 
-UCLASS(meta = (DisplayName = "My Spawn Managers"))
-class MYGAME_API UMyGameFeatureAction_SpawnManagers : public UGameFeatureAction
+UCLASS(MinimalAPI, meta = (DisplayName = "My Spawn Managers"))
+class UMyGameFeatureAction_SpawnManagers : public UGameFeatureAction
 {
     GENERATED_BODY()
 
 public:
-    virtual void OnGameFeatureActivating(FGameFeatureActivatingContext& Context) override;
-    virtual void OnGameFeatureDeactivating(FGameFeatureDeactivatingContext& Context) override;
+    UE_API virtual void OnGameFeatureActivating(FGameFeatureActivatingContext& Context) override;
+    UE_API virtual void OnGameFeatureDeactivating(FGameFeatureDeactivatingContext& Context) override;
 
     UPROPERTY(EditAnywhere, Category = "Spawn")
     TSubclassOf<AActor> ManagerClass;
@@ -103,6 +105,8 @@ private:
     TMap<FObjectKey, TArray<TWeakObjectPtr<AActor>>> SpawnedActorsPerWorld;
     FDelegateHandle GameInstanceStartHandle;
 };
+
+#undef UE_API
 ```
 
 ```cpp
@@ -112,6 +116,8 @@ private:
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MyGameFeatureAction_SpawnManagers)
 
 void UMyGameFeatureAction_SpawnManagers::OnGameFeatureActivating(
     FGameFeatureActivatingContext& Context)
@@ -193,6 +199,8 @@ void UMyGameFeatureAction_SpawnManagers::HandleGameInstanceStart(UGameInstance* 
 #include "MyModularCharacter.h"
 #include "Components/GameFrameworkComponentManager.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MyModularCharacter)
+
 void AMyModularCharacter::BeginPlay()
 {
     Super::BeginPlay();
@@ -236,6 +244,8 @@ TArray<TSharedPtr<FComponentRequestHandle>> ExtensionHandles; // one per game in
 #include "MyCharacter.h"
 #include "MyHealthComponent.h"
 #include "MyInventoryComponent.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MyGameFeatureAction_Inject)
 
 void UMyGameFeatureAction_Inject::OnGameFeatureActivating(
     FGameFeatureActivatingContext& Context)
@@ -317,26 +327,30 @@ void UMyGameFeatureAction_Inject::OnGameFeatureDeactivating(
 #include "GameplayTagContainer.h"
 #include "MyModularComponent.generated.h"
 
+#define UE_API MYGAME_API
+
 class UGameFrameworkComponentManager;
 struct FActorInitStateChangedParams;
 
-UCLASS()
-class MYGAME_API UMyModularComponent : public UPawnComponent,
+UCLASS(MinimalAPI)
+class UMyModularComponent : public UPawnComponent,
     public IGameFrameworkInitStateInterface
 {
     GENERATED_BODY()
 
 public:
     virtual FName GetFeatureName() const override { return FName(TEXT("MyFeature")); }
-    virtual bool CanChangeInitState(UGameFrameworkComponentManager* Manager, FGameplayTag CurrentState, FGameplayTag DesiredState) const override;
-    virtual void HandleChangeInitState(UGameFrameworkComponentManager* Manager, FGameplayTag CurrentState, FGameplayTag DesiredState) override;
-    virtual void CheckDefaultInitialization() override;
-    virtual void OnActorInitStateChanged(const FActorInitStateChangedParams& Params) override;
+    UE_API virtual bool CanChangeInitState(UGameFrameworkComponentManager* Manager, FGameplayTag CurrentState, FGameplayTag DesiredState) const override;
+    UE_API virtual void HandleChangeInitState(UGameFrameworkComponentManager* Manager, FGameplayTag CurrentState, FGameplayTag DesiredState) override;
+    UE_API virtual void CheckDefaultInitialization() override;
+    UE_API virtual void OnActorInitStateChanged(const FActorInitStateChangedParams& Params) override;
 
-    virtual void OnRegister() override;
-    virtual void BeginPlay() override;
-    virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+    UE_API virtual void OnRegister() override;
+    UE_API virtual void BeginPlay() override;
+    UE_API virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 };
+
+#undef UE_API
 ```
 
 ```cpp
@@ -345,6 +359,8 @@ public:
 #include "Components/GameFrameworkComponentManager.h"
 #include "GameFramework/Pawn.h"
 #include "MyGameplayTags.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MyModularComponent)
 
 void UMyModularComponent::OnRegister()
 {
@@ -471,21 +487,25 @@ CompMgr->UnregisterActorInitStateDelegate(MyActor, InitStateHandle);
 #include "GameFeatureAction.h"
 #include "MyGameFeatureAction_SaveProgress.generated.h"
 
+#define UE_API MYGAME_API
+
 class USaveGame;
 struct FGameFeatureDeactivatingContext;
 
-UCLASS(meta = (DisplayName = "My Save Progress On Deactivate"))
-class MYGAME_API UMyGameFeatureAction_SaveProgress : public UGameFeatureAction
+UCLASS(MinimalAPI, meta = (DisplayName = "My Save Progress On Deactivate"))
+class UMyGameFeatureAction_SaveProgress : public UGameFeatureAction
 {
     GENERATED_BODY()
 
 public:
-    virtual void OnGameFeatureDeactivating(FGameFeatureDeactivatingContext& Context) override;
+    UE_API virtual void OnGameFeatureDeactivating(FGameFeatureDeactivatingContext& Context) override;
 
 private:
     UPROPERTY()
     TObjectPtr<USaveGame> SaveGameObject;
 };
+
+#undef UE_API
 ```
 
 ```cpp
@@ -494,6 +514,8 @@ private:
 #include "GameFeaturesSubsystem.h"
 #include "GameFramework/SaveGame.h"
 #include "Kismet/GameplayStatics.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MyGameFeatureAction_SaveProgress)
 
 void UMyGameFeatureAction_SaveProgress::OnGameFeatureDeactivating(
     FGameFeatureDeactivatingContext& Context)
@@ -531,21 +553,27 @@ void UMyGameFeatureAction_SaveProgress::OnGameFeatureDeactivating(
 #include "GameFeaturesProjectPolicies.h"
 #include "MyGameFeaturesProjectPolicies.generated.h"
 
-UCLASS()
-class MYGAME_API UMyGameFeaturesProjectPolicies : public UDefaultGameFeaturesProjectPolicies
+#define UE_API MYGAME_API
+
+UCLASS(MinimalAPI)
+class UMyGameFeaturesProjectPolicies : public UDefaultGameFeaturesProjectPolicies
 {
     GENERATED_BODY()
 
 public:
-    virtual bool IsPluginAllowed(const FString& PluginURL, FString* OutReason) const override;
-    virtual void GetGameFeatureLoadingMode(bool& bLoadClientData, bool& bLoadServerData) const override;
+    UE_API virtual bool IsPluginAllowed(const FString& PluginURL, FString* OutReason) const override;
+    UE_API virtual void GetGameFeatureLoadingMode(bool& bLoadClientData, bool& bLoadServerData) const override;
 };
+
+#undef UE_API
 ```
 
 ```cpp
 // MyGameFeaturesProjectPolicies.cpp
 #include "MyGameFeaturesProjectPolicies.h"
 #include "Misc/CoreMisc.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MyGameFeaturesProjectPolicies)
 
 bool UMyGameFeaturesProjectPolicies::IsPluginAllowed(const FString& PluginURL,
     FString* OutReason) const

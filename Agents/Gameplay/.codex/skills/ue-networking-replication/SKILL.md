@@ -80,15 +80,17 @@ bool IsNetMode(ENetMode Mode) const;
 #include "GameFramework/Actor.h"
 #include "MyReplicatedActor.generated.h"
 
-UCLASS()
-class MYGAME_API AMyReplicatedActor : public AActor
+#define UE_API MYGAME_API
+
+UCLASS(MinimalAPI)
+class AMyReplicatedActor : public AActor
 {
     GENERATED_BODY()
 
 public:
-    AMyReplicatedActor();
+    UE_API AMyReplicatedActor();
 
-    virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+    UE_API virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
 protected:
     UPROPERTY(ReplicatedUsing = OnRep_Health)
@@ -98,14 +100,18 @@ protected:
     int32 TeamId = 0;
 
     UFUNCTION()
-    void OnRep_Health(float PreviousHealth);
+    UE_API void OnRep_Health(float PreviousHealth);
 };
+
+#undef UE_API
 ```
 
 ```cpp
 // MyReplicatedActor.cpp
 #include "MyReplicatedActor.h"
 #include "Net/UnrealNetwork.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MyReplicatedActor)
 
 AMyReplicatedActor::AMyReplicatedActor()
 {
@@ -198,6 +204,8 @@ MyPlayerController->IncludeInNetConditionGroup(FName("RedTeam"));
 #include "MyPushActor.h"
 #include "Net/UnrealNetwork.h"
 #include "Net/Core/PushModel/PushModel.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MyPushActor)
 
 void AMyPushActor::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
@@ -404,16 +412,20 @@ ReplicationDriverClassName="/Script/MyGame.MyReplicationGraph"
 #include "ReplicationGraph.h"
 #include "MyReplicationGraph.generated.h"
 
-UCLASS()
-class MYGAME_API UMyReplicationGraph : public UReplicationGraph
+#define UE_API MYGAME_API
+
+UCLASS(MinimalAPI)
+class UMyReplicationGraph : public UReplicationGraph
 {
     GENERATED_BODY()
 
 public:
-    virtual void InitGlobalActorClassSettings() override;
-    virtual void InitGlobalGraphNodes() override;
-    virtual void InitConnectionGraphNodes(UNetReplicationGraphConnection* ConnectionManager) override;
+    UE_API virtual void InitGlobalActorClassSettings() override;
+    UE_API virtual void InitGlobalGraphNodes() override;
+    UE_API virtual void InitConnectionGraphNodes(UNetReplicationGraphConnection* ConnectionManager) override;
 };
+
+#undef UE_API
 ```
 
 节点类（`ReplicationGraph.h`）：`UReplicationGraphNode_GridSpatialization2D`（世界网格），`UReplicationGraphNode_AlwaysRelevant`（游戏状态，管理者），`UReplicationGraphNode_AlwaysRelevant_ForConnection`（控制器，玩家状态），`UReplicationGraphNode_ActorList`（手工构建列表），`UReplicationGraphNode_DormancyNode`，`UReplicationGraphNode_DynamicSpatialFrequency`。
