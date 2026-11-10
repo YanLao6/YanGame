@@ -5,7 +5,7 @@ description: Use when working with Unreal Engine Gameplay Ability System (GAS) v
 
 # Unreal GAS Workflows
 
-GAS actions are exposed via `gas_query()`. Discover the installed action set and parameter schemas first: `monolith_discover({ namespace: "gas", detail: true })`. The tables below are navigation aids, not a substitute for the live schemas.
+**130 GAS actions** across 10 categories via `gas_query()`. Discover first: `monolith_discover({ namespace: "gas" })`
 
 ## Key Parameters
 
@@ -13,7 +13,7 @@ GAS actions are exposed via `gas_query()`. Discover the installed action set and
 - `attribute_set` — attribute set asset path
 - `effect_path` / `ability_path` — GE or GA asset path
 - `tag` — gameplay tag string (e.g., `"Ability.Combat.Attack"`)
-- `template` — action-specific preset name; inspect that action's live schema for supported values
+- `template` — template name from `list_templates`
 
 ## Action Reference
 
@@ -79,19 +79,19 @@ GAS actions are exposed via `gas_query()`. Discover the installed action set and
 
 | Action | Key Params | Purpose |
 |--------|-----------|---------|
-| `create_gameplay_effect` | `save_path`, `duration_policy`, `parent_class`? | Create GE |
+| `create_gameplay_effect` | `save_path`, `duration_policy`?, `parent_class`? | Create GE |
 | `get_gameplay_effect` | `asset_path` | Read modifiers, duration, stacking, components |
-| `list_gameplay_effects` | `path_filter`?, `duration_policy`? | List all |
-| `add_modifier` | `asset_path`, `attribute`, `operation`, `magnitude` | Add modifier |
-| `set_modifier` | `asset_path`, `modifier_index`, `attribute`?, `operation`?, `magnitude`? | Edit modifier |
-| `remove_modifier` | `asset_path`, `modifier_index`? or `attribute`? | Remove modifier |
+| `list_gameplay_effects` | `path_filter`?, `duration_filter`? | List all |
+| `add_modifier` | `asset_path`, `attribute`, `operation`, `magnitude`? | Add modifier |
+| `set_modifier` | `asset_path`, `index`, `attribute`?, `operation`?, `magnitude`? | Edit modifier |
+| `remove_modifier` | `asset_path`, `index` | Remove modifier |
 | `list_modifiers` | `asset_path` | List modifiers |
-| `add_ge_component` | `asset_path`, `component_type`, `config` | Add GE Component (5.3+) |
-| `set_ge_component` | `asset_path`, `component_type`, `config`, `index`? | Edit GE Component |
-| `remove_ge_component` | `asset_path`, `component_type`, `index`? | Remove GE Component |
-| `set_effect_stacking` | `asset_path`, `stacking_type`, `stack_limit`?, `stack_duration_refresh_policy`?, `stack_period_reset_policy`?, `stack_expiration_policy`? | Configure stacking |
-| `set_duration` | `asset_path`, `duration_policy`, `duration_magnitude`? | Set duration policy |
-| `set_period` | `asset_path`, `period`, `execute_on_application`? | Set periodic execution |
+| `add_ge_component` | `asset_path`, `component_class`, `config`? | Add GE Component (5.3+) |
+| `set_ge_component` | `asset_path`, `component_index`, `config` | Edit GE Component |
+| `remove_ge_component` | `asset_path`, `component_index` | Remove GE Component |
+| `set_effect_stacking` | `asset_path`, `type`, `limit`?, `duration_refresh`?, `period_reset`? | Configure stacking |
+| `set_duration` | `asset_path`, `policy`, `duration`? | Set duration policy |
+| `set_period` | `asset_path`, `period`, `execute_on_apply`? | Set periodic execution |
 | `create_effect_from_template` | `save_path`, `template` | From preset |
 | `build_effect_from_spec` | `save_path`, `spec` | Declarative one-shot builder |
 | `batch_create_effects` | `effects` | Create multiple |
@@ -190,7 +190,7 @@ GAS actions are exposed via `gas_query()`. Discover the installed action set and
 
 | Action | Key Params | Purpose |
 |--------|-----------|---------|
-| `bootstrap_gas_foundation` | `project_name` | Generate GAS foundation code and configuration |
+| `bootstrap_gas_foundation` | `save_path`, `config`? | Full bootstrap: ASC, attrs, GEs, tags |
 | `validate_gas_setup` | `path_filter`? | Project-wide validation |
 | `scaffold_gas_project` | `save_path`, `template`? | Scaffold complete project structure |
 | `scaffold_damage_pipeline` | `save_path`, `config`? | Damage pipeline: meta attrs, exec calc |
@@ -199,15 +199,19 @@ GAS actions are exposed via `gas_query()`. Discover the installed action set and
 
 ## Templates
 
-Templates are optional plugin presets, not a description of the host project's genre, assets, attributes, or ASC ownership. Confirm each action's supported template names and required attributes before applying a preset.
+### Survival Horror (this project)
+- `horror_attributes` — Health, Stamina, Sanity, Horror, PainThreshold
+- `horror_effects` — Bleeding, Infection, Exhaustion, Panic, Adrenaline
+- `horror_abilities` — Sprint, HeavyAttack, Heal, BarricadeDoor, Flashlight
+- `horror_asc_player` — Full player ASC with accessibility GEs
+- `horror_asc_ai` — AI ASC: minimal attributes, aggro abilities
+- `horror_tags` — Full tag hierarchy (State, Ability, Effect, Damage, Status)
 
-Examples supported by `create_effect_from_template`:
-
-- General effects: `instant_damage`, `dot_damage`, `heal_instant`, `heal_over_time`, `cooldown`, `stamina_cost`.
-- Status effects: `status_burning`, `status_frozen`, `status_bleeding`, `status_poisoned`.
-- Genre-specific or accessibility examples: `fear_spike`, `sanity_drain`, `difficulty_preset`, `accessibility_override`.
-
-These names belong to this action; do not pass them to other template actions without checking their schemas. Preset attribute and tag assumptions must be adapted to the host project.
+### Generic
+- `basic_attributes` — Health, MaxHealth, Mana, MaxMana, AttackPower, Defense
+- `basic_damage_effect` / `basic_heal_effect` / `basic_dot_effect` / `basic_buff_effect`
+- `basic_melee_ability` / `basic_projectile_ability`
+- `basic_asc_player` (on PlayerState) / `basic_asc_ai` (on Actor)
 
 ## Technical Notes
 
@@ -216,45 +220,31 @@ These names belong to this action; do not pass them to other template actions wi
 3. **IAbilitySystemInterface is C++ only** — `setup_ability_system_interface` guides to C++ implementation.
 4. **ComboGraph globals** — Check `DefaultGame.ini` for `GlobalAbilityList` entries that auto-grant abilities.
 5. **GBA plugin** — Allows Blueprint-only attribute sets. Check before recommending C++-only workflows.
-6. **Accessibility presets** — `accessibility_override` is an optional GE example with attribute assumptions. Inspect its configuration before use; accessibility effects are not implied by the host project or automatically included in every template.
+6. **Hospice accessibility** — Scaffold infinite-duration GEs for accessibility modes. Horror templates include these by default.
 
 ## Common Workflows
 
 ### Full Bootstrap
-
-For a new project's foundation only: this action generates code and configuration. Replace `ExampleGame` with the actual project name and review existing GAS setup before invoking it.
-
 ```
 gas_query({ action: "bootstrap_gas_foundation", params: {
-  project_name: "ExampleGame"
+  save_path: "/Game/GAS",
+  config: { template: "horror_asc_player", include_damage_pipeline: true }
 }})
 ```
 
 ### Create GE with Modifiers
-
-Replace `ExampleAttributeSet.Health` with an existing reflected `ClassName.PropertyName`. Use an unused asset path. This example creates a five-second periodic effect; magnitude type strings use the tool's snake_case spelling, not C++ enum spelling.
-
 ```
 gas_query({ action: "create_gameplay_effect", params: {
-  save_path: "/Game/GAS/Effects/GE_Damage_Bleed", duration_policy: "has_duration"
-}})
-gas_query({ action: "set_duration", params: {
-  asset_path: "/Game/GAS/Effects/GE_Damage_Bleed",
-  duration_policy: "has_duration", duration_magnitude: 5.0
+  save_path: "/Game/GAS/Effects/GE_Damage_Bleed", duration_policy: "duration"
 }})
 gas_query({ action: "add_modifier", params: {
   asset_path: "/Game/GAS/Effects/GE_Damage_Bleed",
-  attribute: "ExampleAttributeSet.Health", operation: "Add", magnitude: { type: "scalable_float", value: -5.0 }
+  attribute: "Health", operation: "Additive", magnitude: { type: "ScalableFloat", value: -5.0 }
 }})
 gas_query({ action: "set_period", params: {
-  asset_path: "/Game/GAS/Effects/GE_Damage_Bleed", period: 1.0, execute_on_application: true
-}})
-gas_query({ action: "get_gameplay_effect", params: {
-  asset_path: "/Game/GAS/Effects/GE_Damage_Bleed"
+  asset_path: "/Game/GAS/Effects/GE_Damage_Bleed", period: 1.0, execute_on_apply: true
 }})
 ```
-
-Check the read-back duration, period, application flag, attribute, operation, and magnitude. A successful write response alone does not establish that the full configuration was saved.
 
 ## Validation Catches
 

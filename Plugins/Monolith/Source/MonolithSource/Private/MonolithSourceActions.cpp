@@ -12,6 +12,73 @@
 #include "Editor.h"
 #include "Internationalization/Regex.h"
 
+namespace MonolithSourceQualifiedLookup
+{
+	/** "A::B::Method" -> Tail "Method". Returns false for an unqualified name. */
+	static bool SplitTail(const FString& Symbol, FString& OutTail)
+	{
+		const int32 ScopeIdx = Symbol.Find(TEXT("::"), ESearchCase::CaseSensitive, ESearchDir::FromEnd);
+		if (ScopeIdx == INDEX_NONE || ScopeIdx + 2 >= Symbol.Len())
+		{
+			return false;
+		}
+		OutTail = Symbol.Mid(ScopeIdx + 2);
+		return true;
+	}
+
+	/**
+	 * True when a stored qualified_name (`Parent::Name`, parent = innermost scope only)
+	 * is compatible with a user-supplied qualified name (which may carry extra outer
+	 * scopes, e.g. `UE::Foo::Bar::Method` vs stored `Bar::Method`).
+	 */
+	static bool QualifiedNameMatches(const FString& Requested, const FString& Stored)
+	{
+		return Requested == Stored || Requested.EndsWith(TEXT("::") + Stored, ESearchCase::CaseSensitive);
+	}
+
+	/**
+	 * Symbol rows for a possibly-qualified name. symbols.name only ever holds the bare
+	 * identifier, so a `Class::Method` request is retried with the tail and narrowed to
+	 * rows whose qualified_name matches the owner. If no row carries that owner, all
+	 * tail rows are returned and bOutOwnerUnmatched is set so callers can say so.
+	 */
+	static TArray<FMonolithSourceSymbol> ResolveRows(FMonolithSourceDatabase* DB, const FString& Symbol,
+		const FString& Kind, bool& bOutOwnerUnmatched)
+	{
+		bOutOwnerUnmatched = false;
+		TArray<FMonolithSourceSymbol> Rows = DB->GetSymbolsByName(Symbol, Kind);
+		FString Tail;
+		if (Rows.Num() > 0 || !SplitTail(Symbol, Tail))
+		{
+			return Rows;
+		}
+
+		TArray<FMonolithSourceSymbol> TailRows = DB->GetSymbolsByName(Tail, Kind);
+		TArray<FMonolithSourceSymbol> OwnerRows;
+		for (const FMonolithSourceSymbol& Row : TailRows)
+		{
+			if (QualifiedNameMatches(Symbol, Row.QualifiedName))
+			{
+				OwnerRows.Add(Row);
+			}
+		}
+		if (OwnerRows.Num() > 0)
+		{
+			return OwnerRows;
+		}
+		bOutOwnerUnmatched = TailRows.Num() > 0;
+		return TailRows;
+	}
+
+	/** Note prepended to text output when a qualified request fell back to the bare name. */
+	static FString OwnerFallbackNote(const FString& Symbol)
+	{
+		FString Tail;
+		SplitTail(Symbol, Tail);
+		return FString::Printf(TEXT("Note: no indexed '%s' with that owner; showing every '%s' match.\n"), *Symbol, *Tail);
+	}
+}
+
 // ============================================================================
 // Registration
 // ============================================================================
@@ -34,7 +101,7 @@ void FMonolithSourceActions::RegisterAll()
 		TEXT("Find all usage sites of a symbol (calls, includes, type references)"),
 		FMonolithActionHandler::CreateStatic(&FMonolithSourceActions::HandleFindReferences),
 		FParamSchemaBuilder()
-			.Required(TEXT("symbol"), TEXT("string"), TEXT("Symbol name to find references for"))
+			.Required(TEXT("symbol"), TEXT("string"), TEXT("Symbol name to find references for (bare or Class::Method)"))
 			.Optional(TEXT("ref_kind"), TEXT("string"), TEXT("Filter by reference kind"))
 			.Optional(TEXT("limit"), TEXT("integer"), TEXT("Max results"), TEXT("50"))
 			.Build());
@@ -43,7 +110,7 @@ void FMonolithSourceActions::RegisterAll()
 		TEXT("Find all functions that call the given function"),
 		FMonolithActionHandler::CreateStatic(&FMonolithSourceActions::HandleFindCallers),
 		FParamSchemaBuilder()
-			.Required(TEXT("symbol"), TEXT("string"), TEXT("Function name"))
+			.Required(TEXT("symbol"), TEXT("string"), TEXT("Function name (bare or Class::Method)"))
 			.Optional(TEXT("limit"), TEXT("integer"), TEXT("Max results"), TEXT("50"))
 			.Build());
 
@@ -51,7 +118,7 @@ void FMonolithSourceActions::RegisterAll()
 		TEXT("Find all functions called by the given function"),
 		FMonolithActionHandler::CreateStatic(&FMonolithSourceActions::HandleFindCallees),
 		FParamSchemaBuilder()
-			.Required(TEXT("symbol"), TEXT("string"), TEXT("Function name"))
+			.Required(TEXT("symbol"), TEXT("string"), TEXT("Function name (bare or Class::Method)"))
 			.Optional(TEXT("limit"), TEXT("integer"), TEXT("Max results"), TEXT("50"))
 			.Build());
 
@@ -124,7 +191,7 @@ void FMonolithSourceActions::RegisterAll()
 			.Build());
 
 	Registry.RegisterAction(TEXT("source"), TEXT("get_signature"),
-		TEXT("Get the declaration signature(s) for a symbol or Class::Method. Reads the declaration line(s) from source (engine class-body methods are not indexed as symbols); strips inline bodies and macro line-continuations. Overloads returned as separate entries."),
+		TEXT("Get the declaration signature(s) for a symbol or Class::Method. Uses the indexed signature when present, else reads the declaration line(s) from source (indexes built before parser v2 lack UCLASS/USTRUCT member rows); strips inline bodies and macro line-continuations. Overloads returned as separate entries."),
 		FMonolithActionHandler::CreateStatic(&FMonolithSourceActions::HandleGetSignature),
 		FParamSchemaBuilder()
 			.Required(TEXT("symbol"), TEXT("string"), TEXT("Symbol name or Class::Method"))
@@ -132,7 +199,7 @@ void FMonolithSourceActions::RegisterAll()
 			.Build());
 
 	Registry.RegisterAction(TEXT("source"), TEXT("check_deprecations"),
-		TEXT("Batch-check whether symbols are UE_DEPRECATED. Returns per-symbol {deprecated, version, message, kind}. If the deprecation index is empty (schema v2 landed but no reindex yet), returns index_state:\"empty\" with a hint to run source.trigger_reindex."),
+		TEXT("Batch-check whether symbols are UE_DEPRECATED. Accepts bare names or Class::Method (qualified names are matched on the trailing identifier; match:\"qualified\" when the owner is confirmed, \"name\" otherwise). Returns per-symbol {deprecated, found, match, version, message, kind}; match is present whenever found:true and omitted when found:false; version/message/kind only when deprecated:true; found:false means the name is not in the source index at all, so deprecated:false is not a verdict. If the deprecation index is empty (schema v2 landed but no reindex yet), returns index_state:\"empty\" with a hint to run source.trigger_reindex."),
 		FMonolithActionHandler::CreateStatic(&FMonolithSourceActions::HandleCheckDeprecations),
 		FParamSchemaBuilder()
 			.Required(TEXT("symbols"), TEXT("array"), TEXT("Array of symbol names to check"))
@@ -159,7 +226,7 @@ void FMonolithSourceActions::RegisterAll()
 	// --- Phase 2: round-trip compression (items 4-5) ---
 
 	Registry.RegisterAction(TEXT("source"), TEXT("verify_symbols"),
-		TEXT("Batch pre-flight verdict for a list of symbols. Per symbol composes include path, declaration signature, deprecation status, and existence into one record. `exists` for a Class::Method is decided by the owning class row + a source-line declaration hit (engine class-body methods are not indexed as symbols), NOT by symbols-table presence; a missing symbol reports exists:false with no error."),
+		TEXT("Batch pre-flight verdict for a list of symbols. Per symbol composes include path, declaration signature, deprecation status, and existence into one record. `exists` for a Class::Method is decided by the owning class row + a source-line declaration hit (indexes built before parser v2 lack UCLASS/USTRUCT member rows), NOT by symbols-table presence; a missing symbol reports exists:false with no error."),
 		FMonolithActionHandler::CreateStatic(&FMonolithSourceActions::HandleVerifySymbols),
 		FParamSchemaBuilder()
 			.Required(TEXT("symbols"), TEXT("array"), TEXT("Array of symbol names or Class::Method strings to verify"))
@@ -827,7 +894,8 @@ FMonolithActionResult FMonolithSourceActions::HandleFindReferences(const TShared
 	FString RefKind = Params->HasField(TEXT("ref_kind")) ? Params->GetStringField(TEXT("ref_kind")) : TEXT("");
 	int32 Limit = Params->HasField(TEXT("limit")) ? static_cast<int32>(Params->GetNumberField(TEXT("limit"))) : 50;
 
-	TArray<FMonolithSourceSymbol> Symbols = DB->GetSymbolsByName(Symbol);
+	bool bOwnerUnmatched = false;
+	TArray<FMonolithSourceSymbol> Symbols = MonolithSourceQualifiedLookup::ResolveRows(DB, Symbol, FString(), bOwnerUnmatched);
 	if (Symbols.Num() == 0) Symbols = DB->SearchSymbolsFTS(Symbol, 5);
 	if (Symbols.Num() == 0)
 	{
@@ -848,6 +916,10 @@ FMonolithActionResult FMonolithSourceActions::HandleFindReferences(const TShared
 	FString ResultText = Lines.Num() > 0
 		? FString::Join(Lines, TEXT("\n"))
 		: FString::Printf(TEXT("No references found for '%s'."), *Symbol);
+	if (bOwnerUnmatched)
+	{
+		ResultText = MonolithSourceQualifiedLookup::OwnerFallbackNote(Symbol) + ResultText;
+	}
 
 	auto ResultObj = MakeShared<FJsonObject>();
 	TArray<TSharedPtr<FJsonValue>> ContentArr;
@@ -874,7 +946,8 @@ FMonolithActionResult FMonolithSourceActions::HandleFindCallers(const TSharedPtr
 	FString Function = Params->GetStringField(TEXT("symbol"));
 	int32 Limit = Params->HasField(TEXT("limit")) ? static_cast<int32>(Params->GetNumberField(TEXT("limit"))) : 50;
 
-	TArray<FMonolithSourceSymbol> Symbols = DB->GetSymbolsByName(Function, TEXT("function"));
+	bool bOwnerUnmatched = false;
+	TArray<FMonolithSourceSymbol> Symbols = MonolithSourceQualifiedLookup::ResolveRows(DB, Function, TEXT("function"), bOwnerUnmatched);
 	if (Symbols.Num() == 0)
 	{
 		TArray<FMonolithSourceSymbol> AllSyms = DB->SearchSymbolsFTS(Function, 5);
@@ -909,6 +982,10 @@ FMonolithActionResult FMonolithSourceActions::HandleFindCallers(const TSharedPtr
 	{
 		ResultText = FString::Join(Lines, TEXT("\n"));
 	}
+	if (bOwnerUnmatched)
+	{
+		ResultText = MonolithSourceQualifiedLookup::OwnerFallbackNote(Function) + ResultText;
+	}
 
 	auto ResultObj = MakeShared<FJsonObject>();
 	TArray<TSharedPtr<FJsonValue>> ContentArr;
@@ -935,7 +1012,8 @@ FMonolithActionResult FMonolithSourceActions::HandleFindCallees(const TSharedPtr
 	FString Function = Params->GetStringField(TEXT("symbol"));
 	int32 Limit = Params->HasField(TEXT("limit")) ? static_cast<int32>(Params->GetNumberField(TEXT("limit"))) : 50;
 
-	TArray<FMonolithSourceSymbol> Symbols = DB->GetSymbolsByName(Function, TEXT("function"));
+	bool bOwnerUnmatched = false;
+	TArray<FMonolithSourceSymbol> Symbols = MonolithSourceQualifiedLookup::ResolveRows(DB, Function, TEXT("function"), bOwnerUnmatched);
 	if (Symbols.Num() == 0)
 	{
 		TArray<FMonolithSourceSymbol> AllSyms = DB->SearchSymbolsFTS(Function, 5);
@@ -962,6 +1040,10 @@ FMonolithActionResult FMonolithSourceActions::HandleFindCallees(const TSharedPtr
 	FString ResultText = Lines.Num() > 0
 		? FString::Join(Lines, TEXT("\n"))
 		: FString::Printf(TEXT("No callees found for '%s'."), *Function);
+	if (bOwnerUnmatched)
+	{
+		ResultText = MonolithSourceQualifiedLookup::OwnerFallbackNote(Function) + ResultText;
+	}
 
 	auto ResultObj = MakeShared<FJsonObject>();
 	TArray<TSharedPtr<FJsonValue>> ContentArr;
@@ -993,12 +1075,6 @@ FMonolithActionResult FMonolithSourceActions::HandleSearchSource(const TSharedPt
 	// chooses the simpler single-pair scheme for v1. The interleaved
 	// de-dup at the slice site continues to use the existing TSet<FString>
 	// keyed on (FileId, LineNumber).
-
-	FMonolithSourceDatabase* DB = GetDB();
-	if (!DB || !DB->IsOpen())
-	{
-		return FMonolithActionResult::Error(TEXT("Engine source DB not available."));
-	}
 
 	const FString Query = Params->GetStringField(TEXT("query"));
 	const FString Scope = Params->HasField(TEXT("scope")) ? Params->GetStringField(TEXT("scope")) : TEXT("all");
@@ -1054,6 +1130,14 @@ FMonolithActionResult FMonolithSourceActions::HandleSearchSource(const TSharedPt
 		SourcePage = State.SourcePage;
 		CachedTotalEstimate = State.CachedTotalEstimate;
 		bHasCursor = true;
+	}
+
+	// The params, cursor included, are validated before the environment: a bad cursor is the
+	// caller's error whether or not the source index has been built on this machine.
+	FMonolithSourceDatabase* DB = GetDB();
+	if (!DB || !DB->IsOpen())
+	{
+		return FMonolithActionResult::Error(TEXT("Engine source DB not available."));
 	}
 
 	const bool bIsPageZero = !bHasCursor;
@@ -1488,23 +1572,45 @@ FMonolithActionResult FMonolithSourceActions::HandleReadFile(const TSharedPtr<FJ
 	}
 	else
 	{
-		// Normalize separators to backslashes to match DB-stored paths
-		FString NormalizedPath = Path;
-		NormalizedPath.ReplaceInline(TEXT("/"), TEXT("\\"));
+		// The index stores forward-slash absolute paths
+		// (C:/Program Files (x86)/UE_5.7/Engine/Source/...). Look up with forward
+		// slashes first (exact, then suffix anchored at a path separator, so an
+		// engine-relative "Engine/Source/..." or module-relative "Runtime/Engine/..."
+		// path resolves), then fall back to the legacy backslash form for older
+		// indexes. Same resolution order as the offline monolith_query read_file.
+		FString Fwd = Path;
+		Fwd.ReplaceInline(TEXT("\\"), TEXT("/"));
+		while (Fwd.RemoveFromStart(TEXT("./"))) {}
+		while (Fwd.RemoveFromStart(TEXT("/"))) {}
+		FString Back = Fwd;
+		Back.ReplaceInline(TEXT("/"), TEXT("\\"));
 
-		// Try DB lookup by exact path
-		TOptional<FMonolithSourceFile> F = DB->FindFileByPath(NormalizedPath);
+		TOptional<FMonolithSourceFile> F = DB->FindFileByPath(Fwd);
+		if (!F.IsSet()) F = DB->FindFileBySuffix(TEXT("/") + Fwd);
+		if (!F.IsSet()) F = DB->FindFileByPath(Back);
+		if (!F.IsSet()) F = DB->FindFileBySuffix(Back);
+
 		if (F.IsSet())
 		{
 			ResolvedPath = F->Path;
 		}
-		else
+		else if (Fwd.StartsWith(TEXT("Engine/")))
 		{
-			// Try suffix match (e.g. "Runtime\Engine\Classes\GameFramework\Actor.h")
-			F = DB->FindFileBySuffix(NormalizedPath);
-			if (F.IsSet())
+			// Not indexed: join an engine-relative path onto the engine root derived
+			// from any indexed engine file. FindFileBySuffix prepends '%', so this is
+			// LIKE '%/Engine/Source/%'.
+			TOptional<FMonolithSourceFile> EngineFile = DB->FindFileBySuffix(TEXT("/Engine/Source/%"));
+			if (EngineFile.IsSet())
 			{
-				ResolvedPath = F->Path;
+				const int32 Idx = EngineFile->Path.Find(TEXT("/Engine/Source/"), ESearchCase::CaseSensitive);
+				if (Idx != INDEX_NONE)
+				{
+					const FString Candidate = EngineFile->Path.Left(Idx + 1) + Fwd;
+					if (FPaths::FileExists(Candidate))
+					{
+						ResolvedPath = Candidate;
+					}
+				}
 			}
 		}
 	}
@@ -1943,27 +2049,83 @@ FMonolithActionResult FMonolithSourceActions::HandleCheckDeprecations(const TSha
 		return FMonolithActionResult::Success(ResultObj);
 	}
 
-	TMap<FString, FMonolithDeprecationRow> Deprecated = DB->GetDeprecationsBatch(SymbolNames);
-
+	// symbol_deprecations.symbol_name only holds bare identifiers, so a `Class::Method`
+	// request is retried with the tail (issue #155). When the deprecation row is linked
+	// to a symbols row whose qualified_name matches the requested owner, the verdict is
+	// owner-confirmed (match:"qualified"); otherwise it is a bare-name hit
+	// (match:"name"). A name with no deprecation row reports found:false when the index
+	// has no symbol by that name at all, so "unknown" is never reported as "current".
 	TArray<TSharedPtr<FJsonValue>> Verdicts;
 	TArray<FString> TextLines;
 	for (const FString& Name : SymbolNames)
 	{
 		auto Obj = MakeShared<FJsonObject>();
 		Obj->SetStringField(TEXT("symbol"), Name);
-		const FMonolithDeprecationRow* Found = Deprecated.Find(Name);
-		if (Found)
+
+		FString Tail;
+		const bool bQualified = MonolithSourceQualifiedLookup::SplitTail(Name, Tail);
+
+		FString LookupName = Name;
+		TArray<FMonolithDeprecationRow> Rows = DB->GetDeprecationRows(Name);
+		if (Rows.Num() == 0 && bQualified)
 		{
+			LookupName = Tail;
+			Rows = DB->GetDeprecationRows(Tail);
+		}
+
+		if (Rows.Num() > 0)
+		{
+			const FMonolithDeprecationRow* Chosen = &Rows[0];
+			bool bOwnerConfirmed = false;
+			if (bQualified)
+			{
+				for (const FMonolithDeprecationRow& Row : Rows)
+				{
+					if (!Row.LinkedQualifiedName.IsEmpty()
+						&& MonolithSourceQualifiedLookup::QualifiedNameMatches(Name, Row.LinkedQualifiedName))
+					{
+						Chosen = &Row;
+						bOwnerConfirmed = true;
+						break;
+					}
+				}
+			}
+
 			Obj->SetBoolField(TEXT("deprecated"), true);
-			Obj->SetStringField(TEXT("version"), Found->Version);
-			Obj->SetStringField(TEXT("message"), Found->Message);
-			Obj->SetStringField(TEXT("kind"), Found->Kind);
-			TextLines.Add(FString::Printf(TEXT("%s: DEPRECATED (%s) [%s] %s"), *Name, *Found->Version, *Found->Kind, *Found->Message));
+			Obj->SetBoolField(TEXT("found"), true);
+			Obj->SetStringField(TEXT("version"), Chosen->Version);
+			Obj->SetStringField(TEXT("message"), Chosen->Message);
+			Obj->SetStringField(TEXT("kind"), Chosen->Kind);
+			// match is reported on every found:true verdict; an unqualified request is
+			// always a bare-name match.
+			Obj->SetStringField(TEXT("match"), bOwnerConfirmed ? TEXT("qualified") : TEXT("name"));
+			if (LookupName != Name)
+			{
+				Obj->SetStringField(TEXT("matched_name"), LookupName);
+			}
+			TextLines.Add(FString::Printf(TEXT("%s: DEPRECATED (%s) [%s] %s%s"), *Name, *Chosen->Version, *Chosen->Kind, *Chosen->Message,
+				(bQualified && !bOwnerConfirmed) ? TEXT(" (matched by bare name; owner not verified)") : TEXT("")));
 		}
 		else
 		{
+			const bool bFound = DB->HasSymbolNamed(Name) || (bQualified && DB->HasSymbolNamed(Tail));
 			Obj->SetBoolField(TEXT("deprecated"), false);
-			TextLines.Add(FString::Printf(TEXT("%s: not deprecated"), *Name));
+			Obj->SetBoolField(TEXT("found"), bFound);
+			if (bFound)
+			{
+				bool bOwnerConfirmed = false;
+				if (bQualified)
+				{
+					bool bOwnerUnmatched = false;
+					const TArray<FMonolithSourceSymbol> SymRows =
+						MonolithSourceQualifiedLookup::ResolveRows(DB, Name, FString(), bOwnerUnmatched);
+					bOwnerConfirmed = SymRows.Num() > 0 && !bOwnerUnmatched;
+				}
+				Obj->SetStringField(TEXT("match"), bOwnerConfirmed ? TEXT("qualified") : TEXT("name"));
+			}
+			TextLines.Add(bFound
+				? FString::Printf(TEXT("%s: not deprecated"), *Name)
+				: FString::Printf(TEXT("%s: not found in the source index (deprecation status unknown)"), *Name));
 		}
 		Verdicts.Add(MakeShared<FJsonValueObject>(Obj));
 	}
