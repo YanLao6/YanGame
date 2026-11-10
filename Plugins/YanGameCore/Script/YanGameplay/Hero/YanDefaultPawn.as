@@ -26,7 +26,6 @@ class AYanDefaultPawn : AYanPawn
 	default Capsule.SetSimulatePhysics(true);
 	default Capsule.SetUpdateKinematicFromSimulation(true);
 
-
 	UPROPERTY(DefaultComponent)
 	UNetworkPhysicsSettingsComponent NetworkPhysicsSettingsComponent;
 
@@ -54,7 +53,6 @@ class AYanDefaultPawn : AYanPawn
 	default FirstPersonMesh.SetOnlyOwnerSee(true);
 	default FirstPersonMesh.SetCastShadow(false);
 
-
 	/**
 	 * 相机弹簧臂：挂 Capsule 而非骨骼——第三人称镜头不应继承身体动画的起伏晃动。
 	 * 第一人称不经弹簧臂，由 FirstPersonCamera 直接取景。
@@ -66,11 +64,10 @@ class AYanDefaultPawn : AYanPawn
 	default CameraBoom.bEnableCameraLag = false;
 	default CameraBoom.SocketOffset = CameraSocketOffset;
 
-
 	/** 第三人称相机：经弹簧臂取景。不自动激活，由 ApplyPerspectiveCamera 在拥有端按视角接管 */
 	UPROPERTY(DefaultComponent, Attach = CameraBoom)
 	UGameplayCameraComponent GameplayCamera;
-	default    GameplayCamera.bAutoActivate = false;
+	default GameplayCamera.bAutoActivate = false;
 
 	/**
 	 * 第一人称相机：挂在 FirstPersonMesh 的 FPCamera 插槽上，镜头随头部动画起伏。
@@ -82,7 +79,6 @@ class AYanDefaultPawn : AYanPawn
 	UGameplayCameraComponent FirstPersonCamera;
 	default FirstPersonCamera.bAutoActivate = false;
 	default FirstPersonCamera.bAbsoluteRotation = true;
-
 
 	/** 第三人称：弹簧臂长度（世界单位） */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Camera|Person")

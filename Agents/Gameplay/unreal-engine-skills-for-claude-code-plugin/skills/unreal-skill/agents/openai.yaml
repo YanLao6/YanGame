@@ -1,6 +1,0 @@
-interface:
-  display_name: "Create Unreal Agent Skill"
-  short_description: "Author Unreal Agent Skills as Python classes or UAssets"
-  default_prompt: "Use $unreal-skill for the requested Unreal Engine workflow."
-policy:
-  allow_implicit_invocation: true

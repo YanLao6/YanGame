@@ -1,6 +1,0 @@
-interface:
-  display_name: "Create Unreal Toolset"
-  short_description: "Author C++ or Python tools for Unreal ToolsetRegistry"
-  default_prompt: "Use $create-toolset for the requested Unreal Engine workflow."
-policy:
-  allow_implicit_invocation: true
