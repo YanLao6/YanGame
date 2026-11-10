@@ -1,0 +1,20 @@
+{
+  "mcpServers": {
+    "yan-local": {
+      "type": "stdio",
+      "command": "C:\\Users\\yanlao\\.local\\bin\\python.exe",
+      "args": [
+        "-I",
+        "E:\\UnrealEngine\\Projecties\\YanGame\\Agents\\review\\.claude\\tools\\role_mcp.py",
+        "--role",
+        "review",
+        "--project",
+        "E:\\UnrealEngine\\Projecties\\YanGame"
+      ]
+    },
+    "context7": {
+      "type": "http",
+      "url": "https://mcp.context7.com/mcp"
+    }
+  }
+}

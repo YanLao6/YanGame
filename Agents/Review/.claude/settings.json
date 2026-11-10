@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "language": "简体中文",
+  "disableBundledSkills": true,
+  "disableClaudeAiConnectors": true,
+  "plansDirectory": "E:\\UnrealEngine\\Projecties\\YanGame\\Agents\\review\\claude-runtime\\plans",
+  "claudeMdExcludes": [
+    "E:\\UnrealEngine\\Projecties\\YanGame\\CLAUDE.md",
+    "E:\\UnrealEngine\\Projecties\\YanGame\\AGENTS.md",
+    "E:\\UnrealEngine\\Projecties\\YanGame\\.claude\\rules\\**",
+    "E:\\UnrealEngine\\Projecties\\YanGame\\Agents\\Gameplay\\AGENTS.md"
+  ],
+  "permissions": {
+    "allow": [
+      "Read",
+      "Grep",
+      "Glob"
+    ],
+    "deny": [
+      "Agent",
+      "Task",
+      "PowerShell",
+      "Edit",
+      "Write",
+      "NotebookEdit",
+      "Bash",
+      "EnterWorktree",
+      "mcp__rider__*",
+      "mcp__monolith__*",
+      "mcp__unreal-yangame__*",
+      "mcp__unreal-lyra__*",
+      "mcp__unreal-animsample__*",
+      "mcp__angelscript-api__*",
+      "mcp__perforce__*"
+    ],
+    "additionalDirectories": [
+      "E:\\UnrealEngine\\Projecties\\YanGame",
+      "E:/UnrealEngine/Engine"
+    ],
+    "blockReadsOutsideWorkingDirectories": true
+  },
+  "disableSkillShellExecution": true,
+  "enabledMcpjsonServers": [
+    "yan-local"
+  ],
+  "disabledMcpjsonServers": [
+    "playwright",
+    "deepwiki",
+    "unreal-yangame",
+    "unreal-lyra",
+    "unreal-animsample",
+    "context7",
+    "monolith",
+    "rider",
+    "angelscript-api"
+  ]
+}

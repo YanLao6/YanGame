@@ -1,0 +1,28 @@
+{
+  "mcpServers": {
+    "yan-local": {
+      "type": "stdio",
+      "command": "C:\\Users\\yanlao\\.local\\bin\\python.exe",
+      "args": [
+        "-I",
+        "E:\\UnrealEngine\\Projecties\\YanGame\\Agents\\codeformat\\.claude\\tools\\role_mcp.py",
+        "--role",
+        "codeformat",
+        "--project",
+        "E:\\UnrealEngine\\Projecties\\YanGame",
+        "--formatter",
+        "C:\\Program Files\\JetBrains\\Rider\\r2r\\2026.2.4R\\B7BAE104E3130736A1D63173EB329FE\\windows-x64\\clang-format.exe",
+        "--formatter-sha256",
+        "001fd3db16e531c40cd17d06a4435a8db1cacc245f2b19319f1ecaf78901c377",
+        "--style",
+        "E:\\UnrealEngine\\Projecties\\YanGame\\Agents\\codeformat\\.claude\\ue-baseline.clang-format",
+        "--style-sha256",
+        "ddb1273ef2a1f92c99ce3d0af5066ee546a780191b4362cad19bdfa70a50dc21"
+      ]
+    },
+    "context7": {
+      "type": "http",
+      "url": "https://mcp.context7.com/mcp"
+    }
+  }
+}

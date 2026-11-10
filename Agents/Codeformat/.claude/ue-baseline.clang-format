@@ -1,0 +1,17 @@
+BasedOnStyle: LLVM
+UseTab: Always
+IndentWidth: 4
+TabWidth: 4
+BreakBeforeBraces: Allman
+AllowShortFunctionsOnASingleLine: None
+AllowShortIfStatementsOnASingleLine: Never
+AllowShortLoopsOnASingleLine: false
+ColumnLimit: 0
+SortIncludes: Never
+SortUsingDeclarations: Never
+ReflowComments: Never
+QualifierAlignment: Leave
+PointerAlignment: Left
+ReferenceAlignment: Pointer
+DerivePointerAlignment: false
+InsertBraces: false

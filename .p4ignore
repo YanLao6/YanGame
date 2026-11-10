@@ -89,31 +89,7 @@ Desktop.ini
 .gitattributes
 
 # Ignore local client state; shared project instructions and .codex sources are versioned
-.claude/
-
-# 仅共享本项目 Claude 团队的四个角色和两个入口技能
-!/.claude/
-/.claude/*
-!/.claude/agents/
-/.claude/agents/*
-!/.claude/agents/gameplay.md
-!/.claude/agents/review.md
-!/.claude/agents/codeformat.md
-!/.claude/agents/editor.md
-!/.claude/skills/
-/.claude/skills/*
-!/.claude/skills/yan-ue-team/
-/.claude/skills/yan-ue-team/*
-!/.claude/skills/yan-ue-team/SKILL.md
-!/.claude/skills/yan-ue-context/
-/.claude/skills/yan-ue-context/*
-!/.claude/skills/yan-ue-context/SKILL.md
-.codex/**/logs/
-.codex/**/__pycache__/
-.codex/scripts/.p4-description.txt
-.antigravitycli/
-.mcp.json
-GEMINI.md
+Agents/**/temp/*
 CLAUDE.md
 
 # Ignore temporary files
