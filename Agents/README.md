@@ -1,5 +1,7 @@
 # 本机 Agent 通信
 
+> **Claude 版本**：见 [Claude UE 团队](Claude/README.md)，包含 gameplay、review、codeformat 和按需 editor，以及全部候选仓库选型。下面保留的是 Codex 启动器说明，两者不混用。
+
 启动器从 `Agents/*/.codex/agent.toml` 自动发现角色。每个角色使用独立的 Codex App Server 进程、技能启用集合、MCP 连接和会话，通过 SQLite 队列中的显式消息协作。沿用当前 ChatGPT 登录；模型可用性和用量限制仍由账户决定。
 
 ## 运行
