@@ -4,32 +4,28 @@
   "disableBundledSkills": true,
   "disableClaudeAiConnectors": true,
   "plansDirectory": "E:\\UnrealEngine\\Projecties\\YanGame\\Agents\\gameplay\\claude-runtime\\plans",
-  "claudeMdExcludes": [
-    "E:\\UnrealEngine\\Projecties\\YanGame\\CLAUDE.md",
-    "E:\\UnrealEngine\\Projecties\\YanGame\\AGENTS.md",
-    "E:\\UnrealEngine\\Projecties\\YanGame\\.claude\\rules\\**",
-    "E:\\UnrealEngine\\Projecties\\YanGame\\Agents\\Gameplay\\AGENTS.md"
-  ],
   "permissions": {
     "allow": [
       "Read",
       "Grep",
-      "Glob"
+      "Glob",
+	  "PowerShell", 
+	  "Agent", 
+	  "Task"
     ],
     "deny": [
-      "Agent",
-      "Task",
-      "PowerShell"
     ],
     "additionalDirectories": [
       "E:\\UnrealEngine\\Projecties\\YanGame",
-      "E:/UnrealEngine/Engine"
+      "E:\\UnrealEngine\\Engine"
     ],
-    "blockReadsOutsideWorkingDirectories": true
+    "blockReadsOutsideWorkingDirectories":false 
   },
   "disableSkillShellExecution": true,
   "enabledMcpjsonServers": [
-    "yan-local"
+    "yan-local", 
+	"monolith",
+	"rider"
   ],
   "disabledMcpjsonServers": [
     "playwright",
@@ -37,9 +33,6 @@
     "unreal-yangame",
     "unreal-lyra",
     "unreal-animsample",
-    "context7",
-    "monolith",
-    "rider",
-    "angelscript-api"
+    "context7"
   ]
 }

@@ -5,34 +5,17 @@
       "command": "C:\\Users\\yanlao\\.local\\bin\\python.exe",
       "args": [
         "-I",
-        "E:\\UnrealEngine\\Projecties\\YanGame\\Agents\\gameplay\\.claude\\tools\\role_mcp.py",
+        "E:\\UnrealEngine\\Projecties\\YanGame\\Agents\\Gameplay\\.claude\\tools\\role_mcp.py",
         "--role",
-        "gameplay",
+        "Gameplay",
         "--project",
         "E:\\UnrealEngine\\Projecties\\YanGame"
       ]
-    },
-    "context7": {
-      "type": "http",
-      "url": "https://mcp.context7.com/mcp"
     },
     "monolith": {
       "type": "stdio",
       "command": "E:\\UnrealEngine\\Projecties\\YanGame\\Plugins\\Monolith\\Binaries\\monolith_proxy.exe",
       "args": []
-    },
-    "angelscript-api": {
-      "type": "stdio",
-      "command": "uv",
-      "args": [
-        "run",
-        "--no-project",
-        "--with",
-        "mcp==1.26.0",
-        "python",
-        "-I",
-        "E:\\UnrealEngine\\Projecties\\YanGame\\Agents\\gameplay\\.claude\\tools\\angelscript_api_mcp.py"
-      ]
     },
     "rider": {
       "type": "http",
