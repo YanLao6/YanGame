@@ -89,8 +89,7 @@ Desktop.ini
 .gitattributes
 
 # Ignore local client state; shared project instructions and .codex sources are versioned
-Agents/**/temp/*
-CLAUDE.md
+/Agents/**/temp/*
 
 # Ignore temporary files
 *.log
@@ -100,7 +99,6 @@ CLAUDE.md
 nul
 steam_appid.txt
 reports/
-/Docs/Developer/
-!/Docs/Developer/Resume
+/Docs
 
 /Build/Windows/
