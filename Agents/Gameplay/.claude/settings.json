@@ -34,5 +34,8 @@
     "unreal-lyra",
     "unreal-animsample",
     "context7"
-  ]
+  ],
+	"env": {
+		"CLAUDE_CODE_EXPERIMENTAL_CODE_MODE": "1"
+	}
 }

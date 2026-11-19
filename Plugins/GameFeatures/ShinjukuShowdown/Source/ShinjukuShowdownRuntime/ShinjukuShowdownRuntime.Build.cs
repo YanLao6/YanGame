@@ -13,6 +13,8 @@ public class ShinjukuShowdownRuntime : ModuleRules
 				"CoreUObject",
 				"Engine",
 				"GameplayAbilities",
+				"GameplayTasks",
+				"ChaosMover",
 				"YanGameAbility",
 				"YanGameplay",
 				"AIModule",
@@ -38,7 +40,6 @@ public class ShinjukuShowdownRuntime : ModuleRules
 				"ModularGameplay",
 				"NavigationSystem",
 				"GameplayCameras",
-				"ChaosMover",
 				"ModularTeams" // 领域目标选择与友伤判断
 			}
 		);

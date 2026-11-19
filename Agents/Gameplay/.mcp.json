@@ -19,7 +19,7 @@
     },
     "rider": {
       "type": "http",
-      "url": "http://127.0.0.1:64733/stream",
+      "url": "http://127.0.0.1:64933/stream",
       "args": []
     }
   }

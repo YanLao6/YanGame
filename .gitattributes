@@ -363,3 +363,4 @@
 /Plugins/YanShooterContent/Content/Weapons/Shotgun/Texture/T_Shotgun_AORM.uasset filter=lfs diff=lfs merge=lfs -text
 /Plugins/YanShooterContent/Content/Weapons/Shotgun/Texture/T_Shotgun_D.uasset filter=lfs diff=lfs merge=lfs -text
 /Plugins/YanShooterContent/Content/Weapons/Shotgun/Texture/T_Shotgun_N.uasset filter=lfs diff=lfs merge=lfs -text
+/Agents/magpie/magpie-linux-amd64 filter=lfs diff=lfs merge=lfs -text
