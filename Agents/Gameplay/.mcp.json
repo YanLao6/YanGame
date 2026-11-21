@@ -2,24 +2,31 @@
   "mcpServers": {
     "yan-local": {
       "type": "stdio",
-      "command": "C:\\Users\\yanlao\\.local\\bin\\python.exe",
+      "command": "/usr/bin/python3",
       "args": [
         "-I",
-        "E:\\UnrealEngine\\Projecties\\YanGame\\Agents\\Gameplay\\.claude\\tools\\role_mcp.py",
+        "/e/UnrealEngine/Projecties/YanGame/Agents/Gameplay/.claude/tools/role_mcp.py",
         "--role",
-        "Gameplay",
+        "gameplay",
         "--project",
-        "E:\\UnrealEngine\\Projecties\\YanGame"
+        "/e/UnrealEngine/Projecties/YanGame"
       ]
     },
     "monolith": {
       "type": "stdio",
-      "command": "E:\\UnrealEngine\\Projecties\\YanGame\\Plugins\\Monolith\\Binaries\\monolith_proxy.exe",
-      "args": []
+      "command": "/usr/bin/python3",
+      "args": [
+        "-I",
+        "/e/UnrealEngine/Projecties/YanGame/Plugins/Monolith/Scripts/monolith_proxy.py"
+      ],
+      "env": {
+        "MONOLITH_URL": "http://127.0.0.1:9316/mcp",
+        "MONOLITH_PROJECT_ROOT": "/e/UnrealEngine/Projecties/YanGame"
+      }
     },
     "rider": {
       "type": "http",
-      "url": "http://127.0.0.1:64933/stream",
+      "url": "http://127.0.0.1:64934/stream",
       "args": []
     }
   }
