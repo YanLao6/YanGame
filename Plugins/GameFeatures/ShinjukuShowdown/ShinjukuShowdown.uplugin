@@ -32,6 +32,14 @@
         {
             "Name": "YanShooterContent",
             "Enabled": true
+        },
+        {
+            "Name": "TargetingSystem",
+            "Enabled": true
+        },
+        {
+            "Name": "ContextualAnimation",
+            "Enabled": true
         }
     ]
 }

@@ -40,6 +40,8 @@ public class ShinjukuShowdownRuntime : ModuleRules
 				"ModularGameplay",
 				"NavigationSystem",
 				"GameplayCameras",
+				"TargetingSystem",
+				"ContextualAnimation",
 				"ModularTeams" // 领域目标选择与友伤判断
 			}
 		);

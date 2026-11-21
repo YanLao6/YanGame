@@ -158,6 +158,10 @@
 		{
 			"Name": "ColorTransfer",
 			"Enabled": true
+		},
+		{
+			"Name": "ContextualAnimation",
+			"Enabled": true
 		}
 	]
 }
