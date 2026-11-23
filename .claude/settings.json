@@ -1,0 +1,61 @@
+{
+  "permissions": {
+    "allow": [
+      "Edit(*)",
+      "Write(*)",
+      "Bash(*)",
+      "PowerShell(*)",
+      "WebFetch(domain:*)",
+      "WebSearch",
+      "mcp__ide__*", 
+      "mcp__monolith__*",
+      "mcp__unreal-yangame__*",
+      "mcp__unreal-lyra__*",
+      "mcp__angelscript-api__*",
+      "mcp__perforce__*",
+      "mcp__context7__*",
+      "mcp__deepwiki__*",
+      "mcp__playwright__*"
+    ],
+    "deny": [],
+    "ask": [
+      "Bash(rm *)",
+      "Bash(rmdir *)",
+      "Bash(shred *)",
+      "Bash(unlink *)",
+      "Bash(dd *)",
+      "Bash(mkfs *)",
+      "Bash(fdisk *)",
+      "Bash(kill *)",
+      "Bash(killall *)",
+      "Bash(pkill *)",
+      "PowerShell(Remove-Item *)",
+      "mcp__perforce__p4_changelist_submit",
+      "mcp__perforce__p4_revert",
+      "mcp__perforce__p4_client_delete"
+    ]
+  },
+
+  "plansDirectory": "./reports",
+  "outputStyle": "Explanatory",
+  "attribution": {
+    "commit": "Co-Authored-By: Claude <noreply@anthropic.com>",
+    "pr": "Generated with [Claude Code](https://claude.ai/code)"
+  },
+  "respectGitignore": true,
+  "env": {
+    "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE": "80"
+  },
+  "enableAllProjectMcpServers": true,
+  "extraKnownMarketplaces": {
+    "yan-plugins": {
+      "source": {
+        "source": "directory",
+        "path": "${CLAUDE_PROJECT_DIR}\\.claude-plugins"
+      }
+    }
+  },
+  "enabledPlugins": {
+    "perforce@yan-plugins": true
+  }
+}

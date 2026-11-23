@@ -1,0 +1,47 @@
+{
+    "description": "Perforce 自动签出、新增和删除钩子",
+    "hooks": {
+        "PreToolUse": [
+            {
+                "matcher": "Edit|Write|NotebookEdit",
+                "hooks": [
+                    {
+                        "type": "command",
+                        "shell": "powershell",
+                        "command": "& \"${CLAUDE_PLUGIN_ROOT}/scripts/p4-auto.ps1\" -Mode Checkout",
+                        "timeout": 20,
+                        "statusMessage": "p4 edit"
+                    }
+                ]
+            }
+        ],
+        "PostToolUse": [
+            {
+                "matcher": "Write|NotebookEdit",
+                "hooks": [
+                    {
+                        "type": "command",
+                        "shell": "powershell",
+                        "command": "& \"${CLAUDE_PLUGIN_ROOT}/scripts/p4-auto.ps1\" -Mode Add",
+                        "timeout": 20,
+                        "async": true,
+                        "statusMessage": "p4 add"
+                    }
+                ]
+            },
+            {
+                "matcher": "Bash|PowerShell",
+                "hooks": [
+                    {
+                        "type": "command",
+                        "shell": "powershell",
+                        "command": "& \"${CLAUDE_PLUGIN_ROOT}/scripts/p4-auto.ps1\" -Mode Delete",
+                        "timeout": 30,
+                        "async": true,
+                        "statusMessage": "p4 delete"
+                    }
+                ]
+            }
+        ]
+    }
+}

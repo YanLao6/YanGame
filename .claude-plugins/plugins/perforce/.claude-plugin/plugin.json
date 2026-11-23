@@ -1,0 +1,8 @@
+{
+    "name": "perforce",
+    "version": "1.0.0",
+    "description": "Perforce 自动签出、新增与删除自动同步钩子插件",
+    "author": {
+        "name": "YanGame"
+    }
+}

@@ -1,0 +1,13 @@
+{
+    "name": "yan-plugins",
+    "owner": {
+        "name": "YanGame"
+    },
+    "plugins": [
+        {
+            "name": "perforce",
+            "source": "./plugins/perforce",
+            "description": "Perforce 自动签出、新增和删除钩子插件，支持 Edit/Write/NotebookEdit/Bash 零 Token 消耗自动化版本控制。"
+        }
+    ]
+}
