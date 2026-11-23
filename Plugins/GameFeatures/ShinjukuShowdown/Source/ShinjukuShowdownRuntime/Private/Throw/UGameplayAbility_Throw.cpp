@@ -16,19 +16,16 @@ UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_Ability_ShinjukuShowdown_Throw, "Ability.Shinj
 UGameplayAbility_Throw::UGameplayAbility_Throw(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
-	InstancingPolicy = EGameplayAbilityInstancingPolicy::InstancedPerActor;
+	InstancingPolicy   = EGameplayAbilityInstancingPolicy::InstancedPerActor;
 	NetExecutionPolicy = EGameplayAbilityNetExecutionPolicy::ServerOnly;
-	ActivationPolicy = EModularAbilityActivationPolicy::OnInputTriggered;
+	ActivationPolicy   = EModularAbilityActivationPolicy::OnInputTriggered;
 	SetAssetTags(FGameplayTagContainer(TAG_Ability_ShinjukuShowdown_Throw));
 
 	TargetingPreset = CreateDefaultSubobject<UTargetingPreset>(TEXT("ThrowTargetingPreset"));
 	TargetingPreset->GetMutableTargetingTaskSet().Tasks.Add(CreateDefaultSubobject<UThrowTargetingSelection>(TEXT("ThrowTargetingSelection")));
 }
 
-void UGameplayAbility_Throw::ActivateAbility(const FGameplayAbilitySpecHandle Handle,
-                                             const FGameplayAbilityActorInfo* ActorInfo,
-                                             const FGameplayAbilityActivationInfo ActivationInfo,
-                                             const FGameplayEventData* TriggerEventData)
+void UGameplayAbility_Throw::ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData)
 {
 	const uint32 RequestSerial = ++TargetingRequestSerial;
 	Super::ActivateAbility(Handle, ActorInfo, ActivationInfo, TriggerEventData);
@@ -52,8 +49,8 @@ void UGameplayAbility_Throw::ActivateAbility(const FGameplayAbilitySpecHandle Ha
 	}
 
 	FTargetingSourceContext SourceContext;
-	SourceContext.SourceActor = Primary;
-	const FTargetingRequestHandle RequestHandle = UTargetingSubsystem::MakeTargetRequestHandle(TargetingPreset, SourceContext);
+	SourceContext.SourceActor                                                  = Primary;
+	const FTargetingRequestHandle RequestHandle                                = UTargetingSubsystem::MakeTargetRequestHandle(TargetingPreset, SourceContext);
 	FTargetingImmediateTaskData::FindOrAdd(RequestHandle).bReleaseOnCompletion = true;
 	Targeting->ExecuteTargetingRequestWithHandle(RequestHandle, FTargetingRequestDelegate::CreateUObject(this, &ThisClass::OnTargetingCompleted, RequestSerial));
 }
@@ -65,10 +62,10 @@ void UGameplayAbility_Throw::OnTargetingCompleted(const FTargetingRequestHandle 
 		return;
 	}
 
-	const FGameplayAbilityActorInfo* ActorInfo = GetCurrentActorInfo();
-	APawn* Primary = ActorInfo ? Cast<APawn>(ActorInfo->AvatarActor.Get()) : nullptr;
-	const FTargetingSourceContext* SourceContext = FTargetingSourceContext::Find(RequestHandle);
-	bool bStarted = false;
+	const FGameplayAbilityActorInfo* ActorInfo     = GetCurrentActorInfo();
+	APawn*                           Primary       = ActorInfo ? Cast<APawn>(ActorInfo->AvatarActor.Get()) : nullptr;
+	const FTargetingSourceContext*   SourceContext = FTargetingSourceContext::Find(RequestHandle);
+	bool                             bStarted      = false;
 	if (IsValid(Primary) && SourceContext && SourceContext->SourceActor == Primary)
 	{
 		if (const UTargetingSubsystem* Targeting = UTargetingSubsystem::GetTargetingSubsystem(Primary))
@@ -93,11 +90,11 @@ bool UGameplayAbility_Throw::TryStartThrow(APawn& Primary, const TArray<AActor*>
 		return false;
 	}
 
-	const FVector Origin = Primary.GetActorLocation();
-	const FVector Forward = Primary.GetActorForwardVector();
-	constexpr double RangeSquared = FMath::Square(static_cast<double>(UThrowTargetingSelection::RangeCm));
-	double NearestDistanceSquared = RangeSquared;
-	APawn* Secondary = nullptr;
+	const FVector    Origin                 = Primary.GetActorLocation();
+	const FVector    Forward                = Primary.GetActorForwardVector();
+	constexpr double RangeSquared           = FMath::Square(static_cast<double>(UThrowTargetingSelection::RangeCm));
+	double           NearestDistanceSquared = RangeSquared;
+	APawn*           Secondary              = nullptr;
 	for (AActor* Candidate : Candidates)
 	{
 		APawn* Player = Cast<APawn>(Candidate);
@@ -106,21 +103,21 @@ bool UGameplayAbility_Throw::TryStartThrow(APawn& Primary, const TArray<AActor*>
 			continue;
 		}
 
-		const FVector Delta = Player->GetActorLocation() - Origin;
-		const double DistanceSquared = Delta.SizeSquared();
+		const FVector Delta           = Player->GetActorLocation() - Origin;
+		const double  DistanceSquared = Delta.SizeSquared();
 		if (FVector::DotProduct(Forward, Delta) <= 0.0 || DistanceSquared > RangeSquared ||
-			(Secondary && DistanceSquared >= NearestDistanceSquared))
+		    (Secondary && DistanceSquared >= NearestDistanceSquared))
 		{
 			continue;
 		}
 
 		if (const UContextualAnimSceneActorComponent* SecondaryComponent = Player->FindComponentByClass<UContextualAnimSceneActorComponent>();
-		    !IsValid(SecondaryComponent) || SecondaryComponent->IsInActiveScene())
+			!IsValid(SecondaryComponent) || SecondaryComponent->IsInActiveScene())
 		{
 			continue;
 		}
 
-		Secondary = Player;
+		Secondary              = Player;
 		NearestDistanceSquared = DistanceSquared;
 	}
 
@@ -130,7 +127,5 @@ bool UGameplayAbility_Throw::TryStartThrow(APawn& Primary, const TArray<AActor*>
 	}
 
 	FContextualAnimSceneBindings Bindings;
-	return UContextualAnimUtilities::BP_CreateContextualAnimSceneBindingsForTwoActors(
-		SceneAsset, FContextualAnimSceneBindingContext(&Primary), FContextualAnimSceneBindingContext(Secondary), Bindings)
-		&& PrimaryComponent->StartContextualAnimScene(Bindings);
+	return UContextualAnimUtilities::BP_CreateContextualAnimSceneBindingsForTwoActors(SceneAsset, FContextualAnimSceneBindingContext(&Primary), FContextualAnimSceneBindingContext(Secondary), Bindings) && PrimaryComponent->StartContextualAnimScene(Bindings);
 }

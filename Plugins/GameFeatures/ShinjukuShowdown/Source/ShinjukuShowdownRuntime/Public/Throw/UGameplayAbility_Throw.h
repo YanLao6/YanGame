@@ -20,10 +20,7 @@ public:
 	UE_API explicit UGameplayAbility_Throw(const FObjectInitializer& ObjectInitializer);
 
 	//~Begin UGameplayAbility Interface
-	UE_API virtual void ActivateAbility(const FGameplayAbilitySpecHandle     Handle,
-	                                    const FGameplayAbilityActorInfo*     ActorInfo,
-	                                    const FGameplayAbilityActivationInfo ActivationInfo,
-	                                    const FGameplayEventData*            TriggerEventData) override;
+	UE_API virtual void ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData) override;
 	//~End UGameplayAbility Interface
 
 protected:
