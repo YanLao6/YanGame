@@ -1,6 +1,6 @@
 ---
 name: ue-gameplaydev-rule
-description: Read when performing gameplay development
+description: Read when coding and performing gameplay development
 ---
 
 # Gameplay Development Rules & Constraints
