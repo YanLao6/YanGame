@@ -1,11 +1,14 @@
 #include "Throw/UGameplayAbility_Throw.h"
 
-#include "ContextualAnimSceneActorComponent.h"
+#include "Components/PrimitiveComponent.h"
 #include "ContextualAnimUtilities.h"
+#include "Engine/World.h"
 #include "GameFramework/Pawn.h"
 #include "NativeGameplayTags.h"
+#include "Physics/PhysicsInterfaceCore.h"
 #include "TargetingSystem/TargetingPreset.h"
 #include "TargetingSystem/TargetingSubsystem.h"
+#include "Throw/MoverContextualAnimSceneActorComponent.h"
 #include "Throw/ThrowTargetingSelection.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(UGameplayAbility_Throw)
@@ -17,7 +20,7 @@ UGameplayAbility_Throw::UGameplayAbility_Throw(const FObjectInitializer& ObjectI
 	: Super(ObjectInitializer)
 {
 	InstancingPolicy   = EGameplayAbilityInstancingPolicy::InstancedPerActor;
-	NetExecutionPolicy = EGameplayAbilityNetExecutionPolicy::ServerOnly;
+	NetExecutionPolicy = EGameplayAbilityNetExecutionPolicy::LocalPredicted;
 	ActivationPolicy   = EModularAbilityActivationPolicy::OnInputTriggered;
 	SetAssetTags(FGameplayTagContainer(TAG_Ability_ShinjukuShowdown_Throw));
 
@@ -25,9 +28,93 @@ UGameplayAbility_Throw::UGameplayAbility_Throw(const FObjectInitializer& ObjectI
 	TargetingPreset->GetMutableTargetingTaskSet().Tasks.Add(CreateDefaultSubobject<UThrowTargetingSelection>(TEXT("ThrowTargetingSelection")));
 }
 
+void UGameplayAbility_Throw::SetPairCollisionIgnored(AActor* PrimaryActor, AActor* SecondaryActor, const bool bIgnore)
+{
+	UPrimitiveComponent* PrimaryRoot   = IsValid(PrimaryActor) ? Cast<UPrimitiveComponent>(PrimaryActor->GetRootComponent()) : nullptr;
+	UPrimitiveComponent* SecondaryRoot = IsValid(SecondaryActor) ? Cast<UPrimitiveComponent>(SecondaryActor->GetRootComponent()) : nullptr;
+
+	if (PrimaryRoot)
+	{
+		if (IsValid(SecondaryActor))
+		{
+			PrimaryRoot->IgnoreActorWhenMoving(SecondaryActor, bIgnore);
+		}
+		else if (!bIgnore)
+		{
+			PrimaryRoot->MoveIgnoreActors.RemoveAll([](const AActor* IgnoredActor) { return !IsValid(IgnoredActor); });
+		}
+	}
+	if (SecondaryRoot)
+	{
+		if (IsValid(PrimaryActor))
+		{
+			SecondaryRoot->IgnoreActorWhenMoving(PrimaryActor, bIgnore);
+		}
+		else if (!bIgnore)
+		{
+			SecondaryRoot->MoveIgnoreActors.RemoveAll([](const AActor* IgnoredActor) { return !IsValid(IgnoredActor); });
+		}
+	}
+
+	const UWorld* World     = IsValid(PrimaryActor) ? PrimaryActor->GetWorld() : IsValid(SecondaryActor) ? SecondaryActor->GetWorld() : nullptr;
+	FPhysScene*   PhysScene = World ? World->GetPhysicsScene() : nullptr;
+	if (!PhysScene)
+	{
+		return;
+	}
+
+	const FPhysicsActorHandle PrimaryHandle =
+		PrimaryRoot && PrimaryRoot->IsPhysicsStateCreated() ? PrimaryRoot->BodyInstance.GetPhysicsActorHandle() : FPhysicsActorHandle();
+	const FPhysicsActorHandle SecondaryHandle =
+		SecondaryRoot && SecondaryRoot->IsPhysicsStateCreated() ? SecondaryRoot->BodyInstance.GetPhysicsActorHandle() : FPhysicsActorHandle();
+
+	if (bIgnore)
+	{
+		if (FPhysicsInterface::IsValid(PrimaryHandle) && FPhysicsInterface::IsValid(SecondaryHandle))
+		{
+			FPhysicsCommand::ExecuteWrite(PhysScene, [&]
+			{
+				TMap<FPhysicsActorHandle, TArray<FPhysicsActorHandle>> DisabledCollisions;
+				DisabledCollisions.Add(PrimaryHandle, { SecondaryHandle });
+				FChaosEngineInterface::AddDisabledCollisionsFor_AssumesLocked(DisabledCollisions);
+			});
+		}
+	}
+	else
+	{
+		TArray<FPhysicsActorHandle> ActorsToRestore;
+		if (FPhysicsInterface::IsValid(PrimaryHandle))
+		{
+			ActorsToRestore.Add(PrimaryHandle);
+		}
+		if (FPhysicsInterface::IsValid(SecondaryHandle))
+		{
+			ActorsToRestore.Add(SecondaryHandle);
+		}
+		if (!ActorsToRestore.IsEmpty())
+		{
+			FPhysicsCommand::ExecuteWrite(PhysScene, [&]
+			{
+				FChaosEngineInterface::RemoveDisabledCollisionsFor_AssumesLocked(ActorsToRestore);
+			});
+		}
+		if (PrimaryRoot)
+		{
+			PrimaryRoot->WakeAllRigidBodies();
+		}
+		if (SecondaryRoot)
+		{
+			SecondaryRoot->WakeAllRigidBodies();
+		}
+	}
+}
+
 void UGameplayAbility_Throw::ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData)
 {
 	const uint32 RequestSerial = ++TargetingRequestSerial;
+	UnbindSceneCallbacks();
+	ClearIgnoredCollision();
+
 	Super::ActivateAbility(Handle, ActorInfo, ActivationInfo, TriggerEventData);
 	if (!IsActive() || TargetingRequestSerial != RequestSerial)
 	{
@@ -35,16 +122,16 @@ void UGameplayAbility_Throw::ActivateAbility(const FGameplayAbilitySpecHandle Ha
 	}
 
 	APawn* Primary = ActorInfo ? Cast<APawn>(ActorInfo->AvatarActor.Get()) : nullptr;
-	if (!IsValid(Primary) || !Primary->HasAuthority() || !IsValid(SceneAsset) || !IsValid(TargetingPreset))
+	if (!IsValid(Primary) || !IsValid(SceneAsset) || !IsValid(TargetingPreset))
 	{
-		EndAbility(Handle, ActorInfo, ActivationInfo, false, true);
+		EndAbility(Handle, ActorInfo, ActivationInfo, HasAuthority(&ActivationInfo), true);
 		return;
 	}
 
 	UTargetingSubsystem* Targeting = UTargetingSubsystem::GetTargetingSubsystem(Primary);
 	if (!Targeting)
 	{
-		EndAbility(Handle, ActorInfo, ActivationInfo, false, true);
+		EndAbility(Handle, ActorInfo, ActivationInfo, HasAuthority(&ActivationInfo), true);
 		return;
 	}
 
@@ -53,6 +140,63 @@ void UGameplayAbility_Throw::ActivateAbility(const FGameplayAbilitySpecHandle Ha
 	const FTargetingRequestHandle RequestHandle                                = UTargetingSubsystem::MakeTargetRequestHandle(TargetingPreset, SourceContext);
 	FTargetingImmediateTaskData::FindOrAdd(RequestHandle).bReleaseOnCompletion = true;
 	Targeting->ExecuteTargetingRequestWithHandle(RequestHandle, FTargetingRequestDelegate::CreateUObject(this, &ThisClass::OnTargetingCompleted, RequestSerial));
+}
+
+void UGameplayAbility_Throw::EndAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo, const bool bReplicateEndAbility, const bool bWasCancelled)
+{
+	UnbindSceneCallbacks();
+	ClearIgnoredCollision();
+
+	Super::EndAbility(Handle, ActorInfo, ActivationInfo, bReplicateEndAbility, bWasCancelled);
+}
+
+void UGameplayAbility_Throw::OnPrimaryLeftScene(UContextualAnimSceneActorComponent* SceneActorComponent)
+{
+	if (IsActive() && SceneActorComponent == ActiveSceneComponent.Get())
+	{
+		const FGameplayAbilityActivationInfo ActivationInfo = GetCurrentActivationInfo();
+		EndAbility(GetCurrentAbilitySpecHandle(), GetCurrentActorInfo(), ActivationInfo, HasAuthority(&ActivationInfo), false);
+	}
+}
+
+void UGameplayAbility_Throw::OnSceneAlignmentAborted()
+{
+	if (IsActive())
+	{
+		const FGameplayAbilityActivationInfo ActivationInfo = GetCurrentActivationInfo();
+		EndAbility(GetCurrentAbilitySpecHandle(), GetCurrentActorInfo(), ActivationInfo, HasAuthority(&ActivationInfo), true);
+	}
+}
+
+void UGameplayAbility_Throw::UnbindSceneCallbacks()
+{
+	if (UMoverContextualAnimSceneActorComponent* SceneComponent = ActiveSceneComponent.Get())
+	{
+		SceneComponent->OnLeftSceneDelegate.RemoveDynamic(this, &ThisClass::OnPrimaryLeftScene);
+		if (AlignmentAbortedHandle.IsValid())
+		{
+			SceneComponent->OnAlignmentAborted.Remove(AlignmentAbortedHandle);
+		}
+	}
+	AlignmentAbortedHandle.Reset();
+}
+
+void UGameplayAbility_Throw::ClearIgnoredCollision()
+{
+	UMoverContextualAnimSceneActorComponent* SceneComponent = ActiveSceneComponent.Get();
+	ActiveSceneComponent.Reset();
+	if (SceneComponent)
+	{
+		SceneComponent->SetCollisionIgnoredActor(nullptr);
+	}
+
+	if (bHasIgnoredPairCollision)
+	{
+		SetPairCollisionIgnored(IgnoredPrimaryPawn.Get(), IgnoredSecondaryPawn.Get(), false);
+		bHasIgnoredPairCollision = false;
+	}
+	IgnoredPrimaryPawn.Reset();
+	IgnoredSecondaryPawn.Reset();
 }
 
 void UGameplayAbility_Throw::OnTargetingCompleted(const FTargetingRequestHandle RequestHandle, const uint32 RequestSerial)
@@ -65,27 +209,28 @@ void UGameplayAbility_Throw::OnTargetingCompleted(const FTargetingRequestHandle 
 	const FGameplayAbilityActorInfo* ActorInfo     = GetCurrentActorInfo();
 	APawn*                           Primary       = ActorInfo ? Cast<APawn>(ActorInfo->AvatarActor.Get()) : nullptr;
 	const FTargetingSourceContext*   SourceContext = FTargetingSourceContext::Find(RequestHandle);
-	bool                             bStarted      = false;
+	bool                             bAlignmentRequested = false;
 	if (IsValid(Primary) && SourceContext && SourceContext->SourceActor == Primary)
 	{
 		if (const UTargetingSubsystem* Targeting = UTargetingSubsystem::GetTargetingSubsystem(Primary))
 		{
 			TArray<AActor*> Candidates;
 			Targeting->GetTargetingResultsActors(RequestHandle, Candidates);
-			bStarted = TryStartThrow(*Primary, Candidates);
+			bAlignmentRequested = TryStartThrow(*Primary, Candidates);
 		}
 	}
 
-	if (IsActive() && TargetingRequestSerial == RequestSerial)
+	if (!bAlignmentRequested && IsActive() && TargetingRequestSerial == RequestSerial)
 	{
-		EndAbility(GetCurrentAbilitySpecHandle(), ActorInfo, GetCurrentActivationInfo(), false, !bStarted);
+		const FGameplayAbilityActivationInfo ActivationInfo = GetCurrentActivationInfo();
+		EndAbility(GetCurrentAbilitySpecHandle(), ActorInfo, ActivationInfo, HasAuthority(&ActivationInfo), true);
 	}
 }
 
-bool UGameplayAbility_Throw::TryStartThrow(APawn& Primary, const TArray<AActor*>& Candidates) const
+bool UGameplayAbility_Throw::TryStartThrow(APawn& Primary, const TArray<AActor*>& Candidates)
 {
-	UContextualAnimSceneActorComponent* PrimaryComponent = Primary.FindComponentByClass<UContextualAnimSceneActorComponent>();
-	if (!IsValid(SceneAsset) || !IsValid(PrimaryComponent) || PrimaryComponent->IsInActiveScene())
+	UMoverContextualAnimSceneActorComponent* PrimaryComponent = Primary.FindComponentByClass<UMoverContextualAnimSceneActorComponent>();
+	if (!IsValid(SceneAsset) || !IsValid(PrimaryComponent) || !PrimaryComponent->CanStartAlignedScene())
 	{
 		return false;
 	}
@@ -98,7 +243,7 @@ bool UGameplayAbility_Throw::TryStartThrow(APawn& Primary, const TArray<AActor*>
 	for (AActor* Candidate : Candidates)
 	{
 		APawn* Player = Cast<APawn>(Candidate);
-		if (!IsValid(Player) || Player == &Primary || !Player->IsPlayerControlled())
+		if (!IsValid(Player) || Player == &Primary || (!Player->IsPlayerControlled() && (Primary.HasAuthority() || !Player->GetPlayerState())))
 		{
 			continue;
 		}
@@ -111,8 +256,8 @@ bool UGameplayAbility_Throw::TryStartThrow(APawn& Primary, const TArray<AActor*>
 			continue;
 		}
 
-		if (const UContextualAnimSceneActorComponent* SecondaryComponent = Player->FindComponentByClass<UContextualAnimSceneActorComponent>();
-			!IsValid(SecondaryComponent) || SecondaryComponent->IsInActiveScene())
+		if (const UMoverContextualAnimSceneActorComponent* SecondaryComponent = Player->FindComponentByClass<UMoverContextualAnimSceneActorComponent>();
+			!IsValid(SecondaryComponent) || !SecondaryComponent->CanStartAlignedScene())
 		{
 			continue;
 		}
@@ -127,5 +272,20 @@ bool UGameplayAbility_Throw::TryStartThrow(APawn& Primary, const TArray<AActor*>
 	}
 
 	FContextualAnimSceneBindings Bindings;
-	return UContextualAnimUtilities::BP_CreateContextualAnimSceneBindingsForTwoActors(SceneAsset, FContextualAnimSceneBindingContext(&Primary), FContextualAnimSceneBindingContext(Secondary), Bindings) && PrimaryComponent->StartContextualAnimScene(Bindings);
+	if (!UContextualAnimUtilities::BP_CreateContextualAnimSceneBindingsForTwoActors(
+		SceneAsset, FContextualAnimSceneBindingContext(&Primary), FContextualAnimSceneBindingContext(Secondary), Bindings)
+		|| !PrimaryComponent->StartAlignedScene(Bindings))
+	{
+		return false;
+	}
+
+	ActiveSceneComponent     = PrimaryComponent;
+	IgnoredPrimaryPawn       = &Primary;
+	IgnoredSecondaryPawn     = Secondary;
+	bHasIgnoredPairCollision = true;
+	SetPairCollisionIgnored(&Primary, Secondary, true);
+	PrimaryComponent->SetCollisionIgnoredActor(Secondary);
+	PrimaryComponent->OnLeftSceneDelegate.AddUniqueDynamic(this, &ThisClass::OnPrimaryLeftScene);
+	AlignmentAbortedHandle = PrimaryComponent->OnAlignmentAborted.AddUObject(this, &ThisClass::OnSceneAlignmentAborted);
+	return true;
 }

@@ -4,6 +4,10 @@
 #include "Chaos/PhysicsObjectInternalInterface.h"
 #include "Chaos/ShapeInstance.h"
 #include "ChaosMover/ChaosMoverSimulationTypes.h"
+#include "ChaosMover/ChaosMoverActionTypes.h"
+#include "DefaultMovementSet/LayeredMoves/AnimRootMotionLayeredMove.h"
+#include "DefaultMovementSet/LayeredMoves/AnimRootMotionWarpingTypes.h"
+#include "MoverMode/ContextualSceneMovement.h"
 #include "Engine/EngineTypes.h"
 #include "Framework/Threading.h"
 #include "MoverDataModelTypes.h"
@@ -27,6 +31,112 @@ namespace YanMoverCVars
 		TEXT("p.YanMover.Pawn.ApproachSpeedThreshold"),
 		PawnApproachSpeedThreshold,
 		TEXT("判定角色正朝对方接近的水平速度阈值（cm/s）"));
+}
+
+namespace
+{
+	UE::ChaosMover::FSimulationInputData GetSceneInputs(const UE::ChaosMover::FSimulationInputData& Inputs)
+	{
+		UE::ChaosMover::FSimulationInputData Filtered = Inputs;
+		Filtered.InputCmd.InputCollection.Empty();
+		if (const auto* Prediction = Inputs.InputCmd.InputCollection.FindDataByType<FContextualScenePrediction>())
+		{
+			Filtered.InputCmd.InputCollection.AddDataByCopy(Prediction);
+		}
+		if (const auto* Warping = Inputs.InputCmd.InputCollection.FindDataByType<FMoverMotionWarpingInputs>())
+		{
+			Filtered.InputCmd.InputCollection.AddDataByCopy(Warping);
+		}
+		Filtered.InputCmd.InputCollection.FindOrAddMutableDataByType<FCharacterDefaultInputs>();
+		if (const auto* Effects = Inputs.InputCmd.InputCollection.FindDataByType<FChaosNetInstantMovementEffectsQueue>())
+		{
+			Filtered.InputCmd.InputCollection.AddDataByCopy(Effects);
+			auto* SceneEffects = Filtered.InputCmd.InputCollection.FindMutableDataByType<FChaosNetInstantMovementEffectsQueue>();
+			SceneEffects->Effects.RemoveAll([](const FChaosNetInstantMovementEffect& Entry)
+			{
+				return Entry.Effect.GetScriptStruct() != FContextualSceneAlignmentEffect::StaticStruct();
+			});
+		}
+		return Filtered;
+	}
+
+	bool ShouldFilterSceneInputs(const FMoverSyncState& State, const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationInputData& Inputs)
+	{
+		const auto* Prediction = Inputs.InputCmd.InputCollection.FindDataByType<FContextualScenePrediction>();
+		const auto* Scene = State.SyncStateCollection.FindDataByType<FContextualSceneMovementState>();
+		return State.MovementMode == UContextualSceneMovementMode::ModeName
+			|| FContextualSceneMovementState::IsLocked(State, TimeStep.BaseSimTimeMs)
+			|| (Prediction && Prediction->RequestId != 0 && (!Scene || Scene->PredictionId != Prediction->RequestId));
+	}
+}
+
+void UYanChaosMoverSimulation::OnPreSimulationTick(const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationInputData& InputData)
+{
+	if (bSceneAlignmentQueued || ShouldFilterSceneInputs(CurrentSyncState, TimeStep, InputData))
+	{
+		StateMachine.ClearQueuedMode();
+		Super::OnPreSimulationTick(TimeStep, GetSceneInputs(InputData));
+		return;
+	}
+	Super::OnPreSimulationTick(TimeStep, InputData);
+}
+
+void UYanChaosMoverSimulation::OnSimulationTick(const FMoverSimContext& SimContext, const FMoverTimeStep& TimeStep,
+	const UE::ChaosMover::FSimulationInputData& InputData, UE::ChaosMover::FSimulationOutputData& OutputData)
+{
+	if (bSceneAlignmentQueued || ShouldFilterSceneInputs(CurrentSyncState, TimeStep, InputData))
+	{
+		// 单机或未走网络 Action 的移动请求会进入本地队列，同样在仿真边界处理。
+		if (auto* Effects = LocalSimInput.FindMutableDataByType<FChaosNetInstantMovementEffectsQueue>())
+		{
+			Effects->Effects.RemoveAll([](const FChaosNetInstantMovementEffect& Entry)
+			{
+				return Entry.Effect.GetScriptStruct() != FContextualSceneAlignmentEffect::StaticStruct();
+			});
+		}
+		if (auto* Moves = LocalSimInput.FindMutableDataByType<FChaosNetLayeredMovesQueue>())
+		{
+			Moves->Moves.RemoveAll([](const FChaosNetLayeredMove& Entry)
+			{
+				return !Entry.Move.IsValid() || !Entry.Move.Get().HasGameplayTag(Mover_AnimRootMotion_Montage, false);
+			});
+		}
+		LocalSimInput.RemoveDataByType(FChaosNetLayeredMoveInstancesQueue::StaticStruct());
+		Super::OnSimulationTick(SimContext, TimeStep, GetSceneInputs(InputData), OutputData);
+		bSceneAlignmentQueued = false;
+		return;
+	}
+	Super::OnSimulationTick(SimContext, TimeStep, InputData, OutputData);
+}
+
+void UYanChaosMoverSimulation::ApplyAction_Internal(const TInstancedStruct<FNetworkPhysicsActionPayload>& ActionInstance)
+{
+	if (const auto* EffectAction = ActionInstance.GetPtr<FChaosMoverInstantMovementEffectAction>())
+	{
+		if (const auto* SceneEffect = EffectAction->Effect.GetPtr<FContextualSceneAlignmentEffect>())
+		{
+			bSceneAlignmentQueued |= SceneEffect->DurationMs > 0.f;
+			Super::ApplyAction_Internal(ActionInstance);
+			return;
+		}
+		if (bSceneAlignmentQueued || CurrentSyncState.MovementMode == UContextualSceneMovementMode::ModeName)
+		{
+			return;
+		}
+	}
+	if (bSceneAlignmentQueued || CurrentSyncState.MovementMode == UContextualSceneMovementMode::ModeName)
+	{
+		if (const auto* MoveAction = ActionInstance.GetPtr<FChaosMoverLayeredMoveAction>();
+			MoveAction && (!MoveAction->Move.IsValid() || !MoveAction->Move.Get().HasGameplayTag(Mover_AnimRootMotion_Montage, false)))
+		{
+			return;
+		}
+		if (ActionInstance.GetPtr<FChaosMoverLayeredMoveInstanceAction>())
+		{
+			return;
+		}
+	}
+	Super::ApplyAction_Internal(ActionInstance);
 }
 
 void UYanChaosMoverSimulation::OnPostSimulationTick(const FMoverTimeStep& TimeStep, UE::ChaosMover::FSimulationOutputData& OutputData)

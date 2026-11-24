@@ -23,11 +23,19 @@ class UYanChaosMoverSimulation : public UChaosMoverSimulation
 {
 	GENERATED_BODY()
 
-protected:
+public:
 	//~Begin UChaosMoverSimulation Interface
+	UE_API virtual void ApplyAction_Internal(const TInstancedStruct<FNetworkPhysicsActionPayload>& ActionInstance) override;
+
+protected:
+	UE_API virtual void OnPreSimulationTick(const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationInputData& InputData) override;
+	UE_API virtual void OnSimulationTick(const FMoverSimContext& SimContext, const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationInputData& InputData, UE::ChaosMover::FSimulationOutputData& OutputData) override;
 	UE_API virtual void OnPostSimulationTick(const FMoverTimeStep& TimeStep, UE::ChaosMover::FSimulationOutputData& OutputData) override;
 	UE_API virtual void OnModifyContacts(const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationInputData& InputData, const UE::ChaosMover::FSimulationOutputData& OutputData, Chaos::FCollisionContactModifier& Modifier) override;
 	//~End UChaosMoverSimulation Interface
+
+private:
+	bool bSceneAlignmentQueued = false;
 };
 
 #undef UE_API

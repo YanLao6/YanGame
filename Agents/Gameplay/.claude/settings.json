@@ -1,31 +1,28 @@
 {
   "$schema": "https://json.schemastore.org/claude-code-settings.json",
-  "language": "简体中文",
-  "disableBundledSkills": true,
-  "disableClaudeAiConnectors": true,
-  "plansDirectory": "E:\\UnrealEngine\\Projecties\\YanGame\\Agents\\gameplay\\claude-runtime\\plans",
+  "env": {
+    "CLAUDE_CODE_EXPERIMENTAL_CODE_MODE": "1"
+  },
   "permissions": {
     "allow": [
       "Read",
       "Grep",
       "Glob",
-	  "PowerShell", 
-	  "Agent", 
-	  "Task"
+      "PowerShell",
+      "Agent",
+      "Task"
     ],
-    "deny": [
-    ],
+    "deny": [],
+    "blockReadsOutsideWorkingDirectories": false,
     "additionalDirectories": [
       "E:\\UnrealEngine\\Projecties\\YanGame",
       "E:\\UnrealEngine\\Engine"
-    ],
-    "blockReadsOutsideWorkingDirectories":false 
+    ]
   },
-  "disableSkillShellExecution": true,
   "enabledMcpjsonServers": [
-    "yan-local", 
-	"monolith",
-	"rider"
+    "yan-local",
+    "monolith",
+    "rider"
   ],
   "disabledMcpjsonServers": [
     "playwright",
@@ -35,7 +32,9 @@
     "unreal-animsample",
     "context7"
   ],
-	"env": {
-		"CLAUDE_CODE_EXPERIMENTAL_CODE_MODE": "1"
-	}
+  "disableClaudeAiConnectors": true,
+  "disableBundledSkills": true,
+  "disableSkillShellExecution": true,
+  "language": "简体中文",
+  "plansDirectory": "E:\\UnrealEngine\\Projecties\\YanGame\\Agents\\gameplay\\claude-runtime\\plans",
 }

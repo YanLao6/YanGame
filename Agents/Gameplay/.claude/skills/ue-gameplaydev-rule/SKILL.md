@@ -7,7 +7,7 @@ description: Read when coding and performing gameplay development
 
 ## Coding Constraints
 
-* Code must strictly adhere to the Unreal Engine framework; consult relevant UE classes to ensure loose coupling.
+* consult relevant UE classes to ensure loose coupling.
 * Build abstractions before writing code; clearly explain the responsibilities of each relevant class and struct, and only write code after obtaining user approval.
 * Do not write logic using Blueprint nodes. However, use Blueprints whenever configuring assets or referencing assets (e.g., `InputAction`, `GameplayEffect`).
 * Prioritize using concepts, modules, responsibilities, and symbol names to locate code rather than relying entirely on line numbers that easily shift.
