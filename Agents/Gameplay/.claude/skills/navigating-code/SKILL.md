@@ -1,6 +1,6 @@
 ---
 name: navigating-code
-description: Use when you must know where a symbol is used or implemented in a solution open in Rider — .NET/C#, F#, VB, C++, Unity, Unreal Engine, XAML, Razor, or mixed-language projects. Do not use for plain text (strings, comments, config keys, log messages) or to find a file by name.
+description: Prioritize using this skill to locate source code files. Use when you need know a symbol location in project and engie file or where a symbol is used or implemented.
 allowed-tools: execute_tool
 metadata:
   author: JetBrains

@@ -1,6 +1,7 @@
 #include "Throw/UGameplayAbility_Throw.h"
 
 #include "Components/PrimitiveComponent.h"
+#include "ContextualAnimSceneAsset.h"
 #include "ContextualAnimUtilities.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
@@ -41,7 +42,10 @@ void UGameplayAbility_Throw::SetPairCollisionIgnored(AActor* PrimaryActor, AActo
 		}
 		else if (!bIgnore)
 		{
-			PrimaryRoot->MoveIgnoreActors.RemoveAll([](const AActor* IgnoredActor) { return !IsValid(IgnoredActor); });
+			PrimaryRoot->MoveIgnoreActors.RemoveAll([](const AActor* IgnoredActor)
+				{
+					return !IsValid(IgnoredActor);
+				});
 		}
 	}
 	if (SecondaryRoot)
@@ -52,7 +56,10 @@ void UGameplayAbility_Throw::SetPairCollisionIgnored(AActor* PrimaryActor, AActo
 		}
 		else if (!bIgnore)
 		{
-			SecondaryRoot->MoveIgnoreActors.RemoveAll([](const AActor* IgnoredActor) { return !IsValid(IgnoredActor); });
+			SecondaryRoot->MoveIgnoreActors.RemoveAll([](const AActor* IgnoredActor)
+				{
+					return !IsValid(IgnoredActor);
+				});
 		}
 	}
 
@@ -64,20 +71,21 @@ void UGameplayAbility_Throw::SetPairCollisionIgnored(AActor* PrimaryActor, AActo
 	}
 
 	const FPhysicsActorHandle PrimaryHandle =
-		PrimaryRoot && PrimaryRoot->IsPhysicsStateCreated() ? PrimaryRoot->BodyInstance.GetPhysicsActorHandle() : FPhysicsActorHandle();
+	PrimaryRoot && PrimaryRoot->IsPhysicsStateCreated() ? PrimaryRoot->BodyInstance.GetPhysicsActorHandle() : FPhysicsActorHandle();
 	const FPhysicsActorHandle SecondaryHandle =
-		SecondaryRoot && SecondaryRoot->IsPhysicsStateCreated() ? SecondaryRoot->BodyInstance.GetPhysicsActorHandle() : FPhysicsActorHandle();
+	SecondaryRoot && SecondaryRoot->IsPhysicsStateCreated() ? SecondaryRoot->BodyInstance.GetPhysicsActorHandle() : FPhysicsActorHandle();
 
 	if (bIgnore)
 	{
 		if (FPhysicsInterface::IsValid(PrimaryHandle) && FPhysicsInterface::IsValid(SecondaryHandle))
 		{
-			FPhysicsCommand::ExecuteWrite(PhysScene, [&]
-			{
-				TMap<FPhysicsActorHandle, TArray<FPhysicsActorHandle>> DisabledCollisions;
-				DisabledCollisions.Add(PrimaryHandle, { SecondaryHandle });
-				FChaosEngineInterface::AddDisabledCollisionsFor_AssumesLocked(DisabledCollisions);
-			});
+			FPhysicsCommand::ExecuteWrite(PhysScene,
+				[&]
+					{
+						TMap<FPhysicsActorHandle, TArray<FPhysicsActorHandle>> DisabledCollisions;
+						DisabledCollisions.Add(PrimaryHandle, {SecondaryHandle});
+						FChaosEngineInterface::AddDisabledCollisionsFor_AssumesLocked(DisabledCollisions);
+					});
 		}
 	}
 	else
@@ -93,10 +101,11 @@ void UGameplayAbility_Throw::SetPairCollisionIgnored(AActor* PrimaryActor, AActo
 		}
 		if (!ActorsToRestore.IsEmpty())
 		{
-			FPhysicsCommand::ExecuteWrite(PhysScene, [&]
-			{
-				FChaosEngineInterface::RemoveDisabledCollisionsFor_AssumesLocked(ActorsToRestore);
-			});
+			FPhysicsCommand::ExecuteWrite(PhysScene,
+				[&]
+					{
+						FChaosEngineInterface::RemoveDisabledCollisionsFor_AssumesLocked(ActorsToRestore);
+					});
 		}
 		if (PrimaryRoot)
 		{
@@ -109,11 +118,31 @@ void UGameplayAbility_Throw::SetPairCollisionIgnored(AActor* PrimaryActor, AActo
 	}
 }
 
+bool UGameplayAbility_Throw::CanActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayTagContainer* SourceTags, const FGameplayTagContainer* TargetTags, FGameplayTagContainer* OptionalRelevantTags) const
+{
+	if (!Super::CanActivateAbility(Handle, ActorInfo, SourceTags, TargetTags, OptionalRelevantTags))
+	{
+		return false;
+	}
+
+	const APawn* Primary = ActorInfo ? Cast<APawn>(ActorInfo->AvatarActor.Get()) : nullptr;
+	if (!IsValid(Primary) || !IsValid(SceneAsset) || !IsValid(TargetingPreset))
+	{
+		return false;
+	}
+
+	const UMoverContextualAnimSceneActorComponent* PrimaryComponent = Primary->FindComponentByClass<UMoverContextualAnimSceneActorComponent>();
+	return IsValid(PrimaryComponent) && PrimaryComponent->CanStartAlignedScene(SceneAsset, SceneAsset->GetPrimaryRole());
+}
+
 void UGameplayAbility_Throw::ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData)
 {
 	const uint32 RequestSerial = ++TargetingRequestSerial;
-	UnbindSceneCallbacks();
-	ClearIgnoredCollision();
+	if (HasAuthority(&ActivationInfo) || !ActiveSceneComponent.IsValid() || ActiveSceneComponent->CanStartAlignedScene(SceneAsset, SceneAsset ? SceneAsset->GetPrimaryRole() : NAME_None))
+	{
+		UnbindSceneCallbacks();
+		ClearIgnoredCollision();
+	}
 
 	Super::ActivateAbility(Handle, ActorInfo, ActivationInfo, TriggerEventData);
 	if (!IsActive() || TargetingRequestSerial != RequestSerial)
@@ -144,8 +173,26 @@ void UGameplayAbility_Throw::ActivateAbility(const FGameplayAbilitySpecHandle Ha
 
 void UGameplayAbility_Throw::EndAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo, const bool bReplicateEndAbility, const bool bWasCancelled)
 {
-	UnbindSceneCallbacks();
-	ClearIgnoredCollision();
+	if (bWasCancelled && !HasAuthority(&ActivationInfo))
+	{
+		if (UMoverContextualAnimSceneActorComponent* SceneComponent = ActiveSceneComponent.Get())
+		{
+			SceneComponent->AbortPredictedAlignment();
+		}
+		else if (const APawn* Primary = ActorInfo ? Cast<APawn>(ActorInfo->AvatarActor.Get()) : nullptr)
+		{
+			if (UMoverContextualAnimSceneActorComponent* PrimaryComponent = Primary->FindComponentByClass<UMoverContextualAnimSceneActorComponent>())
+			{
+				PrimaryComponent->AbortPredictedAlignment();
+			}
+		}
+	}
+
+	if (HasAuthority(&ActivationInfo) || bWasCancelled || !ActiveSceneComponent.IsValid() || ActiveSceneComponent->CanStartAlignedScene(SceneAsset, SceneAsset ? SceneAsset->GetPrimaryRole() : NAME_None))
+	{
+		UnbindSceneCallbacks();
+		ClearIgnoredCollision();
+	}
 
 	Super::EndAbility(Handle, ActorInfo, ActivationInfo, bReplicateEndAbility, bWasCancelled);
 }
@@ -188,9 +235,9 @@ void UGameplayAbility_Throw::ClearIgnoredCollision()
 	if (SceneComponent)
 	{
 		SceneComponent->SetCollisionIgnoredActor(nullptr);
+		bHasIgnoredPairCollision = false;
 	}
-
-	if (bHasIgnoredPairCollision)
+	else if (bHasIgnoredPairCollision)
 	{
 		SetPairCollisionIgnored(IgnoredPrimaryPawn.Get(), IgnoredSecondaryPawn.Get(), false);
 		bHasIgnoredPairCollision = false;
@@ -206,9 +253,9 @@ void UGameplayAbility_Throw::OnTargetingCompleted(const FTargetingRequestHandle 
 		return;
 	}
 
-	const FGameplayAbilityActorInfo* ActorInfo     = GetCurrentActorInfo();
-	APawn*                           Primary       = ActorInfo ? Cast<APawn>(ActorInfo->AvatarActor.Get()) : nullptr;
-	const FTargetingSourceContext*   SourceContext = FTargetingSourceContext::Find(RequestHandle);
+	const FGameplayAbilityActorInfo* ActorInfo           = GetCurrentActorInfo();
+	APawn*                           Primary             = ActorInfo ? Cast<APawn>(ActorInfo->AvatarActor.Get()) : nullptr;
+	const FTargetingSourceContext*   SourceContext       = FTargetingSourceContext::Find(RequestHandle);
 	bool                             bAlignmentRequested = false;
 	if (IsValid(Primary) && SourceContext && SourceContext->SourceActor == Primary)
 	{
@@ -223,6 +270,8 @@ void UGameplayAbility_Throw::OnTargetingCompleted(const FTargetingRequestHandle 
 	if (!bAlignmentRequested && IsActive() && TargetingRequestSerial == RequestSerial)
 	{
 		const FGameplayAbilityActivationInfo ActivationInfo = GetCurrentActivationInfo();
+		// 客户端按住按键走到射程边缘时，若因位置微差导致本地选人失败，主动复制结束会把可能已在服务端成功的投技一并结束并清掉服务端碰撞忽略；
+		// 仅在服务端主动复制结束，客户端等待服务端 ClientActivateAbilityFailed 或 ClientEndAbility。
 		EndAbility(GetCurrentAbilitySpecHandle(), ActorInfo, ActivationInfo, HasAuthority(&ActivationInfo), true);
 	}
 }
@@ -230,16 +279,33 @@ void UGameplayAbility_Throw::OnTargetingCompleted(const FTargetingRequestHandle 
 bool UGameplayAbility_Throw::TryStartThrow(APawn& Primary, const TArray<AActor*>& Candidates)
 {
 	UMoverContextualAnimSceneActorComponent* PrimaryComponent = Primary.FindComponentByClass<UMoverContextualAnimSceneActorComponent>();
-	if (!IsValid(SceneAsset) || !IsValid(PrimaryComponent) || !PrimaryComponent->CanStartAlignedScene())
+	if (!IsValid(SceneAsset) || !IsValid(PrimaryComponent) || !PrimaryComponent->CanStartAlignedScene(SceneAsset, SceneAsset->GetPrimaryRole()))
 	{
 		return false;
 	}
 
-	const FVector    Origin                 = Primary.GetActorLocation();
-	const FVector    Forward                = Primary.GetActorForwardVector();
-	constexpr double RangeSquared           = FMath::Square(static_cast<double>(UThrowTargetingSelection::RangeCm));
-	double           NearestDistanceSquared = RangeSquared;
-	APawn*           Secondary              = nullptr;
+	const FName PrimaryRole   = SceneAsset->GetPrimaryRole();
+	FName       SecondaryRole = NAME_None;
+	if (const UContextualAnimRolesAsset* RolesAsset = SceneAsset->GetRolesAsset())
+	{
+		for (const FContextualAnimRoleDefinition& RoleDef : RolesAsset->Roles)
+		{
+			if (RoleDef.Name != PrimaryRole)
+			{
+				SecondaryRole = RoleDef.Name;
+				break;
+			}
+		}
+	}
+
+	const FVector Origin                 = Primary.GetActorLocation();
+	const FVector Forward2D              = Primary.GetActorForwardVector().GetSafeNormal2D();
+	const bool    bUseServerLeeway       = Primary.HasAuthority() && !Primary.IsLocallyControlled();
+	const double  RangeCm                = bUseServerLeeway ? UThrowTargetingSelection::ServerRangeCm : UThrowTargetingSelection::ClientRangeCm;
+	const double  RangeSquared           = FMath::Square(RangeCm);
+	const double  MinForwardDot          = bUseServerLeeway ? -0.15 : 0.0;
+	double        NearestDistanceSquared = RangeSquared;
+	APawn*        Secondary              = nullptr;
 	for (AActor* Candidate : Candidates)
 	{
 		APawn* Player = Cast<APawn>(Candidate);
@@ -250,14 +316,15 @@ bool UGameplayAbility_Throw::TryStartThrow(APawn& Primary, const TArray<AActor*>
 
 		const FVector Delta           = Player->GetActorLocation() - Origin;
 		const double  DistanceSquared = Delta.SizeSquared();
-		if (FVector::DotProduct(Forward, Delta) <= 0.0 || DistanceSquared > RangeSquared ||
+		if (const FVector Direction2D = Delta.GetSafeNormal2D();
+			Direction2D.IsNearlyZero() || FVector::DotProduct(Forward2D, Direction2D) <= MinForwardDot || DistanceSquared > RangeSquared ||
 		    (Secondary && DistanceSquared >= NearestDistanceSquared))
 		{
 			continue;
 		}
 
 		if (const UMoverContextualAnimSceneActorComponent* SecondaryComponent = Player->FindComponentByClass<UMoverContextualAnimSceneActorComponent>();
-			!IsValid(SecondaryComponent) || !SecondaryComponent->CanStartAlignedScene())
+			!IsValid(SecondaryComponent) || !SecondaryComponent->CanStartAlignedScene(SceneAsset, SecondaryRole))
 		{
 			continue;
 		}
@@ -273,9 +340,33 @@ bool UGameplayAbility_Throw::TryStartThrow(APawn& Primary, const TArray<AActor*>
 
 	FContextualAnimSceneBindings Bindings;
 	if (!UContextualAnimUtilities::BP_CreateContextualAnimSceneBindingsForTwoActors(
-		SceneAsset, FContextualAnimSceneBindingContext(&Primary), FContextualAnimSceneBindingContext(Secondary), Bindings)
-		|| !PrimaryComponent->StartAlignedScene(Bindings))
+		    SceneAsset,
+		    FContextualAnimSceneBindingContext(&Primary),
+		    FContextualAnimSceneBindingContext(Secondary),
+		    Bindings))
 	{
+		return false;
+	}
+
+	if (UPrimitiveComponent* PrimaryRoot = Cast<UPrimitiveComponent>(Primary.GetRootComponent()))
+	{
+		PrimaryRoot->IgnoreActorWhenMoving(Secondary, true);
+	}
+	if (UPrimitiveComponent* SecondaryRoot = Cast<UPrimitiveComponent>(Secondary->GetRootComponent()))
+	{
+		SecondaryRoot->IgnoreActorWhenMoving(&Primary, true);
+	}
+
+	if (!PrimaryComponent->StartAlignedScene(Bindings))
+	{
+		if (UPrimitiveComponent* PrimaryRoot = Cast<UPrimitiveComponent>(Primary.GetRootComponent()))
+		{
+			PrimaryRoot->IgnoreActorWhenMoving(Secondary, false);
+		}
+		if (UPrimitiveComponent* SecondaryRoot = Cast<UPrimitiveComponent>(Secondary->GetRootComponent()))
+		{
+			SecondaryRoot->IgnoreActorWhenMoving(&Primary, false);
+		}
 		return false;
 	}
 
@@ -283,9 +374,9 @@ bool UGameplayAbility_Throw::TryStartThrow(APawn& Primary, const TArray<AActor*>
 	IgnoredPrimaryPawn       = &Primary;
 	IgnoredSecondaryPawn     = Secondary;
 	bHasIgnoredPairCollision = true;
-	SetPairCollisionIgnored(&Primary, Secondary, true);
 	PrimaryComponent->SetCollisionIgnoredActor(Secondary);
 	PrimaryComponent->OnLeftSceneDelegate.AddUniqueDynamic(this, &ThisClass::OnPrimaryLeftScene);
 	AlignmentAbortedHandle = PrimaryComponent->OnAlignmentAborted.AddUObject(this, &ThisClass::OnSceneAlignmentAborted);
+
 	return true;
 }

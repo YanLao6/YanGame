@@ -54,14 +54,14 @@ UMoverContextualAnimSceneActorComponent::UMoverContextualAnimSceneActorComponent
 
 namespace
 {
-	bool SubmitSceneEffect(UMoverComponent& Mover, const FContextualSceneAlignmentEffect& Effect)
+	bool SubmitSceneEffect(UMoverComponent& Mover, const FContextualSceneAlignmentEffect& Effect, const float DelaySeconds = 0.f)
 	{
 		if (UNetworkPhysicsComponent* NetPhysics = Mover.GetOwner()->FindComponentByClass<UNetworkPhysicsComponent>())
 		{
 			FChaosMoverInstantMovementEffectAction Action;
 			Action.AuthorStyle = FNetworkPhysicsActionPayload::EActionAuthorStyle::Authority;
 			Action.Effect.InitializeAsScriptStruct(FContextualSceneAlignmentEffect::StaticStruct(), reinterpret_cast<const uint8*>(&Effect));
-			NetPhysics->EnqueueScheduledAction_External(Action, 0u, 0.f, true);
+			NetPhysics->EnqueueScheduledAction_External(Action, 0u, DelaySeconds, true);
 			return true;
 		}
 		if (Mover.GetWorld()->GetNetMode() == NM_Standalone)
@@ -74,7 +74,7 @@ namespace
 
 	bool HasAlignedScene(const UMoverComponent* Mover, uint32 SceneId)
 	{
-		if (!Mover || Mover->GetMovementModeName() != UContextualSceneMovementMode::ModeName)
+		if (!Mover || !FContextualSceneMovementState::IsInSceneMode(Mover->GetSyncState()))
 		{
 			return false;
 		}
@@ -105,11 +105,6 @@ void UMoverContextualAnimSceneActorComponent::InitializeComponent()
 	SceneMover = Mover;
 	Mover->InputProducers.AddUnique(this);
 	Mover->OnPostFinalize.AddUniqueDynamic(this, &ThisClass::ApplyAlignmentPresentation);
-	if (!Mover->MovementModes.Contains(UContextualSceneMovementMode::ModeName))
-	{
-		Mover->MovementModes.Add(UContextualSceneMovementMode::ModeName, NewObject<UContextualSceneMovementMode>(Mover));
-		Mover->Transitions.Insert(NewObject<UContextualSceneEnterTransition>(Mover), 0);
-	}
 }
 
 void UMoverContextualAnimSceneActorComponent::UninitializeComponent()
@@ -125,17 +120,21 @@ void UMoverContextualAnimSceneActorComponent::UninitializeComponent()
 
 void UMoverContextualAnimSceneActorComponent::ProduceInput_Implementation(int32 SimTimeMs, FMoverInputCmdContext& InputCmdResult)
 {
-	if (PendingPrediction.RequestId != 0)
+	if (PendingPrediction.RequestId != 0 || PendingPrediction.bAbort)
 	{
 		InputCmdResult.InputCollection.FindOrAddMutableDataByType<FContextualScenePrediction>() = PendingPrediction;
-		PendingPrediction.RequestId = 0;
+		PendingPrediction                                                                       = FContextualScenePrediction();
 	}
 }
 
 void UMoverContextualAnimSceneActorComponent::ApplyAlignmentPresentation(const FMoverSyncState& SyncState, const FMoverAuxStateContext&)
 {
-	if (!SceneMover.IsValid() || SyncState.MovementMode != UContextualSceneMovementMode::ModeName)
+	if (!SceneMover.IsValid() || !FContextualSceneMovementState::IsInSceneMode(SyncState))
 	{
+		if (bHasActiveCollisionIgnore && ReplicatedCollisionIgnoredActor == nullptr && !IsInActiveScene() && !AlignmentPartner.IsValid() && PendingPrediction.RequestId == 0)
+		{
+			ApplyCollisionIgnoredActor(nullptr);
+		}
 		return;
 	}
 	const auto* Scene = SyncState.SyncStateCollection.FindDataByType<FContextualSceneMovementState>();
@@ -145,31 +144,61 @@ void UMoverContextualAnimSceneActorComponent::ApplyAlignmentPresentation(const F
 	}
 	if (PresentationSceneId != Scene->SceneId)
 	{
-		PresentationSceneId = Scene->SceneId;
+		PresentationSceneId        = Scene->SceneId;
 		bPresentationHasRootMotion = false;
 	}
 	bPresentationHasRootMotion |= SyncState.LayeredMoves.FindActiveMove<FLayeredMove_AnimRootMotion>() != nullptr;
 	if (USceneComponent* Root = SceneMover->GetUpdatedComponent(); Root && !bPresentationHasRootMotion)
 	{
 		// CAS 绑定可先于 Root Motion 应用。此期间保持已确认的起始位姿，不回写物理体。
-		Root->MoveComponent(Scene->AlignedLocation - Root->GetComponentLocation(), Scene->AlignedRotation.Quaternion(),
-			false, nullptr, MOVECOMP_SkipPhysicsMove);
+		Root->MoveComponent(Scene->AlignedLocation - Root->GetComponentLocation(),
+			Scene->AlignedRotation.Quaternion(),
+			false,
+			nullptr,
+			MOVECOMP_SkipPhysicsMove);
 	}
 }
 
-bool UMoverContextualAnimSceneActorComponent::CanStartAlignedScene() const
+FName UMoverContextualSceneModeDataAsset::GetMovementModeNameForScene(const UContextualAnimSceneAsset* InSceneAsset, const FName Role) const
 {
-	const UMoverComponent* Mover = SceneMover.Get();
-	return Mover && Mover->IsBackendAsync() && Mover->GetMovementModeName() != UContextualSceneMovementMode::ModeName
-		&& !IsBeingDestroyed() && !IsInActiveScene() && !AlignmentPartner.IsValid() && PendingPrediction.RequestId == 0;
+	FName ModeName = DefaultSceneMovementModeName;
+	if (InSceneAsset)
+	{
+		if (const FContextualSceneRoleModeMap* FoundMap = SceneMovementModes.Find(InSceneAsset))
+		{
+			if (const FName MappedMode = FoundMap->GetModeNameForRole(Role); !MappedMode.IsNone())
+			{
+				ModeName = MappedMode;
+			}
+		}
+	}
+	return FContextualSceneMovementState::GetEffectiveModeName(ModeName);
+}
+
+FName UMoverContextualAnimSceneActorComponent::GetMovementModeNameForScene(const UContextualAnimSceneAsset* InSceneAsset, const FName Role) const
+{
+	if (SceneModeData)
+	{
+		return SceneModeData->GetMovementModeNameForScene(InSceneAsset, Role);
+	}
+	return UContextualSceneMovementMode::ModeName;
+}
+
+bool UMoverContextualAnimSceneActorComponent::CanStartAlignedScene(const UContextualAnimSceneAsset* InSceneAsset, const FName Role) const
+{
+	const UMoverComponent* Mover          = SceneMover.Get();
+	const FName            TargetModeName = GetMovementModeNameForScene(InSceneAsset, Role);
+	return Mover && Mover->IsBackendAsync() && Mover->MovementModes.Contains(TargetModeName)
+	       && Mover->GetMovementModeName() != TargetModeName && !FContextualSceneMovementState::IsInSceneMode(Mover->GetSyncState())
+	       && !IsBeingDestroyed() && !IsInActiveScene() && !AlignmentPartner.IsValid() && PendingPrediction.RequestId == 0;
 }
 
 bool UMoverContextualAnimSceneActorComponent::StartAlignedScene(const FContextualAnimSceneBindings& InBindings)
 {
 	AActor* OwnerActor = GetOwner();
-	UWorld* World = GetWorld();
-	if (!IsValid(OwnerActor) || !World || !CanStartAlignedScene() || !InBindings.IsValid() || InBindings.Num() != 2
-		|| (!OwnerActor->HasAuthority() && !IsOwnerLocallyControlled()))
+	UWorld* World      = GetWorld();
+	if (!IsValid(OwnerActor) || !World || !InBindings.IsValid() || InBindings.Num() != 2
+	    || (!OwnerActor->HasAuthority() && !IsOwnerLocallyControlled()))
 	{
 		return false;
 	}
@@ -179,88 +208,100 @@ bool UMoverContextualAnimSceneActorComponent::StartAlignedScene(const FContextua
 	{
 		return false;
 	}
-	const FContextualAnimSceneBinding& Victim = InBindings.GetBindings()[Attacker == &InBindings.GetBindings()[0] ? 1 : 0];
-	AActor* VictimActor = Victim.GetActor();
-	auto* Partner = IsValid(VictimActor) ? VictimActor->FindComponentByClass<ThisClass>() : nullptr;
-	const USkeletalMeshComponent* AttackerMesh = Attacker->GetSkeletalMeshComponent();
-	const USkeletalMeshComponent* VictimMesh = Victim.GetSkeletalMeshComponent();
-	if (!IsValid(Partner) || Partner == this || !Partner->CanStartAlignedScene()
-		|| SceneMover->GetUpdatedComponent() != OwnerActor->GetRootComponent()
-		|| Partner->SceneMover->GetUpdatedComponent() != VictimActor->GetRootComponent()
-		|| !AttackerMesh || !VictimMesh || !AttackerMesh->GetAnimInstance() || !VictimMesh->GetAnimInstance())
+	const FContextualAnimSceneBinding& Victim       = InBindings.GetBindings()[Attacker == &InBindings.GetBindings()[0] ? 1 : 0];
+	const UContextualAnimSceneAsset*   BoundScene   = InBindings.GetSceneAsset();
+	const FName                        AttackerRole = InBindings.GetRoleFromBinding(*Attacker);
+	const FName                        VictimRole   = InBindings.GetRoleFromBinding(Victim);
+	AActor*                            VictimActor  = Victim.GetActor();
+	auto*                              Partner      = IsValid(VictimActor) ? VictimActor->FindComponentByClass<ThisClass>() : nullptr;
+	const USkeletalMeshComponent*      AttackerMesh = Attacker->GetSkeletalMeshComponent();
+	const USkeletalMeshComponent*      VictimMesh   = Victim.GetSkeletalMeshComponent();
+	if (!CanStartAlignedScene(BoundScene, AttackerRole) || !IsValid(Partner) || Partner == this || !Partner->CanStartAlignedScene(BoundScene, VictimRole)
+	    || SceneMover->GetUpdatedComponent() != OwnerActor->GetRootComponent()
+	    || Partner->SceneMover->GetUpdatedComponent() != VictimActor->GetRootComponent()
+	    || !AttackerMesh || !VictimMesh || !AttackerMesh->GetAnimInstance() || !VictimMesh->GetAnimInstance())
 	{
 		return false;
 	}
 
-	const FContextualAnimTrack& AttackerTrack = InBindings.GetAnimTrackFromBinding(*Attacker);
-	const FContextualAnimTrack& VictimTrack = InBindings.GetAnimTrackFromBinding(Victim);
-	const auto* AttackerMontage = Cast<UAnimMontage>(AttackerTrack.Animation);
-	const auto* VictimMontage = Cast<UAnimMontage>(VictimTrack.Animation);
+	const FContextualAnimTrack& AttackerTrack   = InBindings.GetAnimTrackFromBinding(*Attacker);
+	const FContextualAnimTrack& VictimTrack     = InBindings.GetAnimTrackFromBinding(Victim);
+	const auto*                 AttackerMontage = Cast<UAnimMontage>(AttackerTrack.Animation);
+	const auto*                 VictimMontage   = Cast<UAnimMontage>(VictimTrack.Animation);
 	if (!AttackerMontage || !VictimMontage)
 	{
 		return false;
 	}
 
 	const FTransform AttackerInScene = GetRootInScene(AttackerTrack, *AttackerMesh, *OwnerActor);
-	const FTransform VictimInScene = GetRootInScene(VictimTrack, *VictimMesh, *VictimActor);
-	const FVector AuthoredPair = VictimInScene.GetLocation() - AttackerInScene.GetLocation();
-	const FVector ActualPair = VictimActor->GetActorLocation() - OwnerActor->GetActorLocation();
+	const FTransform VictimInScene   = GetRootInScene(VictimTrack, *VictimMesh, *VictimActor);
+	const FVector    AuthoredPair    = FVector(VictimInScene.GetLocation() - AttackerInScene.GetLocation()).GetSafeNormal2D();
+	const FVector    ActualPair      = FVector(VictimActor->GetActorLocation() - OwnerActor->GetActorLocation()).GetSafeNormal2D();
 	if (AuthoredPair.IsNearlyZero() || ActualPair.IsNearlyZero())
 	{
 		return false;
 	}
-	const FQuat SceneRotation = FRotator(0, ActualPair.Rotation().Yaw - AuthoredPair.Rotation().Yaw, 0).Quaternion();
+	const FQuat      SceneRotation = FRotator(0, ActualPair.Rotation().Yaw - AuthoredPair.Rotation().Yaw, 0).Quaternion();
 	const FTransform SceneToWorld(SceneRotation, VictimActor->GetActorLocation() - SceneRotation.RotateVector(VictimInScene.GetLocation()));
 	const FTransform AttackerTarget = AttackerInScene * SceneToWorld;
-	const FTransform VictimTarget = VictimInScene * SceneToWorld;
+	const FTransform VictimTarget   = VictimInScene * SceneToWorld;
 	if (AttackerTarget.ContainsNaN() || VictimTarget.ContainsNaN()
-		|| World->EncroachingBlockingGeometry(OwnerActor, AttackerTarget.GetLocation(), AttackerTarget.Rotator())
-		|| World->EncroachingBlockingGeometry(VictimActor, VictimTarget.GetLocation(), VictimTarget.Rotator()))
+	    || World->EncroachingBlockingGeometry(OwnerActor, AttackerTarget.GetLocation(), AttackerTarget.Rotator())
+	    || World->EncroachingBlockingGeometry(VictimActor, VictimTarget.GetLocation(), VictimTarget.Rotator()))
 	{
 		return false;
 	}
+
+	const FName AttackerModeName = GetMovementModeNameForScene(BoundScene, AttackerRole);
+	const FName VictimModeName   = Partner->GetMovementModeNameForScene(BoundScene, VictimRole);
 
 	if (!OwnerActor->HasAuthority())
 	{
-		PendingPrediction.Location = AttackerTarget.GetLocation();
-		PendingPrediction.Rotation = AttackerTarget.Rotator();
+		PendingPrediction.Location  = AttackerTarget.GetLocation();
+		PendingPrediction.Rotation  = AttackerTarget.Rotator();
+		PendingPrediction.ModeName  = AttackerModeName;
 		PendingPrediction.RequestId = ++PredictionSerial;
+		PendingPrediction.bAbort    = false;
 		return true;
 	}
 
-	const float AttackerDuration = AttackerMontage->GetPlayLength() / FMath::Max(FMath::Abs(AttackerMontage->RateScale), KINDA_SMALL_NUMBER);
-	const float VictimDuration = VictimMontage->GetPlayLength() / FMath::Max(FMath::Abs(VictimMontage->RateScale), KINDA_SMALL_NUMBER);
+	const float                     SchedulingDelaySeconds = GetEventSchedulingDelaySeconds(OwnerActor);
+	const float                     AttackerDuration       = AttackerMontage->GetPlayLength() / FMath::Max(FMath::Abs(AttackerMontage->RateScale), KINDA_SMALL_NUMBER);
+	const float                     VictimDuration         = VictimMontage->GetPlayLength() / FMath::Max(FMath::Abs(VictimMontage->RateScale), KINDA_SMALL_NUMBER);
 	FContextualSceneAlignmentEffect Effect;
-	Effect.RequestId = InBindings.GetID();
-	Effect.DurationMs = (FMath::Max(AttackerDuration, VictimDuration) + GetEventSchedulingDelaySeconds(OwnerActor) + 2.f) * 1000.f;
+	Effect.RequestId      = InBindings.GetID();
+	Effect.DurationMs     = (FMath::Max(AttackerDuration, VictimDuration) + SchedulingDelaySeconds + 2.f) * 1000.f;
+	Effect.ModeName       = AttackerModeName;
 	Effect.TargetLocation = AttackerTarget.GetLocation();
 	Effect.TargetRotation = AttackerTarget.Rotator();
-	if (!SubmitSceneEffect(*SceneMover.Get(), Effect))
+	if (!SubmitSceneEffect(*SceneMover.Get(), Effect, SchedulingDelaySeconds))
 	{
 		return false;
 	}
+	Effect.ModeName       = VictimModeName;
 	Effect.TargetLocation = VictimTarget.GetLocation();
 	Effect.TargetRotation = VictimTarget.Rotator();
-	if (!SubmitSceneEffect(*Partner->SceneMover.Get(), Effect))
+	if (!SubmitSceneEffect(*Partner->SceneMover.Get(), Effect, SchedulingDelaySeconds))
 	{
 		ReleaseSceneMovement(Effect.RequestId);
 		return false;
 	}
 
-	AlignmentPartner = Partner;
+	AlignmentPartner          = Partner;
 	Partner->AlignmentPartner = this;
-	PendingSceneBindings = InBindings;
+	PendingSceneBindings      = InBindings;
 	PendingSceneBindings.FindBindingByActor(OwnerActor)->GetContext().SetExternalTransform(AlignmentOffset * AttackerTarget);
 	PendingSceneBindings.FindBindingByActor(VictimActor)->GetContext().SetExternalTransform(Partner->AlignmentOffset * VictimTarget);
 	AlignmentDeadline = World->GetTimeSeconds() + 1.0;
-	World->GetTimerManager().SetTimer(AlignmentTimer, this, &ThisClass::TryStartAlignedScene, 0.001f, FTimerManagerTimerParameters{ .bLoop = true, .bMaxOncePerFrame = true });
+	World->GetTimerManager().SetTimer(AlignmentTimer, this, &ThisClass::TryStartAlignedScene, 0.001f, FTimerManagerTimerParameters{.bLoop = true, .bMaxOncePerFrame = true});
+
 	return true;
 }
 
 void UMoverContextualAnimSceneActorComponent::TryStartAlignedScene()
 {
 	UMoverContextualAnimSceneActorComponent* Partner = AlignmentPartner.Get();
-	const uint32 SceneId = PendingSceneBindings.GetID();
+	const uint32                             SceneId = PendingSceneBindings.GetID();
 	if (Partner && HasAlignedScene(SceneMover.Get(), SceneId) && HasAlignedScene(Partner->SceneMover.Get(), SceneId))
 	{
 		FContextualAnimSceneBindings SceneBindings = MoveTemp(PendingSceneBindings);
@@ -286,6 +327,26 @@ void UMoverContextualAnimSceneActorComponent::TryStartAlignedScene()
 	}
 }
 
+void UMoverContextualAnimSceneActorComponent::AbortPredictedAlignment()
+{
+	if (const AActor* OwnerActor = GetOwner(); !OwnerActor || OwnerActor->HasAuthority() || IsInActiveScene())
+	{
+		return;
+	}
+	if (const UMoverComponent* Mover = SceneMover.Get())
+	{
+		if (const auto* Scene = Mover->GetSyncState().SyncStateCollection.FindDataByType<FContextualSceneMovementState>();
+			Scene && Scene->SceneId != 0)
+		{
+			return;
+		}
+	}
+	PendingPrediction           = FContextualScenePrediction();
+	PendingPrediction.bAbort    = true;
+	PresentationSceneId         = 0;
+	bPresentationHasRootMotion  = false;
+}
+
 void UMoverContextualAnimSceneActorComponent::SetCollisionIgnoredActor(AActor* OtherActor)
 {
 	AActor* NormalizedTarget = IsValid(OtherActor) && OtherActor != GetOwner() ? OtherActor : nullptr;
@@ -295,18 +356,17 @@ void UMoverContextualAnimSceneActorComponent::SetCollisionIgnoredActor(AActor* O
 		OwnerActor->ForceNetUpdate();
 	}
 
-	// Authority 与本地主控端已由 UGameplayAbility_Throw 在 ActivateAbility/EndAbility 直接执行，
-	// 组件仅在远端客户端通过 OnRep 同步，或在组件销毁时兜底清理。
-	if (!NormalizedTarget && bHasActiveCollisionIgnore)
-	{
-		ApplyCollisionIgnoredActor(nullptr);
-	}
+	ApplyCollisionIgnoredActor(NormalizedTarget);
 }
 
 void UMoverContextualAnimSceneActorComponent::OnRep_CollisionIgnoredActor()
 {
-	if (const AActor* OwnerActor = GetOwner(); OwnerActor && !OwnerActor->HasAuthority() && !IsOwnerLocallyControlled())
+	if (const AActor* OwnerActor = GetOwner(); OwnerActor && !OwnerActor->HasAuthority())
 	{
+		if (IsOwnerLocallyControlled() && !ReplicatedCollisionIgnoredActor && (PendingPrediction.RequestId != 0 || IsInActiveScene() || (SceneMover.IsValid() && FContextualSceneMovementState::IsInSceneMode(SceneMover->GetSyncState()))))
+		{
+			return;
+		}
 		ApplyCollisionIgnoredActor(ReplicatedCollisionIgnoredActor);
 	}
 }
@@ -336,24 +396,25 @@ void UMoverContextualAnimSceneActorComponent::ApplyCollisionIgnoredActor(AActor*
 			OldTarget->OnEndPlay.RemoveDynamic(this, &ThisClass::OnCollisionIgnoredActorEndPlay);
 		}
 		UGameplayAbility_Throw::SetPairCollisionIgnored(GetOwner(), OldTarget, false);
-		bHasActiveCollisionIgnore = false;
+		bHasActiveCollisionIgnore           = false;
+		LastCollisionIgnoreDeactivatedFrame = GFrameCounter;
 		ActiveCollisionIgnoredActor.Reset();
 	}
 
 	if (NormalizedTarget)
 	{
-		if (bWasIgnoring && GetWorld())
+		if ((bWasIgnoring || LastCollisionIgnoreDeactivatedFrame == GFrameCounter) && GetWorld())
 		{
-			// 同一物理帧同时入队 PendingDeactivations 与 PendingActivations 会被 Chaos 抵消，跨目标切换顺延一帧激活。
+			// 同一物理帧同时入队 PendingDeactivations 与 PendingActivations 会被 Chaos 抵消，同帧重启或跨目标切换顺延一帧激活。
 			TWeakObjectPtr<ThisClass> WeakThis(this);
 			TWeakObjectPtr<AActor>    WeakTarget(NormalizedTarget);
 			GetWorld()->GetTimerManager().SetTimerForNextTick([WeakThis, WeakTarget]
-			{
-				if (ThisClass* Self = WeakThis.Get())
 				{
-					Self->ApplyCollisionIgnoredActor(WeakTarget.Get());
-				}
-			});
+					if (ThisClass* Self = WeakThis.Get())
+					{
+						Self->ApplyCollisionIgnoredActor(WeakTarget.Get());
+					}
+				});
 			return;
 		}
 
@@ -379,18 +440,18 @@ void UMoverContextualAnimSceneActorComponent::OnRep_Bindings()
 		return;
 	}
 	AlignmentDeadline = GetWorld()->GetTimeSeconds() + 1.0;
-	GetWorld()->GetTimerManager().SetTimer(AlignmentTimer, this, &ThisClass::TryPlayReplicatedScene, 0.001f, FTimerManagerTimerParameters{ .bLoop = true, .bMaxOncePerFrame = true });
+	GetWorld()->GetTimerManager().SetTimer(AlignmentTimer, this, &ThisClass::TryPlayReplicatedScene, 0.001f, FTimerManagerTimerParameters{.bLoop = true, .bMaxOncePerFrame = true});
 	TryPlayReplicatedScene();
 }
 
 void UMoverContextualAnimSceneActorComponent::TryPlayReplicatedScene()
 {
 	const uint32 SceneId = RepBindings.Bindings.GetID();
-	bool bReady = true;
+	bool         bReady  = true;
 	for (const FContextualAnimSceneBinding& Binding : RepBindings.Bindings.GetBindings())
 	{
 		const auto* Component = Cast<ThisClass>(Binding.GetSceneActorComponent());
-		bReady &= Component && HasAlignedScene(Component->SceneMover.Get(), SceneId);
+		bReady                &= Component && HasAlignedScene(Component->SceneMover.Get(), SceneId);
 	}
 	if (bReady || GetWorld()->GetTimeSeconds() >= AlignmentDeadline)
 	{
@@ -417,7 +478,8 @@ void UMoverContextualAnimSceneActorComponent::ClearPendingAlignment()
 	UMoverContextualAnimSceneActorComponent* Partner = AlignmentPartner.Get();
 	AlignmentPartner.Reset();
 	const uint32 SceneId = PendingSceneBindings.IsValid() || !Partner
-		? PendingSceneBindings.GetID() : Partner->PendingSceneBindings.GetID();
+	? PendingSceneBindings.GetID()
+	: Partner->PendingSceneBindings.GetID();
 	if (const UWorld* World = GetWorld())
 	{
 		World->GetTimerManager().ClearTimer(AlignmentTimer);
@@ -476,8 +538,8 @@ void UMoverContextualAnimSceneActorComponent::PlayAnimation_Internal(UAnimSequen
 	}
 
 	const bool bEffectiveSyncPlaybackTime = bUseAsyncSimDrivenMontage
-		? false
-		: bSyncPlaybackTime;
+	? false
+	: bSyncPlaybackTime;
 
 	Super::PlayAnimation_Internal(Animation, StartTime, bEffectiveSyncPlaybackTime);
 
@@ -560,6 +622,7 @@ void UMoverContextualAnimSceneActorComponent::OnLeaveScene(const FContextualAnim
 {
 	CancelMoverRootMotion();
 	ReleaseSceneMovement(Bindings.GetID());
+	SetCollisionIgnoredActor(nullptr);
 
 	Super::OnLeaveScene(Binding);
 }

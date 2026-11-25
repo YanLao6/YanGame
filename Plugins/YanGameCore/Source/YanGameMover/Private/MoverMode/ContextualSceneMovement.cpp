@@ -14,7 +14,7 @@ namespace
 	{
 		const auto* Input = StartState.InputCmd.InputCollection.FindDataByType<FContextualScenePrediction>();
 		const auto* Scene = StartState.SyncState.SyncStateCollection.FindDataByType<FContextualSceneMovementState>();
-		return Input && Input->RequestId != 0 && (!Scene || Scene->PredictionId != Input->RequestId) ? Input : nullptr;
+		return Input && Input->RequestId != 0 && !Input->bAbort && (!Scene || Scene->PredictionId != Input->RequestId) ? Input : nullptr;
 	}
 }
 
@@ -51,7 +51,7 @@ void FContextualScenePrediction::Interpolate(const FMoverDataStructBase& From, c
 void FContextualScenePrediction::Merge(const FMoverDataStructBase& From)
 {
 	const auto& Other = static_cast<const FContextualScenePrediction&>(From);
-	if (Other.RequestId != 0)
+	if (Other.RequestId != 0 || Other.bAbort)
 	{
 		*this = Other;
 	}
@@ -69,7 +69,7 @@ UScriptStruct* FContextualSceneMovementState::GetScriptStruct() const
 
 bool FContextualSceneMovementState::NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess)
 {
-	Ar << PredictionId << SceneId << ReleaseTimeMs << AlignedLocation << AlignedRotation;
+	Ar << PredictionId << SceneId << ReleaseTimeMs << ModeName << AlignedLocation << AlignedRotation;
 	bOutSuccess = !Ar.IsError();
 	return bOutSuccess;
 }
@@ -77,7 +77,7 @@ bool FContextualSceneMovementState::NetSerialize(FArchive& Ar, UPackageMap* Map,
 bool FContextualSceneMovementState::ShouldReconcile(const FMoverDataStructBase& AuthorityState) const
 {
 	const auto& Other = static_cast<const FContextualSceneMovementState&>(AuthorityState);
-	return SceneId != Other.SceneId || ReleaseTimeMs != Other.ReleaseTimeMs
+	return SceneId != Other.SceneId || ReleaseTimeMs != Other.ReleaseTimeMs || ModeName != Other.ModeName
 	       || !AlignedLocation.Equals(Other.AlignedLocation) || !AlignedRotation.Equals(Other.AlignedRotation);
 }
 
@@ -92,11 +92,26 @@ bool FContextualSceneMovementState::IsLocked(const FMoverSyncState& State, doubl
 	return Scene && Scene->ReleaseTimeMs > TimeMs;
 }
 
+FName FContextualSceneMovementState::GetEffectiveModeName(const FName InModeName)
+{
+	return InModeName.IsNone() ? UContextualSceneMovementMode::ModeName : InModeName;
+}
+
+bool FContextualSceneMovementState::IsInSceneMode(const FMoverSyncState& State)
+{
+	if (const auto* Scene = State.SyncStateCollection.FindDataByType<FContextualSceneMovementState>())
+	{
+		return State.MovementMode == GetEffectiveModeName(Scene->ModeName);
+	}
+	return State.MovementMode == UContextualSceneMovementMode::ModeName;
+}
+
 bool FContextualSceneAlignmentEffect::ApplyMovementEffect_Async(FApplyMovementEffectParams_Async& Params, FMoverSyncState& OutputState)
 {
 	if (DurationMs <= 0.f)
 	{
-		if (auto* Scene = OutputState.SyncStateCollection.FindMutableDataByType<FContextualSceneMovementState>(); Scene && Scene->SceneId == RequestId)
+		if (auto* Scene = OutputState.SyncStateCollection.FindMutableDataByType<FContextualSceneMovementState>();
+			Scene && (bPrediction ? Scene->SceneId == 0 && (RequestId == 0 || Scene->PredictionId == RequestId) : Scene->SceneId == RequestId))
 		{
 			Scene->ReleaseTimeMs = 0;
 			return true;
@@ -117,10 +132,12 @@ bool FContextualSceneAlignmentEffect::ApplyMovementEffect_Async(FApplyMovementEf
 	{
 		Scene.PredictionId = RequestId;
 		Scene.SceneId      = 0;
+		Scene.ModeName     = FContextualSceneMovementState::GetEffectiveModeName(ModeName);
 	}
 	else if (bAligned)
 	{
-		Scene.SceneId = RequestId;
+		Scene.SceneId  = RequestId;
+		Scene.ModeName = FContextualSceneMovementState::GetEffectiveModeName(ModeName);
 	}
 	Scene.ReleaseTimeMs = bAligned ? Params.TimeStep->BaseSimTimeMs + DurationMs : 0;
 	if (bAligned)
@@ -147,7 +164,7 @@ UScriptStruct* FContextualSceneAlignmentEffect::GetScriptStruct() const
 void FContextualSceneAlignmentEffect::NetSerialize(FArchive& Ar)
 {
 	Super::NetSerialize(Ar);
-	Ar << RequestId << DurationMs << bPrediction;
+	Ar << RequestId << DurationMs << ModeName << bPrediction;
 }
 
 const FName UContextualSceneMovementMode::ModeName(TEXT("ContextualScene"));
@@ -251,9 +268,14 @@ UContextualSceneEnterTransition::UContextualSceneEnterTransition(const FObjectIn
 
 FTransitionEvalResult UContextualSceneEnterTransition::Evaluate_Implementation(const FSimulationTickParams& Params) const
 {
-	if (FContextualSceneMovementState::IsLocked(Params.StartState.SyncState, Params.TimeStep.BaseSimTimeMs) || GetNewPrediction(Params.StartState))
+	if (FContextualSceneMovementState::IsLocked(Params.StartState.SyncState, Params.TimeStep.BaseSimTimeMs))
 	{
-		return FTransitionEvalResult(UContextualSceneMovementMode::ModeName);
+		const auto* Scene = Params.StartState.SyncState.SyncStateCollection.FindDataByType<FContextualSceneMovementState>();
+		return FTransitionEvalResult(FContextualSceneMovementState::GetEffectiveModeName(Scene ? Scene->ModeName : NAME_None));
+	}
+	if (const FContextualScenePrediction* Input = GetNewPrediction(Params.StartState))
+	{
+		return FTransitionEvalResult(FContextualSceneMovementState::GetEffectiveModeName(Input->ModeName));
 	}
 	return FTransitionEvalResult::NoTransition;
 }
@@ -269,6 +291,7 @@ void UContextualSceneEnterTransition::Trigger_Implementation(const FSimulationTi
 		const auto Effect      = MakeShared<FContextualSceneAlignmentEffect>();
 		Effect->TargetLocation = Input->Location;
 		Effect->TargetRotation = Input->Rotation;
+		Effect->ModeName       = FContextualSceneMovementState::GetEffectiveModeName(Input->ModeName);
 		Effect->RequestId      = Input->RequestId;
 		Effect->DurationMs     = 750.f;
 		Effect->bPrediction    = true;
@@ -284,7 +307,10 @@ UContextualSceneExitTransition::UContextualSceneExitTransition(const FObjectInit
 
 FTransitionEvalResult UContextualSceneExitTransition::Evaluate_Implementation(const FSimulationTickParams& Params) const
 {
-	if (FContextualSceneMovementState::IsLocked(Params.StartState.SyncState, Params.TimeStep.BaseSimTimeMs))
+	const auto* Input = Params.StartState.InputCmd.InputCollection.FindDataByType<FContextualScenePrediction>();
+	const auto* Scene = Params.StartState.SyncState.SyncStateCollection.FindDataByType<FContextualSceneMovementState>();
+	if (const bool bAbortPrediction = Input && Input->bAbort && (!Scene || Scene->SceneId == 0);
+		!bAbortPrediction && FContextualSceneMovementState::IsLocked(Params.StartState.SyncState, Params.TimeStep.BaseSimTimeMs))
 	{
 		return FTransitionEvalResult::NoTransition;
 	}
@@ -298,4 +324,22 @@ FTransitionEvalResult UContextualSceneExitTransition::Evaluate_Implementation(co
 		}
 	}
 	return FTransitionEvalResult(FloorResult.IsWalkableFloor() ? DefaultModeNames::Walking : DefaultModeNames::Falling);
+}
+
+void UContextualSceneExitTransition::Trigger_Implementation(const FSimulationTickParams& Params)
+{
+	if (!Simulation)
+	{
+		return;
+	}
+	const auto* Input = Params.StartState.InputCmd.InputCollection.FindDataByType<FContextualScenePrediction>();
+	if (const auto* Scene = Params.StartState.SyncState.SyncStateCollection.FindDataByType<FContextualSceneMovementState>();
+		Input && Input->bAbort && Scene && Scene->SceneId == 0 && Scene->ReleaseTimeMs > 0)
+	{
+		const auto Effect   = MakeShared<FContextualSceneAlignmentEffect>();
+		Effect->RequestId   = Scene->PredictionId;
+		Effect->DurationMs  = 0.f;
+		Effect->bPrediction = true;
+		Simulation->QueueInstantMovementEffect_Internal(Effect);
+	}
 }

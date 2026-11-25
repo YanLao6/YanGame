@@ -12,13 +12,15 @@ class UThrowTargetingSelection : public UTargetingSelectionTask_AOE
 	GENERATED_BODY()
 
 public:
-	static constexpr float RangeCm = 100.0f;
+	static constexpr float ClientRangeCm = 100.0f;
+	static constexpr float ServerRangeCm = 150.0f;
+	static constexpr float RangeCm = ClientRangeCm;
 
 	explicit UThrowTargetingSelection(const FObjectInitializer& ObjectInitializer)
 		: Super(ObjectInitializer)
 	{
 		ShapeType = ETargetingAOEShape::Sphere;
-		Radius = RangeCm;
+		Radius = ServerRangeCm;
 		CollisionObjectTypes.Add(UEngineTypes::ConvertToObjectType(ECC_Pawn));
 		bIgnoreSourceActor = true;
 	}

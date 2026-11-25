@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "ContextualAnimSceneActorComponent.h"
+#include "Engine/DataAsset.h"
 #include "Engine/TimerHandle.h"
 #include "MoverSimulationTypes.h"
 #include "MoverMode/ContextualSceneMovement.h"
@@ -10,7 +11,52 @@
 
 #define UE_API SHINJUKUSHOWDOWNRUNTIME_API
 
+class UContextualAnimSceneAsset;
 class UMoverComponent;
+
+/** 单个 ContextualAnimSceneAsset 下按 Role 映射 Mover MovementMode 的二维配置条目。 */
+USTRUCT(BlueprintType)
+struct FContextualSceneRoleModeMap
+{
+	GENERATED_BODY()
+
+	/** 该 CAS 下未在 RoleModeNames 中单独指定的角色使用的默认 MovementMode 名称。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ContextualAnim|Mover")
+	FName DefaultModeName = UContextualSceneMovementMode::ModeName;
+
+	/** 第二维映射：按 CAS 中的 Role（如 Attacker / Victim）指定对应的 MovementMode 名称。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ContextualAnim|Mover")
+	TMap<FName, FName> RoleModeNames;
+
+	FName GetModeNameForRole(const FName Role) const
+	{
+		if (const FName* Found = RoleModeNames.Find(Role); Found && !Found->IsNone())
+		{
+			return *Found;
+		}
+		return DefaultModeName;
+	}
+};
+
+/** ContextualAnimSceneAsset 到 Mover MovementMode 的二维映射数据资产（(SceneAsset, Role) -> MovementModeName）。 */
+UCLASS(MinimalAPI, BlueprintType)
+class UMoverContextualSceneModeDataAsset : public UDataAsset
+{
+	GENERATED_BODY()
+
+public:
+	/** 第一维映射：UContextualAnimSceneAsset -> (Role -> MovementModeName) 二维映射表。 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "ContextualAnim|Mover")
+	TMap<TObjectPtr<const UContextualAnimSceneAsset>, FContextualSceneRoleModeMap> SceneMovementModes;
+
+	/** 未在 SceneMovementModes 中配置的 CAS 所使用的兜底默认 MovementMode 名称。 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "ContextualAnim|Mover")
+	FName DefaultSceneMovementModeName = UContextualSceneMovementMode::ModeName;
+
+	/** 查询给定 CAS 与 Role 对应的 Mover MovementMode 名称。 */
+	UE_API FName GetMovementModeNameForScene(const UContextualAnimSceneAsset* InSceneAsset, FName Role = NAME_None) const;
+};
+
 /** 在 ChaosMover 中对齐双人位姿，并用 CAS Root Motion 驱动场景运动。 */
 UCLASS(MinimalAPI, ClassGroup = (Custom), meta = (BlueprintSpawnableComponent))
 class UMoverContextualAnimSceneActorComponent : public UContextualAnimSceneActorComponent, public IMoverInputProducerInterface
@@ -31,17 +77,27 @@ public:
 	UE_API virtual void ProduceInput_Implementation(int32 SimTimeMs, FMoverInputCmdContext& InputCmdResult) override;
 	//~End IMoverInputProducerInterface
 
+	/** 查询给定 CAS 与 Role 对应的 Mover MovementMode 名称。 */
+	UE_API FName GetMovementModeNameForScene(const UContextualAnimSceneAsset* InSceneAsset = nullptr, FName Role = NAME_None) const;
+
 	/** 是否可参加新的对齐场景，尚在等待 Mover 落位时也不能重复参加。 */
-	UE_API bool CanStartAlignedScene() const;
+	UE_API bool CanStartAlignedScene(const UContextualAnimSceneAsset* InSceneAsset = nullptr, FName Role = NAME_None) const;
 
 	/** 本地主控端预测自身落位，权威端确认双人落位后启动场景。 */
 	UE_API bool StartAlignedScene(const FContextualAnimSceneBindings& InBindings);
+
+	/** 权威端校验失败或技能被取消时，立即终止本地未获权威确认的预测对齐锁定。 */
+	UE_API void AbortPredictedAlignment();
 
 	/** 同步技能侧开启/关闭的双人碰撞忽略至非主控远端客户端（如被投者客户端）。 */
 	UE_API void SetCollisionIgnoredActor(AActor* OtherActor);
 
 	/** 对齐阶段尚未进场即失败或超时中断时触发。 */
 	FSimpleMulticastDelegate OnAlignmentAborted;
+
+	/** CAS 到 Mover MovementMode 的二维映射数据资产。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ContextualAnim|Mover")
+	TObjectPtr<const UMoverContextualSceneModeDataAsset> SceneModeData;
 
 protected:
 	//~Begin UContextualAnimSceneActorComponent Interface
@@ -81,6 +137,7 @@ private:
 
 	TWeakObjectPtr<AActor> ActiveCollisionIgnoredActor;
 	bool bHasActiveCollisionIgnore = false;
+	uint64 LastCollisionIgnoreDeactivatedFrame = 0;
 
 	TWeakObjectPtr<UMoverContextualAnimSceneActorComponent> AlignmentPartner;
 	TWeakObjectPtr<UMoverComponent> SceneMover;

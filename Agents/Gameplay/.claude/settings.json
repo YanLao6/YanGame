@@ -36,5 +36,5 @@
   "disableBundledSkills": true,
   "disableSkillShellExecution": true,
   "language": "简体中文",
-  "plansDirectory": "E:\\UnrealEngine\\Projecties\\YanGame\\Agents\\gameplay\\claude-runtime\\plans",
+  "plansDirectory": "E:\\UnrealEngine\\Projecties\\YanGame\\Agents\\gameplay\\claude-runtime\\plans"
 }

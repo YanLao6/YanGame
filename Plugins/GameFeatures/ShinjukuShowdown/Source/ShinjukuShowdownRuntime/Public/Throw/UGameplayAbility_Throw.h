@@ -13,7 +13,9 @@ class UMoverContextualAnimSceneActorComponent;
 class UTargetingPreset;
 struct FTargetingRequestHandle;
 
-/** 本地预测发起者落位，服务器重新选人并确认双人 Contextual Animation。 */
+/** 
+ * 本地预测发起者落位，服务器重新选人并确认双人 Contextual Animation。
+ */
 UCLASS(MinimalAPI, Blueprintable)
 class UGameplayAbility_Throw : public UYanGameplayAbility
 {
@@ -31,6 +33,14 @@ public:
 	//~End UGameplayAbility Interface
 
 protected:
+	//~Begin UGameplayAbility Interface
+	UE_API virtual bool CanActivateAbility(const FGameplayAbilitySpecHandle Handle,
+	                                       const FGameplayAbilityActorInfo* ActorInfo,
+	                                       const FGameplayTagContainer*     SourceTags           = nullptr,
+	                                       const FGameplayTagContainer*     TargetTags           = nullptr,
+	                                       FGameplayTagContainer*           OptionalRelevantTags = nullptr) const override;
+	//~End UGameplayAbility Interface
+
 	/** Primary 为施术者，Secondary 为选中的玩家。 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Throw")
 	TObjectPtr<UContextualAnimSceneAsset> SceneAsset;
@@ -49,10 +59,10 @@ private:
 	TObjectPtr<UTargetingPreset> TargetingPreset;
 
 	TWeakObjectPtr<UMoverContextualAnimSceneActorComponent> ActiveSceneComponent;
-	TWeakObjectPtr<APawn> IgnoredPrimaryPawn;
-	TWeakObjectPtr<APawn> IgnoredSecondaryPawn;
-	FDelegateHandle AlignmentAbortedHandle;
-	bool bHasIgnoredPairCollision = false;
+	TWeakObjectPtr<APawn>                                   IgnoredPrimaryPawn;
+	TWeakObjectPtr<APawn>                                   IgnoredSecondaryPawn;
+	FDelegateHandle                                         AlignmentAbortedHandle;
+	bool                                                    bHasIgnoredPairCollision = false;
 
 	// 即时请求也可能被子系统排队；旧回调不能结束新一轮激活。
 	uint32 TargetingRequestSerial = 0;

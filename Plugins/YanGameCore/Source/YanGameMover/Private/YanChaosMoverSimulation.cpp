@@ -64,9 +64,13 @@ namespace
 	{
 		const auto* Prediction = Inputs.InputCmd.InputCollection.FindDataByType<FContextualScenePrediction>();
 		const auto* Scene = State.SyncStateCollection.FindDataByType<FContextualSceneMovementState>();
-		return State.MovementMode == UContextualSceneMovementMode::ModeName
+		if (Prediction && Prediction->bAbort && (!Scene || Scene->SceneId == 0))
+		{
+			return false;
+		}
+		return FContextualSceneMovementState::IsInSceneMode(State)
 			|| FContextualSceneMovementState::IsLocked(State, TimeStep.BaseSimTimeMs)
-			|| (Prediction && Prediction->RequestId != 0 && (!Scene || Scene->PredictionId != Prediction->RequestId));
+			|| (Prediction && Prediction->RequestId != 0 && !Prediction->bAbort && (!Scene || Scene->PredictionId != Prediction->RequestId));
 	}
 }
 
@@ -119,12 +123,12 @@ void UYanChaosMoverSimulation::ApplyAction_Internal(const TInstancedStruct<FNetw
 			Super::ApplyAction_Internal(ActionInstance);
 			return;
 		}
-		if (bSceneAlignmentQueued || CurrentSyncState.MovementMode == UContextualSceneMovementMode::ModeName)
+		if (bSceneAlignmentQueued || FContextualSceneMovementState::IsInSceneMode(CurrentSyncState))
 		{
 			return;
 		}
 	}
-	if (bSceneAlignmentQueued || CurrentSyncState.MovementMode == UContextualSceneMovementMode::ModeName)
+	if (bSceneAlignmentQueued || FContextualSceneMovementState::IsInSceneMode(CurrentSyncState))
 	{
 		if (const auto* MoveAction = ActionInstance.GetPtr<FChaosMoverLayeredMoveAction>();
 			MoveAction && (!MoveAction->Move.IsValid() || !MoveAction->Move.Get().HasGameplayTag(Mover_AnimRootMotion_Montage, false)))

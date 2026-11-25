@@ -14,16 +14,18 @@ struct FContextualScenePrediction : public FMoverDataStructBase
 {
 	GENERATED_BODY()
 
-	FVector Location = FVector::ZeroVector;
-	FRotator Rotation = FRotator::ZeroRotator;
-	uint32 RequestId = 0;
+	FVector  Location  = FVector::ZeroVector;
+	FRotator Rotation  = FRotator::ZeroRotator;
+	FName    ModeName  = NAME_None;
+	uint32   RequestId = 0;
+	bool     bAbort    = false;
 
 	UE_API virtual FMoverDataStructBase* Clone() const override;
-	UE_API virtual UScriptStruct* GetScriptStruct() const override;
-	UE_API virtual bool NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess) override;
-	UE_API virtual bool ShouldReconcile(const FMoverDataStructBase& AuthorityState) const override;
-	UE_API virtual void Interpolate(const FMoverDataStructBase& From, const FMoverDataStructBase& To, float Pct) override;
-	UE_API virtual void Merge(const FMoverDataStructBase& From) override;
+	UE_API virtual UScriptStruct*        GetScriptStruct() const override;
+	UE_API virtual bool                  NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess) override;
+	UE_API virtual bool                  ShouldReconcile(const FMoverDataStructBase& AuthorityState) const override;
+	UE_API virtual void                  Interpolate(const FMoverDataStructBase& From, const FMoverDataStructBase& To, float Pct) override;
+	UE_API virtual void                  Merge(const FMoverDataStructBase& From) override;
 };
 
 template <>
@@ -38,18 +40,21 @@ struct FContextualSceneMovementState : public FMoverDataStructBase
 {
 	GENERATED_BODY()
 
-	uint32 PredictionId = 0;
-	uint32 SceneId = 0;
-	double ReleaseTimeMs = 0;
-	FVector AlignedLocation = FVector::ZeroVector;
+	uint32   PredictionId    = 0;
+	uint32   SceneId         = 0;
+	double   ReleaseTimeMs   = 0;
+	FName    ModeName        = NAME_None;
+	FVector  AlignedLocation = FVector::ZeroVector;
 	FRotator AlignedRotation = FRotator::ZeroRotator;
 
 	UE_API virtual FMoverDataStructBase* Clone() const override;
-	UE_API virtual UScriptStruct* GetScriptStruct() const override;
-	UE_API virtual bool NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess) override;
-	UE_API virtual bool ShouldReconcile(const FMoverDataStructBase& AuthorityState) const override;
-	UE_API virtual void Interpolate(const FMoverDataStructBase& From, const FMoverDataStructBase& To, float Pct) override;
-	UE_API static bool IsLocked(const FMoverSyncState& State, double TimeMs);
+	UE_API virtual UScriptStruct*        GetScriptStruct() const override;
+	UE_API virtual bool                  NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess) override;
+	UE_API virtual bool                  ShouldReconcile(const FMoverDataStructBase& AuthorityState) const override;
+	UE_API virtual void                  Interpolate(const FMoverDataStructBase& From, const FMoverDataStructBase& To, float Pct) override;
+	UE_API static bool                   IsLocked(const FMoverSyncState& State, double TimeMs);
+	UE_API static FName                  GetEffectiveModeName(FName InModeName);
+	UE_API static bool                   IsInSceneMode(const FMoverSyncState& State);
 };
 
 template <>
@@ -66,7 +71,7 @@ struct FContextualSceneAlignmentEffect : public FYanTeleportEffect
 
 	FContextualSceneAlignmentEffect()
 	{
-		bUseActorRotation = false;
+		bUseActorRotation              = false;
 		bOverrideVelocityAfterTeleport = true;
 	}
 
@@ -76,12 +81,15 @@ struct FContextualSceneAlignmentEffect : public FYanTeleportEffect
 	UPROPERTY()
 	float DurationMs = 0;
 
+	UPROPERTY()
+	FName ModeName = NAME_None;
+
 	bool bPrediction = false;
 
-	UE_API virtual bool ApplyMovementEffect_Async(FApplyMovementEffectParams_Async& Params, FMoverSyncState& OutputState) override;
+	UE_API virtual bool                    ApplyMovementEffect_Async(FApplyMovementEffectParams_Async& Params, FMoverSyncState& OutputState) override;
 	UE_API virtual FInstantMovementEffect* Clone() const override;
-	UE_API virtual void NetSerialize(FArchive& Ar) override;
-	UE_API virtual UScriptStruct* GetScriptStruct() const override;
+	UE_API virtual void                    NetSerialize(FArchive& Ar) override;
+	UE_API virtual UScriptStruct*          GetScriptStruct() const override;
 };
 
 /** 只提供 CAS Root Motion 的物理解算，无主动移动量。 */
@@ -89,11 +97,12 @@ UCLASS(MinimalAPI)
 class UContextualSceneMovementMode : public UChaosCharacterMovementMode
 {
 	GENERATED_BODY()
+
 public:
 	static UE_API const FName ModeName;
-	UE_API explicit UContextualSceneMovementMode(const FObjectInitializer& ObjectInitializer);
-	UE_API virtual void GenerateMove_Implementation(const FMoverSimContext& SimContext, const FMoverTickStartData& StartState,
-		const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const override;
+
+	UE_API explicit     UContextualSceneMovementMode(const FObjectInitializer& ObjectInitializer);
+	UE_API virtual void GenerateMove_Implementation(const FMoverSimContext& SimContext, const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const override;
 	UE_API virtual void SimulationTick_Implementation(const FSimulationTickParams& Params, FMoverTickEndData& OutputState) override;
 };
 
@@ -102,10 +111,11 @@ UCLASS(MinimalAPI)
 class UContextualSceneEnterTransition : public UChaosMovementModeTransition
 {
 	GENERATED_BODY()
+
 public:
-	UE_API explicit UContextualSceneEnterTransition(const FObjectInitializer& ObjectInitializer);
+	UE_API explicit                      UContextualSceneEnterTransition(const FObjectInitializer& ObjectInitializer);
 	UE_API virtual FTransitionEvalResult Evaluate_Implementation(const FSimulationTickParams& Params) const override;
-	UE_API virtual void Trigger_Implementation(const FSimulationTickParams& Params) override;
+	UE_API virtual void                  Trigger_Implementation(const FSimulationTickParams& Params) override;
 };
 
 /** 收到场景结束或到达兜底时限后恢复常规落地判定。 */
@@ -113,9 +123,11 @@ UCLASS(MinimalAPI)
 class UContextualSceneExitTransition : public UChaosMovementModeTransition
 {
 	GENERATED_BODY()
+
 public:
-	UE_API explicit UContextualSceneExitTransition(const FObjectInitializer& ObjectInitializer);
+	UE_API explicit                      UContextualSceneExitTransition(const FObjectInitializer& ObjectInitializer);
 	UE_API virtual FTransitionEvalResult Evaluate_Implementation(const FSimulationTickParams& Params) const override;
+	UE_API virtual void                  Trigger_Implementation(const FSimulationTickParams& Params) override;
 };
 
 #undef UE_API
