@@ -48,8 +48,9 @@ void AYanHookProjectile::BeginPlay()
 
 void AYanHookProjectile::Launch(FVector Direction, float Speed)
 {
-	LaunchLocation = GetActorLocation() + GetActorForwardVector() * 100.f;
+	LaunchLocation = GetActorLocation();
 	bLaunched      = true;
+	bResolvedHit   = false;
 
 	// 双向 ignore：投射物不撞 Owner，Owner 也不撞投射物
 	if (AActor* OwnerActor = GetOwner())
@@ -111,7 +112,7 @@ void AYanHookProjectile::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 
-	if (!bLaunched)
+	if (!bLaunched || bResolvedHit)
 	{
 		return;
 	}
@@ -147,7 +148,21 @@ void AYanHookProjectile::Destroyed()
 
 void AYanHookProjectile::HandleHit(UPrimitiveComponent* HitComp, AActor* OtherActor, UPrimitiveComponent* OtherComp, FVector NormalImpulse, const FHitResult& Hit)
 {
-	// 停止运动，广播命中，由 Ability 决定后续生命周期
+	if (!bLaunched || bResolvedHit || OtherActor == GetOwner())
+	{
+		return;
+	}
+
+	bResolvedHit = true;
 	ProjectileMovement->StopMovementImmediately();
-	OnHookHit.Broadcast(this, Hit);
+	const bool bWithinRange = FVector::DistSquared(LaunchLocation, Hit.Location) <= FMath::Square(static_cast<double>(MaxTravelDistance));
+	if (Hit.IsValidBlockingHit() && bWithinRange)
+	{
+		OnHookHit.Broadcast(this, Hit);
+	}
+	else if (HasAuthority())
+	{
+		OnHookMissed.Broadcast(this);
+		Destroy();
+	}
 }

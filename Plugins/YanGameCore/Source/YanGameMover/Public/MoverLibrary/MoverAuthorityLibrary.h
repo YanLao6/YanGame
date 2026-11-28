@@ -99,7 +99,7 @@ public:
 	 *
 	 * 汇合点每帧都在动，由调用方按刷新间隔反复下发，DurationMs 取略大于间隔即可无缝衔接。
 	 *
-	 * @param MeetPoint        牵引汇合点（世界空间），取自发起方输入包的 GrappleAnchorPoint
+	 * @param MeetPoint        服务端计算的牵引汇合点（世界空间）
 	 * @param PullAcceleration 朝汇合点的主动拉力加速度（cm/s^2）
 	 * @param MaxPullSpeed     合速度上限（cm/s）
 	 * @param StopDistance     距汇合点在此以内即不再施力（cm）
@@ -107,7 +107,7 @@ public:
 	 * @return 成功入队返回 true
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Yan|Mover|Grappling")
-	static UE_API bool ApplyGrapplePull(UMoverComponent* MoverComp, FVector MeetPoint, float PullAcceleration = 3000.f, float MaxPullSpeed = 2500.f, float StopDistance = 80.f, float DurationMs = 200.f);
+	static UE_API bool ApplyGrapplePull(UMoverComponent* MoverComp, FVector MeetPoint, float PullAcceleration = 3000.f, float MaxPullSpeed = 2500.f, float StopDistance = 80.f, float DurationMs = 200.f, float RemainingBudgetSeconds = -1.f);
 
 	/**
 	 * 以服务器权威方式让目标在一段时间内无法落地，用于击飞这类不该被地面摩擦接管的位移。
@@ -120,25 +120,6 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Yan|Mover|Launch")
 	static UE_API bool ApplyNoLanding(UMoverComponent* MoverComp, float DurationSeconds = 0.3f);
-
-	/**
-	 * 以服务器权威方式钉住被抓方并扳正其朝向，与发起方共同构成贴身抓取。
-	 *
-	 * 与发起方那一份效果的差别只在参数：被抓方无须位移（落位点即其自身当前位置），
-	 * 但朝向被接管。下落时刻 FallStartSimTimeMs 必须与发起方取自同一来源——
-	 * 本效果经 sim action 下发，生效时刻本就晚于发起方一个往返，
-	 * 各自计时会让高度差随时间线性拉大，双方须在同一绝对时刻一同起落。
-	 *
-	 * 挣脱不走本通道：被抓方凭自身输入包中的 bWantsToBreakFree 当帧解除，无需等待往返。
-	 *
-	 * @param AnchorLocation     被抓方的落位点（世界空间），取其发起帧位置
-	 * @param FallStartSimTimeMs 双方共同的下落起始时刻（绝对仿真时间，毫秒）
-	 * @param TargetYaw          被抓方被扳向的朝向（度，世界空间）
-	 * @param MaxDurationSeconds 存续上限（秒），到期强制解除以免异常状态下被永久钉住
-	 * @return 成功入队返回 true
-	 */
-	UFUNCTION(BlueprintCallable, Category = "Yan|Mover|Clinch")
-	static UE_API bool ApplyClinch(UMoverComponent* MoverComp, FVector AnchorLocation, double FallStartSimTimeMs, float TargetYaw, float MaxHoldSpeed = 600.f, float TurnRateDegrees = 720.f, float MaxDurationSeconds = 8.f);
 };
 
 #undef UE_API

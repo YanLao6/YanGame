@@ -1,6 +1,7 @@
 #include "MoverMode/Grappling/ChaosGrapplingMode.h"
 
 #include "MoverMode/Grappling/ChaosGrapplingExitCheck.h"
+#include "MoverMode/Grappling/YanGrappleState.h"
 #include "ChaosMover/ChaosMoverLog.h"
 #include "ChaosMover/ChaosMoverSimulation.h"
 #include "ChaosMover/ChaosMoverSimulationTypes.h"
@@ -9,6 +10,7 @@
 #include "MoveLibrary/MoverBlackboard.h"
 #include "MoveLibrary/MovementUtils.h"
 #include "MoverDataModelTypes.h"
+#include "Security/YanMoverAbilityAuth.h"
 #include "YanMoverDataModelTypes.h"
 #include "MoveLibrary/WaterMovementUtils.h"
 
@@ -19,6 +21,35 @@ UChaosGrapplingMode::UChaosGrapplingMode(const FObjectInitializer& ObjectInitial
 {
 	// 在继承自 falling 的 LandingCheck 之外，追加钩锁失效时切回 Falling 的退出判定
 	Transitions.Add(CreateDefaultSubobject<UChaosGrapplingExitCheck>(TEXT("GrapplingExitCheck")));
+}
+
+FVector UChaosGrapplingMode::ComputeEffectiveAnchor(const FMoverSyncState& SyncState, const FVector& CurrentPos, const FVector& RequestedAnchor) const
+{
+	if (!YanMoverSecurity::IsFiniteVector(RequestedAnchor))
+	{
+		return CurrentPos;
+	}
+
+	FVector EffectiveAnchor = RequestedAnchor;
+	if (const FYanGrappleState* GrappleState = SyncState.SyncStateCollection.FindDataByType<FYanGrappleState>())
+	{
+		const float   MaxDrift    = GrappleState->bHookedDynamicTarget ? DynamicAnchorMaxDrift : StaticAnchorMaxDrift;
+		const FVector AnchorDelta = EffectiveAnchor - GrappleState->InitialAnchorPoint;
+		if (AnchorDelta.SizeSquared() > FMath::Square(static_cast<double>(MaxDrift)))
+		{
+			EffectiveAnchor = GrappleState->InitialAnchorPoint + AnchorDelta.GetSafeNormal() * MaxDrift;
+		}
+	}
+	else
+	{
+		const FVector InitialDelta = EffectiveAnchor - CurrentPos;
+		if (InitialDelta.SizeSquared() > FMath::Square(static_cast<double>(DynamicAnchorMaxDrift)))
+		{
+			EffectiveAnchor = CurrentPos + InitialDelta.GetSafeNormal() * DynamicAnchorMaxDrift;
+		}
+	}
+
+	return EffectiveAnchor;
 }
 
 void UChaosGrapplingMode::GenerateMove_Implementation(const FMoverSimContext& SimContext, const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const
@@ -51,12 +82,13 @@ void UChaosGrapplingMode::GenerateMove_Implementation(const FMoverSimContext& Si
 	const FVector GrapplingGravity = -DefaultSimInputs->UpDir * YanGrapple::GrapplingGravityMagnitude;
 	Velocity                       += UMovementUtils::ComputeVelocityFromGravity(GrapplingGravity, DeltaSeconds);
 
-	// 朝汇合点的主动拉力
-	if (YanInputs)
+	// 朝汇合点的主动拉力（结合同步状态限制锚点漂移，杜绝每帧前推锚点的胡萝卜吊钩飞行）
+	if (YanInputs && YanMoverSecurity::IsFiniteVector(YanInputs->GrappleAnchorPoint))
 	{
-		const FVector ToAnchor  = YanInputs->GrappleAnchorPoint - CurrentPos;
-		const float   Dist      = ToAnchor.Size();
-		FVector       AnchorDir = (Dist > 0.0001f) ? (ToAnchor / Dist) : DefaultSimInputs->UpDir;
+		const FVector EffectiveAnchor = ComputeEffectiveAnchor(StartState.SyncState, CurrentPos, YanInputs->GrappleAnchorPoint);
+		const FVector ToAnchor        = EffectiveAnchor - CurrentPos;
+		const float   Dist            = ToAnchor.Size();
+		FVector       AnchorDir       = (Dist > 0.0001f) ? (ToAnchor / Dist) : DefaultSimInputs->UpDir;
 
 		// 站在地上时先掺入向上分量脱离地面，否则近乎水平的拉力会被落地判定当帧切回行走模式
 		if (IsOnWalkableFloor_Internal())

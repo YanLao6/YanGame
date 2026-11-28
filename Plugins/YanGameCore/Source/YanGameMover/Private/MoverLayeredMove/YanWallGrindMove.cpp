@@ -2,8 +2,10 @@
 
 #include "MoverDataModelTypes.h"
 #include "MoverLayeredMove/YanWallGrindPath.h"
+#include "MoverMode/Grappling/YanGrappleState.h"
 #include "MoverSimulationTypes.h"
 #include "MoverTypes.h"
+#include "UObject/CoreNet.h"
 #include "YanMoverDataModelTypes.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(YanWallGrindMove)
@@ -28,12 +30,15 @@ FYanLayeredMove_WallGrind::FYanLayeredMove_WallGrind()
 
 bool FYanLayeredMove_WallGrind::HasGameplayTag(FGameplayTag TagToFind, bool bExactMatch) const
 {
-	return bExactMatch ? TagToFind.MatchesTagExact(Mover_IsWallGrinding) : TagToFind.MatchesTag(Mover_IsWallGrinding);
+	return !bSessionEnded && (bExactMatch ? TagToFind.MatchesTagExact(Mover_IsWallGrinding) : TagToFind.MatchesTag(Mover_IsWallGrinding));
 }
 
 void FYanLayeredMove_WallGrind::GetGameplayTags(FGameplayTagContainer& InOutTags) const
 {
-	InOutTags.AddTag(Mover_IsWallGrinding);
+	if (!bSessionEnded)
+	{
+		InOutTags.AddTag(Mover_IsWallGrinding);
+	}
 }
 
 bool FYanLayeredMove_WallGrind::GenerateMove(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, const UMoverComponent* MoverComp, UMoverBlackboard* SimBlackboard, FProposedMove& OutProposedMove)
@@ -44,7 +49,7 @@ bool FYanLayeredMove_WallGrind::GenerateMove(const FMoverTickStartData& StartSta
 bool FYanLayeredMove_WallGrind::GenerateMove_Async(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, UMoverBlackboard* SimBlackboard, FProposedMove& OutProposedMove)
 {
 	const FMoverDefaultSyncState* SyncState = StartState.SyncState.SyncStateCollection.FindDataByType<FMoverDefaultSyncState>();
-	if (!SyncState)
+	if (bSessionEnded || !SyncState)
 	{
 		return false;
 	}
@@ -62,11 +67,14 @@ bool FYanLayeredMove_WallGrind::GenerateMove_Async(const FMoverTickStartData& St
 		return false;
 	}
 
-	if (bCanBreakFree || bEndOnGrindIntentCleared)
+	if (SessionId == 0 && (bCanBreakFree || bEndOnGrindIntentCleared))
 	{
 		const FYanCharacterInputs* YanInputs = StartState.InputCmd.InputCollection.FindDataByType<FYanCharacterInputs>();
 
-		const bool bBrokeFree  = bCanBreakFree && YanInputs && YanInputs->bWantsToBreakFree;
+		const bool bBreakFreeUnlocked = TimeStep.BaseSimTimeMs >= BreakFreeUnlockSimTimeMs;
+		const bool bBreakFreeRising   = YanInputs && YanInputs->bWantsToBreakFree
+		                                && !FYanBreakFreePulseState::WasBreakFreePressedLastStep(StartState.SyncState);
+		const bool bBrokeFree  = bCanBreakFree && bBreakFreeUnlocked && bBreakFreeRising;
 		const bool bIntentGone = bEndOnGrindIntentCleared && (!YanInputs || !YanInputs->bWantsToWallGrind);
 
 		if (bBrokeFree || bIntentGone)
@@ -80,14 +88,19 @@ bool FYanLayeredMove_WallGrind::GenerateMove_Async(const FMoverTickStartData& St
 
 	const FVector CurrentLocation = SyncState->GetLocation_WorldSpace();
 
-	// 缓动自本效果生效起算，起滑则等到双方共同的绝对时刻——两侧的生效时刻相差一个往返，
-	// 先到的一方在悬停段等齐，双方才能同时起滑
-	const double ElapsedSinceStartMs = TimeStep.BaseSimTimeMs - StartSimTimeMs;
+	const double NowMs = ServerStepMs > 0.0 ? TimeStep.ServerFrame * ServerStepMs : TimeStep.BaseSimTimeMs;
+	const double StartMs = ServerStepMs > 0.0 ? ScheduledStartSimTimeMs : StartSimTimeMs;
+	const double ElapsedSinceStartMs = NowMs - StartMs;
+	if (ServerStepMs > 0.0 && TimeStep.ServerFrame < StartFrame)
+	{
+		return false;
+	}
 
+	const double GrindElapsedSeconds = (NowMs - GrindStartSimTimeMs) / 1000.0;
 	FVector Tangent  = FVector::ZeroVector;
 	FVector Velocity = FVector::ZeroVector;
 
-	if (PullDurationMs > 0.f && ElapsedSinceStartMs < PullDurationMs)
+	if (GrindElapsedSeconds < 0.0 && PullDurationMs > 0.f && ElapsedSinceStartMs < PullDurationMs)
 	{
 		const FVector PathStartLocation = ComputeTargetLocation(0.0, Tangent);
 
@@ -101,8 +114,6 @@ bool FYanLayeredMove_WallGrind::GenerateMove_Async(const FMoverTickStartData& St
 	}
 	else
 	{
-		const double GrindElapsedSeconds = (TimeStep.BaseSimTimeMs - GrindStartSimTimeMs) / 1000.0;
-
 		if (GrindElapsedSeconds < 0.0)
 		{
 			// 悬停段：锁在折线起点抵住重力，等对侧的效果生效
@@ -133,6 +144,7 @@ bool FYanLayeredMove_WallGrind::GenerateMove_Async(const FMoverTickStartData& St
 	}
 
 	OutProposedMove.MixMode        = MixMode;
+	OutProposedMove.PreferredMode  = FMath::IsNearlyZero(ElapsedSinceStartMs) ? PreferredGrindMode : NAME_None;
 	OutProposedMove.LinearVelocity = Velocity;
 
 	if (bControlOrientation)
@@ -205,6 +217,11 @@ FVector FYanLayeredMove_WallGrind::ComputeAngularVelocity(const FRotator& Curren
 	return FVector(0.f, 0.f, YawRate);
 }
 
+bool FYanLayeredMove_WallGrind::IsFinished(double CurrentSimTimeMs) const
+{
+	return bSessionEnded || Super::IsFinished(CurrentSimTimeMs);
+}
+
 FLayeredMoveBase* FYanLayeredMove_WallGrind::Clone() const
 {
 	return new FYanLayeredMove_WallGrind(*this);
@@ -236,6 +253,7 @@ void FYanLayeredMove_WallGrind::NetSerialize(FArchive& Ar)
 	SerializePackedVector<10, 24>(PathFrameOffset, Ar);
 
 	Ar << GrindStartSimTimeMs;
+	Ar << BreakFreeUnlockSimTimeMs;
 	Ar << EntrySpeed;
 	Ar << Deceleration;
 	Ar << PullDurationMs;
@@ -248,6 +266,9 @@ void FYanLayeredMove_WallGrind::NetSerialize(FArchive& Ar)
 	Ar.SerializeBits(&bControlOrientation, 1);
 	Ar.SerializeBits(&bCanBreakFree, 1);
 	Ar.SerializeBits(&bEndOnGrindIntentCleared, 1);
+	Ar << SessionId << ServerStepMs << StartFrame << ScheduledStartSimTimeMs;
+	UPackageMap::StaticSerializeName(Ar, PreferredGrindMode);
+	Ar.SerializeBits(&bSessionEnded, 1);
 }
 
 UScriptStruct* FYanLayeredMove_WallGrind::GetScriptStruct() const
@@ -263,4 +284,52 @@ FString FYanLayeredMove_WallGrind::ToSimpleString() const
 void FYanLayeredMove_WallGrind::AddReferencedObjects(class FReferenceCollector& Collector)
 {
 	Super::AddReferencedObjects(Collector);
+}
+
+bool FWallGrindEndEffect::ApplyMovementEffect(FApplyMovementEffectParams& Params, FMoverSyncState& OutputState)
+{
+	FApplyMovementEffectParams_Async AsyncParams{};
+	return ApplyMovementEffect_Async(AsyncParams, OutputState);
+}
+
+bool FWallGrindEndEffect::ApplyMovementEffect_Async(FApplyMovementEffectParams_Async& Params, FMoverSyncState& OutputState)
+{
+	if (SessionId == 0)
+	{
+		return false;
+	}
+
+	bool bChanged = false;
+	for (const auto* Moves : {&OutputState.LayeredMoves.GetActiveMoves(), &OutputState.LayeredMoves.GetQueuedMoves()})
+	{
+		for (const TSharedPtr<FLayeredMoveBase>& Move : *Moves)
+		{
+			if (Move && Move->GetScriptStruct() == FYanLayeredMove_WallGrind::StaticStruct())
+			{
+				auto& Grind = static_cast<FYanLayeredMove_WallGrind&>(*Move);
+				if (Grind.SessionId == SessionId && !Grind.bSessionEnded)
+				{
+					Grind.bSessionEnded = true;
+					bChanged = true;
+				}
+			}
+		}
+	}
+	return bChanged;
+}
+
+FInstantMovementEffect* FWallGrindEndEffect::Clone() const
+{
+	return new FWallGrindEndEffect(*this);
+}
+
+void FWallGrindEndEffect::NetSerialize(FArchive& Ar)
+{
+	Super::NetSerialize(Ar);
+	Ar << SessionId;
+}
+
+UScriptStruct* FWallGrindEndEffect::GetScriptStruct() const
+{
+	return StaticStruct();
 }

@@ -7,8 +7,10 @@
 
 #define UE_API YANGAMEMOVER_API
 
+class AActor;
 class APawn;
 class UMoverComponent;
+class UGameplayEffect;
 
 /** 游戏线程中的 Mover 目标与路径扫描；结果不能在物理线程或回滚中重新查询。 */
 UCLASS(MinimalAPI)
@@ -62,12 +64,8 @@ public:
 	/**
 	 * 预扫描贴墙推进的路径折线：自被推方位置探到墙面，再沿墙面逐步采样出一条贴合曲面的折线。
 	 *
-	 * 整条路径一次算定并随输入上传，此后不再重扫。逐帧沿墙重扫看似更贴合，但扫描结果两端
-	 * 必然分歧，且被推方的效果由服务器下发、拿不到发起方的输入包，无从复现一条只有发起方
-	 * 在扫的曲线。代价是折线不随墙体移动而更新。
-	 *
-	 * 折线取的是**发起方**的行进位置（已含离墙间隙与双方身位），被推方的偏移由服务器在
-	 * 下发其效果时按被推方的权威位置定出，不在此处计算。
+	 * 权威裁决与客户端预测分别调用；各自在游戏线程一次取定折线，不随墙体移动而更新。
+	 * 折线取的是发起方的行进位置（已含离墙间隙与双方身位）。
 	 *
 	 * 采样在下列任一情形提前收尾，此时折线短于理论推进距离，推进随之提前结束：
 	 * 前方被阻挡（内凹角、柱子）、侧向探不到墙（墙到头）、法线退化（非竖直面）。
@@ -92,6 +90,30 @@ public:
 	                                      int32            MaxPoints,
 	                                      TArray<FVector>& OutPath,
 	                                      float&           OutEntrySpeed);
+
+	/** 向权威双人裁决器提供轨迹与首段的墙面外法线。 */
+	static UE_API bool TraceWallGrindPathWithNormal(UMoverComponent* MoverComp, FVector TargetLocation, float WallProbeDistance,
+		float WallClearance, float StepDistance, float Deceleration, int32 MaxPoints, TArray<FVector>& OutPath,
+		float& OutEntrySpeed, FVector& OutWallNormal);
+
+	/** 在服务端已开启的 GAS 窗口内持续等待有效撞击。 */
+	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "Yan|Mover|WallGrind")
+	static UE_API bool OpenWallGrindWindow(UMoverComponent* MoverComp, float SearchRadius, float HalfAngleDegrees, float MinImpactSpeed,
+		float WallProbeDistance, float PairSeparation, float StepDistance, float Deceleration, int32 MaxPoints, float GrindDelayMs,
+		TSubclassOf<UGameplayEffect> StunEffect, TSubclassOf<UGameplayEffect> GrabbedEffect);
+
+	/** 关闭等待命中窗口，并解除当前已调度或活跃的双方移动。 */
+	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "Yan|Mover|WallGrind")
+	static UE_API void CloseWallGrindWindow(UMoverComponent* MoverComp);
+
+	/**
+	 * 校验自视点 ViewLocation 到目标点 TargetPoint 是否具备无世界遮挡的视线（ECC_Visibility 通道）。
+	 *
+	 * 自动忽略发起方 OriginActor 与目标 TargetActor 自身；若目标为 Pawn 且主探测点被半身掩体挡住，
+	 * 会补测一次目标视点高度（GetPawnViewLocation），兼顾探头目标可选中与整墙穿透必拦截。
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Yan|Mover|Targeting")
+	static UE_API bool HasLineOfSightToTarget(const AActor* OriginActor, FVector ViewLocation, const AActor* TargetActor, FVector TargetPoint);
 };
 
 #undef UE_API

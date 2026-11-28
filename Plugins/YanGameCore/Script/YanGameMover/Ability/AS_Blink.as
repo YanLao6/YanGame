@@ -8,16 +8,11 @@
  */
 class UAS_CharacterBlink : UMoverInputAbility
 {
+    default InputAuthTag = GameplayTags::Mover_Auth_Blink;
+
     /** 最大瞬移距离（cm），沿途被挡则停在障碍前 */
     UPROPERTY(EditDefaultsOnly, Category = "Blink", meta = (ClampMin = "0", ForceUnits = "cm"))
     float BlinkDistance = 900.f;
-
-    /**
-     * 位移时长（秒），须与 UChaosCharacterBlinkCheck::BlinkDurationMs 保持一致。
-     * 收招硬直自位移结束起算，两处对不上就会提前或滞后开窗。
-     */
-    UPROPERTY(EditDefaultsOnly, Category = "Blink", meta = (ClampMin = "0", ForceUnits = "s"))
-    float BlinkDurationSeconds = 0.15f;
 
     /**
      * 位移结束后施加的收招硬直效果，其持续时长即窗口长度；留空即没有硬直。
@@ -30,10 +25,9 @@ class UAS_CharacterBlink : UMoverInputAbility
     TSubclassOf<UGameplayEffect> RecoveryEffect;
 
     // 待投递的瞬移意图与终点：须在 ProduceMoverInput 里写入输入包，故 Activate 不直接施加效果
-    private bool bPendingBlink = false;
+    private int PendingBlinkRequestId = 0;
+    private int PendingBlinkActivationId = 0;
     private FVector PendingTargetPoint;
-
-    private FTimerHandle RecoveryTimer;
 
     //~Begin UMoverInputAbility Interface
     UFUNCTION(BlueprintOverride)
@@ -66,35 +60,31 @@ class UAS_CharacterBlink : UMoverInputAbility
         }
 
         PendingTargetPoint = TargetPoint;
-        bPendingBlink = true;
-
-        ScheduleRecovery();
+        PendingBlinkRequestId = AllocatePulseRequestId(PendingBlinkActivationId);
     }
 
-    // 硬直只由服务器安排：这是留给对手的确定命中窗口，判定权不能交给被瞬移的一方
-    private void ScheduleRecovery()
+    UFUNCTION(BlueprintOverride)
+    void OnMoverComponentSet(UMoverComponent OldMoverComp, UMoverComponent NewMoverComp)
     {
-        AActor Avatar = GetAvatarActorFromActorInfo();
-        if (RecoveryEffect.Get() == nullptr || Avatar == nullptr || !Avatar.HasAuthority())
+        UYanMoverComponent OldMover = Cast<UYanMoverComponent>(OldMoverComp);
+        if (IsValid(OldMover))
         {
-            return;
+            OldMover.OnBlinkFinished.Unbind(this, n"ApplyBlinkRecovery");
         }
-
-        System::ClearAndInvalidateTimerHandle(RecoveryTimer);
-        RecoveryTimer = System::SetTimer(this, n"ApplyBlinkRecovery", Math::Max(BlinkDurationSeconds, 0.01f), false);
+        UYanMoverComponent NewMover = Cast<UYanMoverComponent>(NewMoverComp);
+        if (IsValid(NewMover) && NewMover.GetOwner().HasAuthority() && RecoveryEffect.Get() != nullptr)
+        {
+            NewMover.OnBlinkFinished.AddUFunction(this, n"ApplyBlinkRecovery");
+        }
     }
 
-    /**
-     * 位移结束时挂上硬直。
-     *
-     * 计时器有意不在 EndAbility 里清除：本技能点按即用，松手当帧就结束，
-     * 而位移还在 sim 里跑着——跟着技能一起清掉，硬直就永远等不到。
-     */
+    // 绑定随 Avatar 而非激活生命周期，松手结束技能后仍能处理这次位移的权威结果。
     UFUNCTION()
-    private void ApplyBlinkRecovery()
+    private void ApplyBlinkRecovery(int RequestId)
     {
         AActor Avatar = GetAvatarActorFromActorInfo();
-        if (Avatar == nullptr)
+        if (RequestId <= 0 || Avatar == nullptr || !Avatar.HasAuthority() || CachedMoverComp == nullptr
+            || CachedMoverComp.GetOwner() != Avatar || RecoveryEffect.Get() == nullptr)
         {
             return;
         }
@@ -116,15 +106,16 @@ class UAS_CharacterBlink : UMoverInputAbility
     UFUNCTION(BlueprintOverride)
     void ProduceMoverInput(UMoverComponent MoverComp, int32 SimTimeMs, FMoverInputCmdContext& InputCmd)
     {
-        // 每帧显式写入而非仅在有脉冲时写：脉冲位必须在投递后的次帧确定为 false，
-        // 否则输入命令若被跨帧复用，残留的脉冲会触发第二次瞬移
         FYanCharacterInputs YanInputs = MoverData::GetOrAddYanInputs(InputCmd);
-        YanInputs.bWantsToBlink = bPendingBlink;
-        if (bPendingBlink)
+        YanInputs.bWantsToBlink = PendingBlinkRequestId != 0;
+        YanInputs.BlinkRequestId = PendingBlinkRequestId;
+        YanInputs.BlinkActivationId = PendingBlinkActivationId;
+        if (PendingBlinkRequestId != 0)
         {
             YanInputs.BlinkTargetPoint = PendingTargetPoint;
         }
-        bPendingBlink = false;
+        PendingBlinkRequestId = 0;
+        PendingBlinkActivationId = 0;
         MoverData::CommitYanInputs(InputCmd, YanInputs);
     }
 

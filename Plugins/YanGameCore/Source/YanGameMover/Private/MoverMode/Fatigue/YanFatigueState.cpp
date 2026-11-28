@@ -2,6 +2,18 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(YanFatigueState)
 
+namespace MoverFatigueTags
+{
+	UE_DEFINE_GAMEPLAY_TAG(Jump, "Mover.Fatigue.Jump");
+	UE_DEFINE_GAMEPLAY_TAG(Slide, "Mover.Fatigue.Slide");
+	UE_DEFINE_GAMEPLAY_TAG(AirDash, "Mover.Fatigue.AirDash");
+	UE_DEFINE_GAMEPLAY_TAG(DoubleJump, "Mover.Fatigue.DoubleJump");
+	UE_DEFINE_GAMEPLAY_TAG(Blink, "Mover.Fatigue.Blink");
+	UE_DEFINE_GAMEPLAY_TAG(Grapple, "Mover.Fatigue.Grapple");
+	UE_DEFINE_GAMEPLAY_TAG(SprintDash, "Mover.Fatigue.SprintDash");
+	UE_DEFINE_GAMEPLAY_TAG(SlideReentry, "Mover.Fatigue.Slide.Reentry");
+}
+
 namespace
 {
 	// 疲劳度按 uint8 量化上传；两端各自预测出的浮点值与量化往返后的值最多相差一个量化步，
@@ -10,25 +22,30 @@ namespace
 	constexpr float FatigueReconcileTolerance = 1.5f / FatigueQuantScale;
 }
 
-const FYanFatigueEntry* FYanFatigueState::FindEntry(const FMoverSyncState& SyncState, EYanFatigueChannel Channel)
+const FYanFatigueEntry* FYanFatigueState::FindEntry(const FMoverSyncState& SyncState, FGameplayTag Channel)
 {
 	const FYanFatigueState* State = SyncState.SyncStateCollection.FindDataByType<FYanFatigueState>();
 	return State ? State->FindEntry(Channel) : nullptr;
 }
 
-float FYanFatigueState::GetFatigue(const FMoverSyncState& SyncState, EYanFatigueChannel Channel)
+float FYanFatigueState::GetFatigue(const FMoverSyncState& SyncState, FGameplayTag Channel)
 {
 	const FYanFatigueEntry* Entry = FindEntry(SyncState, Channel);
 	return Entry ? Entry->Fatigue : 0.f;
 }
 
-float FYanFatigueState::ScaleByFatigue(const FMoverSyncState& SyncState, EYanFatigueChannel Channel, float RestedValue, float ExhaustedValue)
+float FYanFatigueState::ScaleByFatigue(const FMoverSyncState& SyncState, FGameplayTag Channel, float RestedValue, float ExhaustedValue)
 {
 	return FMath::Lerp(RestedValue, ExhaustedValue, GetFatigue(SyncState, Channel));
 }
 
-void FYanFatigueState::Accumulate(EYanFatigueChannel Channel, float Cost, float RecoveryPerSecond, bool bRecoverAfterLanding)
+void FYanFatigueState::Accumulate(FGameplayTag Channel, float Cost, float RecoveryPerSecond, bool bRecoverAfterLanding)
 {
+	if (!Channel.IsValid())
+	{
+		return;
+	}
+
 	FYanFatigueEntry* Entry = FindEntry(Channel);
 	if (!Entry)
 	{
@@ -62,12 +79,12 @@ void FYanFatigueState::Recover(float DeltaSeconds, bool bOnGround)
 	}
 }
 
-const FYanFatigueEntry* FYanFatigueState::FindEntry(EYanFatigueChannel Channel) const
+const FYanFatigueEntry* FYanFatigueState::FindEntry(FGameplayTag Channel) const
 {
 	return Entries.FindByPredicate([Channel](const FYanFatigueEntry& Entry) { return Entry.Channel == Channel; });
 }
 
-FYanFatigueEntry* FYanFatigueState::FindEntry(EYanFatigueChannel Channel)
+FYanFatigueEntry* FYanFatigueState::FindEntry(FGameplayTag Channel)
 {
 	return Entries.FindByPredicate([Channel](const FYanFatigueEntry& Entry) { return Entry.Channel == Channel; });
 }
@@ -81,6 +98,13 @@ bool FYanFatigueState::NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSu
 {
 	Super::NetSerialize(Ar, Map, bOutSuccess);
 
+	if (Ar.IsSaving() && Entries.Num() > MAX_uint8)
+	{
+		Ar.SetError();
+		bOutSuccess = false;
+		return false;
+	}
+
 	uint8 NumEntries = static_cast<uint8>(Entries.Num());
 	Ar << NumEntries;
 	if (Ar.IsLoading())
@@ -90,7 +114,7 @@ bool FYanFatigueState::NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSu
 
 	for (FYanFatigueEntry& Entry : Entries)
 	{
-		Ar << Entry.Channel;
+		Entry.Channel.NetSerialize(Ar, Map, bOutSuccess);
 
 		uint8 QuantizedFatigue = static_cast<uint8>(FMath::RoundToInt(FMath::Clamp(Entry.Fatigue, 0.f, 1.f) * FatigueQuantScale));
 		Ar << QuantizedFatigue;
@@ -103,8 +127,8 @@ bool FYanFatigueState::NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSu
 		Ar.SerializeBits(&Entry.bRecoverAfterLanding, 1);
 	}
 
-	bOutSuccess = true;
-	return true;
+	bOutSuccess = !Ar.IsError();
+	return bOutSuccess;
 }
 
 UScriptStruct* FYanFatigueState::GetScriptStruct() const
@@ -153,7 +177,7 @@ void FYanFatigueState::ToString(FAnsiStringBuilderBase& Out) const
 	Super::ToString(Out);
 	for (const FYanFatigueEntry& Entry : Entries)
 	{
-		Out.Appendf("Fatigue[%u]: %.3f (recover %.3f/s%s) | ", static_cast<uint8>(Entry.Channel), Entry.Fatigue, Entry.RecoveryPerSecond, Entry.bRecoverAfterLanding ? " after landing" : "");
+		Out.Appendf("Fatigue[%s]: %.3f (recover %.3f/s%s) | ", TCHAR_TO_ANSI(*Entry.Channel.ToString()), Entry.Fatigue, Entry.RecoveryPerSecond, Entry.bRecoverAfterLanding ? " after landing" : "");
 	}
 	Out.Append("\n");
 }

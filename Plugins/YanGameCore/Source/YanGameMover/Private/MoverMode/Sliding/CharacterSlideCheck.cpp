@@ -19,6 +19,11 @@ UCharacterSlideCheck::UCharacterSlideCheck(const FObjectInitializer& Initializer
 
 FTransitionEvalResult UCharacterSlideCheck::Evaluate_Implementation(const FSimulationTickParams& Params) const
 {
+	if (FYanFatigueState::GetFatigue(Params.StartState.SyncState, MoverFatigueTags::SlideReentry) > 0.f)
+	{
+		return FTransitionEvalResult::NoTransition;
+	}
+
 	if (const UMoverBlackboard* Blackboard = Params.SimBlackboard)
 	{
 		FFloorCheckResult FloorResult;
@@ -48,7 +53,23 @@ FTransitionEvalResult UCharacterSlideCheck::Evaluate_Implementation(const FSimul
 
 void UCharacterSlideCheck::Trigger_Implementation(const FSimulationTickParams& Params)
 {
-	if (SlideBoostSpeed <= 0.f || !Simulation)
+	if (!Simulation)
+	{
+		return;
+	}
+
+	// 无论本次是否还有前冲余量，进入滑铲即写入可回滚重入冷却，阻断高频翻转 bWantsToSlide 连切刷速
+	if (MinSlideReentryIntervalSeconds > 0.f)
+	{
+		const TSharedPtr<FYanFatigueCostEffect> ReentryCooldownEffect = MakeShared<FYanFatigueCostEffect>();
+		ReentryCooldownEffect->Channel                                = MoverFatigueTags::SlideReentry;
+		ReentryCooldownEffect->FatigueCost                            = 1.f;
+		ReentryCooldownEffect->RecoveryPerSecond                      = 1.f / MinSlideReentryIntervalSeconds;
+		ReentryCooldownEffect->bRecoverAfterLanding                   = false;
+		Simulation->QueueInstantMovementEffect_Internal(ReentryCooldownEffect);
+	}
+
+	if (SlideBoostSpeed <= 0.f)
 	{
 		return;
 	}
@@ -74,12 +95,25 @@ void UCharacterSlideCheck::Trigger_Implementation(const FSimulationTickParams& P
 	BoostDir = BoostDir.GetSafeNormal();
 
 	// 以 Additive 冲量一次性叠加到当前速度上（瞬时前冲，不覆盖原有速度），速度按滑铲疲劳度换算
-	const float BoostSpeed = FYanFatigueState::ScaleByFatigue(Params.StartState.SyncState, EYanFatigueChannel::Slide, SlideBoostSpeed, MinSlideBoostSpeed);
+	const float BoostSpeed = FYanFatigueState::ScaleByFatigue(Params.StartState.SyncState, MoverFatigueTags::Slide, SlideBoostSpeed, MinSlideBoostSpeed);
+	if (BoostSpeed <= 0.f)
+	{
+		if (SlideFatigueCost > 0.f)
+		{
+			const TSharedPtr<FYanFatigueCostEffect> ExhaustedFatigueEffect = MakeShared<FYanFatigueCostEffect>();
+			ExhaustedFatigueEffect->Channel                                = MoverFatigueTags::Slide;
+			ExhaustedFatigueEffect->FatigueCost                            = SlideFatigueCost;
+			ExhaustedFatigueEffect->RecoveryPerSecond                      = SlideFatigueRecoveryPerSecond;
+			ExhaustedFatigueEffect->bRecoverAfterLanding                   = false;
+			Simulation->QueueInstantMovementEffect_Internal(ExhaustedFatigueEffect);
+		}
+		return;
+	}
 
 	TSharedPtr<FYanFatigueVelocityEffect> Effect = MakeShared<FYanFatigueVelocityEffect>();
 	Effect->VelocityOrImpulseToApply             = BoostDir * BoostSpeed;
 	Effect->Mode                                 = EChaosMoverVelocityEffectMode::AdditiveVelocity;
-	Effect->Channel                              = EYanFatigueChannel::Slide;
+	Effect->Channel                              = MoverFatigueTags::Slide;
 	Effect->FatigueCost                          = SlideFatigueCost;
 	Effect->RecoveryPerSecond                    = SlideFatigueRecoveryPerSecond;
 	Simulation->QueueInstantMovementEffect_Internal(Effect);

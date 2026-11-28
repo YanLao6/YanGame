@@ -68,6 +68,17 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Grappling", meta = (ClampMin = "0", UIMin = "0", ForceUnits = "cm/s"))
 	float MaxSwingSpeed = 2500.f;
 
+	/** 钩住静态几何体时允许锚点相对首帧快照的最大漂移（cm），阻断每帧前移锚点飞行 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Grappling|Security", meta = (ClampMin = "0", ForceUnits = "cm"))
+	float StaticAnchorMaxDrift = 150.f;
+
+	/** 钩住动态 Pawn（或首帧未建快照）时允许锚点的最大距离（cm） */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Grappling|Security", meta = (ClampMin = "100", ForceUnits = "cm"))
+	float DynamicAnchorMaxDrift = 3800.f;
+
+	/** 按同步状态快照钳制本帧有效牵引锚点，防止静态墙体锚点被逐帧篡改前推 */
+	UE_API FVector ComputeEffectiveAnchor(const FMoverSyncState& SyncState, const FVector& CurrentPos, const FVector& RequestedAnchor) const;
+
 	//~Begin UBaseMovementMode Interface
 	/** 重力 + 朝锚点拉力 + 合速度限速；屏蔽方向输入，覆盖式写入提议移动 */
 	UE_API virtual void GenerateMove_Implementation(const FMoverSimContext& SimContext, const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const override;

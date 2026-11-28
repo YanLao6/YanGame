@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ChaosMover/Backends/ChaosMoverBackend.h"
+#include "MoverMode/WorldTrigger/YanWorldTriggerState.h"
 
 #include "YanChaosMoverBackend.generated.h"
 
@@ -18,11 +19,20 @@ class UYanChaosMoverBackendComponent : public UChaosMoverBackendComponent
 
 public:
 	UE_API UYanChaosMoverBackendComponent();
+	//~Begin UChaosMoverBackendComponent Interface
+	UE_API virtual void ProduceInputData(int32 PhysicsStep, int32 NumSteps, const FMoverTimeStep& TimeStep, UE::ChaosMover::FSimulationInputData& InputData) override;
+	UE_API virtual void ConsumeOutputData(const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationOutputData& OutputData) override;
+	UE_API virtual void FinalizeFrame(double ResultsTimeInMs) override;
 
 protected:
-	//~Begin UChaosMoverBackendComponent Interface
 	UE_API virtual void InitSimulation() override;
 	//~End UChaosMoverBackendComponent Interface
+
+private:
+	FTeleportPresentationState TeleportPresentation;
+	int32 LastPublishedLaunchRequestId = 0;
+	TArray<int32, TInlineAllocator<32>> PublishedBlinkRequestIds;
+	float AppliedTeleportCameraYaw = 0.f;
 };
 
 #undef UE_API

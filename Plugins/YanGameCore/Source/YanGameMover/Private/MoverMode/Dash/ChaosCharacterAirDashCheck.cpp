@@ -5,6 +5,7 @@
 #include "MoverDataModelTypes.h"
 #include "MoverEffect/YanFatigueEffects.h"
 #include "MoverMode/Fatigue/YanFatigueState.h"
+#include "Security/YanMoverAbilityAuth.h"
 #include "YanMoverDataModelTypes.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ChaosCharacterAirDashCheck)
@@ -13,6 +14,42 @@ namespace
 {
 	// 冷却为 0 时落地即完全恢复
 	constexpr float InstantRecoveryPerSecond = 1.e6f;
+
+	constexpr TCHAR AirDashAuthTagName[] = TEXT("Mover.Auth.AirDash");
+
+	FGameplayTag GetAirDashPulseChannel()
+	{
+		static const FGameplayTag Tag = FGameplayTag::RequestGameplayTag(FName(AirDashAuthTagName));
+		return Tag;
+	}
+
+	FVector ResolveDashDirection(const FCharacterDefaultInputs* CharacterInputs)
+	{
+		if (!CharacterInputs)
+		{
+			return FVector::ZeroVector;
+		}
+		const FVector MoveInput = CharacterInputs->GetMoveInput_WorldSpace();
+		return (MoveInput.IsNearlyZero() ? CharacterInputs->ControlRotation.Vector() : MoveInput).GetSafeNormal2D();
+	}
+
+	using FPulseInput = FMoverInputAuthRegistration::FPulseInput;
+	const FMoverInputAuthRegistration AirDashInputAuth(AirDashAuthTagName,
+		[](const FYanCharacterInputs& Inputs, const FCharacterDefaultInputs* CharacterInputs)
+		{
+			return Inputs.bWantsToAirDash ? FPulseInput{Inputs.AirDashRequestId, Inputs.AirDashActivationId, ResolveDashDirection(CharacterInputs)} : FPulseInput{};
+		},
+		[](FYanCharacterInputs& Inputs, const FPulseInput& Pulse)
+		{
+			Inputs.bWantsToAirDash = Pulse.RequestId != 0;
+			Inputs.AirDashRequestId = Pulse.RequestId;
+			Inputs.AirDashActivationId = Pulse.ActivationId;
+			Inputs.AuthorizedAirDashDirection.Reset();
+			if (Inputs.bWantsToAirDash)
+			{
+				Inputs.AuthorizedAirDashDirection = Pulse.Payload;
+			}
+		});
 }
 
 UChaosCharacterAirDashCheck::UChaosCharacterAirDashCheck(const FObjectInitializer& ObjectInitializer)
@@ -34,8 +71,9 @@ FTransitionEvalResult UChaosCharacterAirDashCheck::Evaluate_Implementation(const
 		return FTransitionEvalResult::NoTransition;
 	}
 
-	// 冷却条目同时挡住输入包跨物理步复用造成的重复触发
-	if (FYanFatigueState::GetFatigue(Params.StartState.SyncState, EYanFatigueChannel::AirDash) > 0.f)
+	const FMoverPulseState* PulseState = Params.StartState.SyncState.SyncStateCollection.FindDataByType<FMoverPulseState>();
+	if (!FMoverPulseState::IsNewRequest(YanInputs->AirDashRequestId, PulseState ? PulseState->GetLastRequestId(GetAirDashPulseChannel()) : 0)
+	    || FYanFatigueState::GetFatigue(Params.StartState.SyncState, MoverFatigueTags::AirDash) > 0.f)
 	{
 		return FTransitionEvalResult::NoTransition;
 	}
@@ -51,21 +89,15 @@ void UChaosCharacterAirDashCheck::Trigger_Implementation(const FSimulationTickPa
 		return;
 	}
 
+	const FYanCharacterInputs* YanInputs = Params.StartState.InputCmd.InputCollection.FindDataByType<FYanCharacterInputs>();
 	const FCharacterDefaultInputs* CharacterInputs = Params.StartState.InputCmd.InputCollection.FindDataByType<FCharacterDefaultInputs>();
-	if (!CharacterInputs)
+	if (!YanInputs)
 	{
-		UE_LOG(LogChaosMover, Warning, TEXT("UChaosCharacterAirDashCheck 缺少解算冲刺方向所需的输入"));
 		return;
 	}
 
-	// 方向一律取自输入包：Actor 朝向属 game-thread 状态，两端不保证一致
-	FVector DashDir = CharacterInputs->GetMoveInput_WorldSpace();
-	if (DashDir.IsNearlyZero())
-	{
-		DashDir = CharacterInputs->ControlRotation.Vector();
-	}
-
-	DashDir = DashDir.GetSafeNormal2D();
+	const FVector DashDir = YanInputs->AuthorizedAirDashDirection.IsSet()
+		? YanInputs->AuthorizedAirDashDirection.GetValue() : ResolveDashDirection(CharacterInputs);
 	if (DashDir.IsNearlyZero())
 	{
 		return;
@@ -74,7 +106,9 @@ void UChaosCharacterAirDashCheck::Trigger_Implementation(const FSimulationTickPa
 	TSharedPtr<FYanFatigueVelocityEffect> DashEffect = MakeShared<FYanFatigueVelocityEffect>();
 	DashEffect->VelocityOrImpulseToApply             = DashDir * DashMagnitude;
 	DashEffect->Mode                                 = EChaosMoverVelocityEffectMode::AdditiveVelocity;
-	DashEffect->Channel                              = EYanFatigueChannel::AirDash;
+	DashEffect->Channel                              = MoverFatigueTags::AirDash;
+	DashEffect->PulseChannel                         = GetAirDashPulseChannel();
+	DashEffect->PulseRequestId                       = YanInputs->AirDashRequestId;
 	DashEffect->FatigueCost                          = 1.f;
 	DashEffect->RecoveryPerSecond                    = (CooldownSeconds > 0.f) ? 1.f / CooldownSeconds : InstantRecoveryPerSecond;
 	DashEffect->bRecoverAfterLanding                 = true;

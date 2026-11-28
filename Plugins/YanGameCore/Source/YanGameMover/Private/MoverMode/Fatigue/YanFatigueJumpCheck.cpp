@@ -29,6 +29,7 @@ namespace
 
 UYanFatigueJumpCheck::UYanFatigueJumpCheck(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
+	, FatigueChannel(MoverFatigueTags::Jump.GetTag())
 {
 }
 
@@ -47,7 +48,7 @@ void UYanFatigueJumpCheck::Trigger_Implementation(const FSimulationTickParams& P
 		return;
 	}
 
-	const float UpwardsSpeed = FYanFatigueState::ScaleByFatigue(Params.StartState.SyncState, EYanFatigueChannel::Jump, JumpUpwardsSpeed, MinJumpUpwardsSpeed);
+	const float UpwardsSpeed = FYanFatigueState::ScaleByFatigue(Params.StartState.SyncState, FatigueChannel, JumpUpwardsSpeed, MinJumpUpwardsSpeed);
 	FVector     JumpVelocity = UpwardsSpeed * SimInputs->UpDir;
 
 	// 扣掉当前竖直分量，使起跳后的竖直速度恒为换算值
@@ -72,7 +73,7 @@ void UYanFatigueJumpCheck::Trigger_Implementation(const FSimulationTickParams& P
 	TSharedPtr<FYanFatigueVelocityEffect> JumpMove = MakeShared<FYanFatigueVelocityEffect>();
 	JumpMove->VelocityOrImpulseToApply = JumpVelocity;
 	JumpMove->Mode                     = EChaosMoverVelocityEffectMode::AdditiveVelocity;
-	JumpMove->Channel                  = EYanFatigueChannel::Jump;
+	JumpMove->Channel                  = FatigueChannel;
 	JumpMove->FatigueCost              = JumpFatigueCost;
 	JumpMove->RecoveryPerSecond        = JumpFatigueRecoveryPerSecond;
 	Simulation->QueueInstantMovementEffect_Internal(JumpMove);

@@ -27,13 +27,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Yan|Mover|Grappling")
 	static UE_API AYanHookProjectile* SpawnHookProjectile(UMoverComponent* MoverComp, TSubclassOf<AYanHookProjectile> ProjectileClass, FVector SpawnLocation, FRotator SpawnRotation);
 
-	/**
-	 * 解除被抓状态：移除目标身上所有授予 Status.Grabbed 的效果，恢复其余技能的激活权。
-	 *
-	 * 只解 GAS 那一层。移动上的钉制由 FYanLayeredMove_Clinch 承载，须由挣脱者
-	 * 在自身输入包写入 bWantsToBreakFree 当帧解除——两层的解除路径本就不同，
-	 * 前者要服务器权威，后者要本地即时响应。
-	 */
+	/** 在服务端请求挣脱当前抓取，由会话统一解除双方限制。 */
 	UFUNCTION(BlueprintCallable, Category = "Yan|Mover|Clinch")
 	static UE_API void ReleaseGrabbedState(AActor* TargetActor);
 

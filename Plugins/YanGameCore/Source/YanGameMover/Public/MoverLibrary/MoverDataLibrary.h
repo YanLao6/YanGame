@@ -61,7 +61,7 @@ public:
 	 * 通道不存在即已完全恢复，返回 false；本地受控端读到的是预测值。
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Yan|Mover|Fatigue")
-	static UE_API bool GetFatigueEntry(const UMoverComponent* MoverComp, EYanFatigueChannel Channel, FYanFatigueEntry& OutEntry);
+	static UE_API bool GetFatigueEntry(const UMoverComponent* MoverComp, FGameplayTag Channel, FYanFatigueEntry& OutEntry);
 };
 
 #undef UE_API

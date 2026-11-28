@@ -3,25 +3,23 @@
 #include "CoreMinimal.h"
 #include "MoverSimulationTypes.h"
 #include "MoverTypes.h"
+#include "NativeGameplayTags.h"
 
 #include "YanFatigueState.generated.h"
 
 #define UE_API YANGAMEMOVER_API
 
-/**
- * 疲劳通道。每个通道是一个独立的疲劳池，互不影响；新增会疲劳的动作时在此追加枚举项。
- * 以 uint8 枚举而非 FName 标识：通道随 SyncState 逐帧复制，FName 非硬编码名会按字符串上传。
- */
-UENUM(BlueprintType)
-enum class EYanFatigueChannel : uint8
+namespace MoverFatigueTags
 {
-	Jump,
-	Slide,
-	/** 空中冲刺冷却：有条目即禁止空中冲刺，落地后才开始恢复 */
-	AirDash,
-	/** 二段跳冷却：有条目即禁止二段跳，落地后才开始恢复 */
-	DoubleJump,
-};
+	UE_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Jump);
+	UE_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Slide);
+	UE_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(AirDash);
+	UE_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(DoubleJump);
+	UE_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Blink);
+	UE_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Grapple);
+	UE_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(SprintDash);
+	UE_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(SlideReentry);
+}
 
 /** 单个通道的疲劳记录。只存在于「尚未完全恢复」的通道，恢复到 0 即从状态中移除 */
 USTRUCT(BlueprintType)
@@ -30,7 +28,7 @@ struct FYanFatigueEntry
 	GENERATED_BODY()
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Yan|Mover|Fatigue")
-	EYanFatigueChannel Channel = EYanFatigueChannel::Jump;
+	FGameplayTag Channel;
 
 	/** 疲劳度，0 为精力充沛、1 为完全疲劳。网络传输按 uint8 量化 */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Yan|Mover|Fatigue")
@@ -69,16 +67,16 @@ struct FYanFatigueState : public FMoverDataStructBase
 	TArray<FYanFatigueEntry> Entries;
 
 	/** 该通道的疲劳记录；状态或通道不存在（已完全恢复）时返回 nullptr */
-	static UE_API const FYanFatigueEntry* FindEntry(const FMoverSyncState& SyncState, EYanFatigueChannel Channel);
+	static UE_API const FYanFatigueEntry* FindEntry(const FMoverSyncState& SyncState, FGameplayTag Channel);
 
 	/** 该通道的疲劳度（0~1）；状态或通道不存在视为 0 */
-	static UE_API float GetFatigue(const FMoverSyncState& SyncState, EYanFatigueChannel Channel);
+	static UE_API float GetFatigue(const FMoverSyncState& SyncState, FGameplayTag Channel);
 
 	/** 按疲劳度在精力充沛值与完全疲劳值之间线性插值，供各 Transition 换算速度、冲量等 */
-	static UE_API float ScaleByFatigue(const FMoverSyncState& SyncState, EYanFatigueChannel Channel, float RestedValue, float ExhaustedValue);
+	static UE_API float ScaleByFatigue(const FMoverSyncState& SyncState, FGameplayTag Channel, float RestedValue, float ExhaustedValue);
 
 	/** 叠加一次消耗并记下该通道的恢复速率与恢复时机，疲劳度钳在 1 */
-	UE_API void Accumulate(EYanFatigueChannel Channel, float Cost, float RecoveryPerSecond, bool bRecoverAfterLanding = false);
+	UE_API void Accumulate(FGameplayTag Channel, float Cost, float RecoveryPerSecond, bool bRecoverAfterLanding = false);
 
 	/** 按各通道速率恢复一步，恢复到 0 的通道移除；bOnGround 为本步结束时是否处于地面模式 */
 	UE_API void Recover(float DeltaSeconds, bool bOnGround);
@@ -95,8 +93,8 @@ struct FYanFatigueState : public FMoverDataStructBase
 	//~End FMoverDataStructBase Interface
 
 private:
-	const FYanFatigueEntry* FindEntry(EYanFatigueChannel Channel) const;
-	FYanFatigueEntry*       FindEntry(EYanFatigueChannel Channel);
+	const FYanFatigueEntry* FindEntry(FGameplayTag Channel) const;
+	FYanFatigueEntry*       FindEntry(FGameplayTag Channel);
 };
 
 template <>

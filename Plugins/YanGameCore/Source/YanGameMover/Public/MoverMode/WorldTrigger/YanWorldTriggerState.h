@@ -8,42 +8,74 @@
 
 #define UE_API YANGAMEMOVER_API
 
+struct FPendingPortalRequest
+{
+	int32 RequestId = 0;
+	int32 TriggerId = 0;
+	int32 ExpiresAtFrame = INDEX_NONE;
+
+	bool IsValidAtFrame(int32 ServerFrame) const
+	{
+		return RequestId > 0 && ServerFrame <= ExpiresAtFrame;
+	}
+
+	bool operator==(const FPendingPortalRequest& Other) const = default;
+};
+
+struct FPortalEntry
+{
+	int32 TriggerId = 0;
+	int32 DestinationId = 0;
+	bool bEnteredFromFront = false;
+	bool bConsumed = false;
+
+	bool operator==(const FPortalEntry& Other) const = default;
+};
+
 /**
- * 世界触发器（发射板、传送门）最近一次已消费的请求序号，随 SyncStateCollection 参与 rollback/resim 与复制。
+ * 世界触发器（发射板、传送门）最近一次已消费的请求序号与重触发门控，随 SyncStateCollection 参与 rollback/resim 与复制。
  *
- * 输入包的粒度是 game 帧而非物理步：game 线程卡顿一帧时 Chaos 会连跑多个固定步，
- * 且这几步复用同一份输入包（FSimCallbackInput::SetNumSteps_External）。发射/传送是单帧脉冲，
- * 若只看输入位，每一步都会再触发一次，速度被叠加成步数倍。
- * 故输入包为每次请求附带自增序号，sim 侧记下最近消费的序号，相同序号不再触发。
- *
- * 由效果（FYanWorldLaunchEffect / FYanWorldTeleportEffect）在 ApplyMovementEffect_Async 写入：
- * Transition 的 Trigger 拿不到输出状态，效果是同一 tick 内唯一能写 SyncState 的位置。
- * 放 SyncState 而非黑板：黑板不随重模拟回退，回滚后会漏掉本该重放的脉冲。
+ * 1. 请求序号去重：game 线程卡顿时 Chaos 会连跑多个固定步并复用同一份输入包，
+ *    sim 侧记下最近消费的序号，相同序号不再重复触发。
+ * 2. 发射板各自保留驻留锁，角色离开对应触发球后由仿真解除。
  */
 USTRUCT(BlueprintType)
 struct FYanWorldTriggerState : public FMoverDataStructBase
 {
 	GENERATED_USTRUCT_BODY()
 
-	/** 最近一次已施加的发射请求序号；0 表示尚未有过请求 */
+	/** 最近一次已消费的发射请求序号，跨发射板共享；0 表示尚未消费。 */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Yan|Mover|WorldTrigger")
-	uint8 LastLaunchRequestId = 0;
+	int32 LastLaunchRequestId = 0;
 
 	/** 最近一次已执行的传送请求序号；0 表示尚未有过请求 */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Yan|Mover|WorldTrigger")
-	uint8 LastTeleportRequestId = 0;
+	int32 LastTeleportRequestId = 0;
 
-	/** 该序号的发射请求是否已被 SyncState 中记录的状态消费过；状态尚不存在视为未消费 */
-	static bool IsLaunchConsumed(const FMoverSyncState& SyncState, uint8 RequestId)
+	int32 LastAdmittedTeleportRequestId = 0;
+	FPendingPortalRequest PendingTeleport;
+
+	uint32 TeleportCount = 0;
+	int32 LastTeleportTriggerId = 0;
+	int32 LastTeleportDestinationId = 0;
+	float TeleportCameraYaw = 0.f;
+	TArray<FPortalEntry> PortalEntries;
+
+	/** 当前已触发且尚未离开其触发球的发射板 ID，按 ID 排序。 */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Yan|Mover|WorldTrigger")
+	TArray<int32> ActiveLaunchTriggerIds;
+
+	/** 离开真实边界后，防止仅在网络容差带内的请求重复弹射。 */
+	TArray<int32> LaunchExitGuardTriggerIds;
+
+	/** 发射序号是否有效且新于同步状态中的消费水位。 */
+	static UE_API bool IsNewLaunchRequest(const FMoverSyncState& SyncState, int32 RequestId);
+
+	/** 玩家是否仍驻留在刚刚触发过的同一块发射板内（未离开前禁止再次触发同一块板） */
+	static bool IsLaunchTriggerActive(const FMoverSyncState& SyncState, int32 TriggerId)
 	{
 		const FYanWorldTriggerState* State = SyncState.SyncStateCollection.FindDataByType<FYanWorldTriggerState>();
-		return State && State->LastLaunchRequestId == RequestId;
-	}
-
-	static bool IsTeleportConsumed(const FMoverSyncState& SyncState, uint8 RequestId)
-	{
-		const FYanWorldTriggerState* State = SyncState.SyncStateCollection.FindDataByType<FYanWorldTriggerState>();
-		return State && State->LastTeleportRequestId == RequestId;
+		return TriggerId != 0 && State && State->ActiveLaunchTriggerIds.Contains(TriggerId);
 	}
 
 	//~Begin FMoverDataStructBase Interface
@@ -63,6 +95,17 @@ struct TStructOpsTypeTraits<FYanWorldTriggerState> : public TStructOpsTypeTraits
 	{
 		WithNetSerializer = true
 	};
+};
+
+/** 跟踪游戏线程已经播放的传送结果。 */
+struct FTeleportPresentationState
+{
+	UE_API bool Update(const FYanWorldTriggerState* State);
+
+private:
+	uint32 Count = 0;
+	int32 TriggerId = 0;
+	int32 DestinationId = 0;
 };
 
 #undef UE_API

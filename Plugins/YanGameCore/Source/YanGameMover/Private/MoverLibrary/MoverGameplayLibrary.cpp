@@ -6,6 +6,7 @@
 #include "AbilitySystemComponent.h"
 #include "GE/MoverLaunchExecutionCalculation.h"
 #include "Clinch/YanClinchAuthorityComponent.h"
+#include "MoverMode/WallGrind/WallGrindAuthorityComponent.h"
 #include "Messages/VerbMessageHelpers.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MoverGameplayLibrary)
@@ -32,15 +33,11 @@ AYanHookProjectile* UMoverGameplayLibrary::SpawnHookProjectile(UMoverComponent* 
 
 void UMoverGameplayLibrary::ReleaseGrabbedState(AActor* TargetActor)
 {
-	UAbilitySystemComponent* TargetASC = UVerbMessageHelpers::GetAbilitySystemComponentFromObject(TargetActor);
-	if (!TargetASC)
+	if (IsValid(TargetActor) && TargetActor->HasAuthority())
 	{
-		return;
+		UYanClinchAuthorityComponent::BreakFree(TargetActor);
+		UWallGrindAuthorityComponent::BreakFree(TargetActor);
 	}
-
-	FGameplayTagContainer GrantedTags;
-	GrantedTags.AddTag(Status_Grabbed);
-	TargetASC->RemoveActiveEffectsWithGrantedTags(GrantedTags);
 }
 
 void UMoverGameplayLibrary::ApplyLaunchEffectToTarget(UAbilitySystemComponent*     InstigatorASC,

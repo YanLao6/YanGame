@@ -22,6 +22,10 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category = "Sprint", meta = (ClampMin = "0", UIMin = "0"))
 	float DashImpulseSpeed = 1000.0f;
 
+	/** 仿真层冲刺最小间隔（秒），防止常驻置脉冲位无限叠速 */
+	UPROPERTY(EditDefaultsOnly, Category = "Sprint|Security", meta = (ClampMin = "0.05", ForceUnits = "s"))
+	float CooldownSeconds = 0.5f;
+
 	//~Begin UBaseMovementModeTransition Interface
 	UE_API virtual FTransitionEvalResult Evaluate_Implementation(const FSimulationTickParams& Params) const override;
 	UE_API virtual void                  Trigger_Implementation(const FSimulationTickParams& Params) override;

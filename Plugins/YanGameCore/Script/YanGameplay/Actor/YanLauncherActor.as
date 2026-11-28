@@ -15,15 +15,13 @@ enum EYanLauncherMode
  * 网格、点光与球形触发区由子蓝图的 SCS 提供，本类只按类型解析，不自带组件：
  * 关卡里已有大量实例对这些组件做了逐实例覆盖，把组件搬进脚本会让覆盖全部失效。
  *
- * 施力走本地预测：本地受控端把速度经 UYanWorldTriggerInputComponent 写进输入包，
- * sim 侧 UChaosCharacterLaunchPadCheck 以 Additive 速度效果施加并切入 Falling，
- * 服务器按同一输入包重模拟得到同一结果。重叠回调在 game thread，直接向 Mover 入队
- * 的效果不可回滚，预测出的弹射会被服务器状态抹掉，故不能在此直接施力。
+ * 施力走本地预测 + 服务端权威复核：BeginPlay 时把触发球与发射参数快照登记进 UYanWorldTriggerSubsystem，
+ * 本地受控端仅把发射板 TriggerId 经 UWorldTriggerInputComponent 写进输入包，
+ * 双端 sim 在 UChaosCharacterLaunchPadCheck 中复核距离与下坠门槛并按同步朝向同构算出叠加速度。
  * 两种模式都是叠加而非覆盖——Up 模式落入时下坠速度会抵消一部分抬升，
  * 需要在关卡里按落入速度调 UpOverride。
  *
- * GameplayCue 双路触发：本地受控端与位移同帧本地执行预测份，服务器再经目标 ASC 多播给旁观者；
- * 处理器靠 YanGameplayCue::ShouldHandlePredictableCue 丢弃本机已预测过的那份。
+ * GameplayCue 仅由服务器在仿真确认施力后经目标 ASC 多播；重叠只提交移动意图。
  * 由 AI 控制的 Pawn 不触发：Bot 走默认 Mover 后端，没有本地输入包。
  */
 class AYanLauncherActor : AActor
@@ -80,6 +78,9 @@ class AYanLauncherActor : AActor
 	private const float XYBounds = 5500.0f;
 	private const float ZBounds  = 500.0f;
 
+	// 登记在 UYanWorldTriggerSubsystem 中的稳定触发器标识
+	private int RegisteredTriggerId = 0;
+
 	//~Begin AActor Interface
 	UFUNCTION(BlueprintOverride)
 	void ConstructionScript()
@@ -121,7 +122,45 @@ class AYanLauncherActor : AActor
 		USphereComponent Sphere = USphereComponent::Get(this);
 		if (Sphere != nullptr)
 		{
-			Sphere.OnComponentBeginOverlap.AddUFunction(this, n"HandleBeginOverlap");
+			FYanLaunchPadRegistration Registration;
+			Registration.bVerticalOnly                  = (LaunchMode == EYanLauncherMode::Up);
+			Registration.UpOverride                     = UpOverride;
+			Registration.Multiplier                     = Multiplier;
+			Registration.bUseTarget                     = bUseTarget;
+			Registration.Target                         = Target;
+			Registration.bDoNotActivateOnFallEntry      = bDoNotActivateOnFallEntry;
+			Registration.MinimumVerticalVelocityAllowed = MinimumVerticalVelocityAllowed;
+			RegisteredTriggerId                         = UYanWorldTriggerSubsystem::RegisterLaunchPad(this, Sphere, Registration);
+
+			if (RegisteredTriggerId != 0)
+			{
+				Sphere.OnComponentBeginOverlap.AddUFunction(this, n"HandleBeginOverlap");
+				UYanWorldTriggerSubsystem Triggers = UYanWorldTriggerSubsystem::Get();
+				if (HasAuthority() && Triggers != nullptr)
+				{
+					Triggers.OnLaunchApplied.AddUFunction(this, n"HandleLaunchApplied");
+				}
+			}
+		}
+	}
+
+	UFUNCTION(BlueprintOverride)
+	void EndPlay(EEndPlayReason EndPlayReason)
+	{
+		if (RegisteredTriggerId != 0)
+		{
+			USphereComponent Sphere = USphereComponent::Get(this);
+			if (Sphere != nullptr)
+			{
+				Sphere.OnComponentBeginOverlap.Unbind(this, n"HandleBeginOverlap");
+			}
+			UYanWorldTriggerSubsystem Triggers = UYanWorldTriggerSubsystem::Get();
+			if (HasAuthority() && Triggers != nullptr)
+			{
+				Triggers.OnLaunchApplied.Unbind(this, n"HandleLaunchApplied");
+			}
+			UYanWorldTriggerSubsystem::UnregisterTrigger(this);
+			RegisteredTriggerId = 0;
 		}
 	}
 	//~End AActor Interface
@@ -130,8 +169,13 @@ class AYanLauncherActor : AActor
 	private void HandleBeginOverlap(UPrimitiveComponent OverlappedComponent, AActor OtherActor,
 	UPrimitiveComponent OtherComp, int OtherBodyIndex, bool bFromSweep, const FHitResult&in Hit)
 	{
+		if (RegisteredTriggerId == 0)
+		{
+			return;
+		}
+
 		APawn OtherPawn = Cast<APawn>(OtherActor);
-		if (OtherPawn == nullptr || Cast<AAIController>(OtherPawn.Controller) != nullptr)
+		if (OtherPawn == nullptr || !OtherPawn.IsLocallyControlled() || Cast<AAIController>(OtherPawn.Controller) != nullptr)
 		{
 			return;
 		}
@@ -147,47 +191,20 @@ class AYanLauncherActor : AActor
 			return;
 		}
 
-		// 意图只能由本地受控端写进输入包；远端玩家的弹射由其自己的输入包送达，服务器不替它施力
-		if (OtherPawn.IsLocallyControlled())
+		UWorldTriggerInputComponent TriggerInput = UWorldTriggerInputComponent::FindOrAdd(OtherPawn);
+		if (TriggerInput != nullptr)
 		{
-			UWorldTriggerInputComponent TriggerInput = UWorldTriggerInputComponent::FindOrAdd(OtherPawn);
-			if (TriggerInput != nullptr)
-			{
-				TriggerInput.RequestLaunch(ComputeLaunchVelocity(OtherPawn.GetActorForwardVector()));
-			}
-
-			YanGameplayCue::ExecuteGameplayCuePredicted(OtherPawn, ActivateCueTag, MakeActivateCueParameters(OtherPawn));
-		}
-
-		if (HasAuthority())
-		{
-			ExecuteActivateCue(OtherPawn);
+			TriggerInput.RequestLaunch(RegisteredTriggerId);
 		}
 	}
 
-	private FVector ComputeLaunchVelocity(FVector PawnForward) const
+	UFUNCTION()
+	private void HandleLaunchApplied(APawn TargetPawn, int TriggerId, int RequestId)
 	{
-		if (LaunchMode == EYanLauncherMode::Up)
+		if (!HasAuthority() || TriggerId != RegisteredTriggerId || RequestId <= 0 || TargetPawn == nullptr)
 		{
-			return FVector(PawnForward.X, PawnForward.Y, UpOverride);
+			return;
 		}
-
-		if (!bUseTarget)
-		{
-			return FVector(PawnForward.X, PawnForward.Y, UpOverride) * Multiplier;
-		}
-
-		// 由落点反算：水平速度与距离成正比，竖直速度按高度取值并限幅
-		const float HorizontalSpeed = Target.Size2D() * 2.1f;
-		const float VerticalSpeed   = Math::Clamp(Target.Z * 2.0f, 250.0f, 850.0f);
-		const FVector LaunchVelocity(PawnForward.X * HorizontalSpeed, PawnForward.Y * HorizontalSpeed, VerticalSpeed);
-
-		return LaunchVelocity.GetClampedToMaxSize(12000.0f);
-	}
-
-	// 服务器多播给旁观者的那份；本地受控端的预测份在重叠回调里直接执行
-	private void ExecuteActivateCue(APawn TargetPawn)
-	{
 		UAbilitySystemComponent TargetASC = UVerbMessageHelpers::GetAbilitySystemComponentFromObject(TargetPawn);
 		if (TargetASC == nullptr || !ActivateCueTag.IsValid())
 		{
@@ -200,6 +217,8 @@ class AYanLauncherActor : AActor
 	private FGameplayCueParameters MakeActivateCueParameters(APawn TargetPawn)
 	{
 		FGameplayCueParameters CueParams;
+		// 兼容现有 Cue 处理器：使用允许本地受控 Pawn 播放的标记；此处没有预测副本。
+		CueParams.RawMagnitude = 1.0f;
 		CueParams.Location     = GetActorLocation();
 		CueParams.EffectCauser = this;
 		CueParams.Instigator   = TargetPawn;

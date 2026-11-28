@@ -1,18 +1,9 @@
-/**
- * UAS_CharacterWallGrind — 贴墙摩擦推进输入技能（按住维持）
- *
- * 本技能只做两件事：在 game thread 扫出贴墙折线，再把推进意图与折线写进输入命令包，
- * 实际位移由 sim 侧 UChaosCharacterWallGrindCheck 与 FYanLayeredMove_WallGrind 完成。
- * 折线只在此处扫一次并上传，服务器不重扫——沿墙扫描依赖 game-thread 的碰撞场景，
- * 两端各扫一次不保证得到同一条曲线，推进轨迹会就此分歧。
- *
- * 推进意图是持续标志而非脉冲：服务器须在 game thread 采样到它才能对被推方下发效果，
- * 而 game tick 与仿真 tick 并非一一对应，脉冲会被漏掉。重复入队由 sim 侧按标签判重。
- *
- * 发起条件目前以「水平速度达阈值」近似撞击途中的状态，与贴身抓取同一口径。
- */
+/** 贴墙摩擦推进输入技能。客户端仅上报按住意图，服务器在授权期间寻找目标并调度双方。 */
 class UAS_CharacterWallGrind : UMoverInputAbility
 {
+	default InputAuthTag = GameplayTags::Mover_Auth_WallGrind;
+	default MaxAuthorizedDurationSeconds = 8.5f;
+
 	/** 目标搜索半径（cm） */
 	UPROPERTY(EditDefaultsOnly, Category = "WallGrind", meta = (ClampMin = "0", ForceUnits = "cm"))
 	float SearchRadius = 400.f;
@@ -45,97 +36,77 @@ class UAS_CharacterWallGrind : UMoverInputAbility
 	UPROPERTY(EditDefaultsOnly, Category = "WallGrind", meta = (ClampMin = "0"))
 	float Deceleration = 900.f;
 
-	/** 折线点数上限，受输入包上限（16）收紧 */
+	/** 折线点数上限（最多 16 点） */
 	UPROPERTY(EditDefaultsOnly, Category = "WallGrind", meta = (ClampMin = "2", ClampMax = "16"))
 	int32 MaxPathPoints = 12;
 
-	/**
-	 * 命中至双方一同起滑之间的定格时长（毫秒）。
-	 * 须大于「推进意图上传服务器 + 被推方效果下发回来」的往返耗时，否则被推方的效果
-	 * 尚未生效，共同的起滑时刻已过，双方沿折线的进度就此错开且不再收敛。
-	 */
+	/** 命中至开始沿墙滑行之间的定格时长（毫秒）。 */
 	UPROPERTY(EditDefaultsOnly, Category = "WallGrind", meta = (ClampMin = "0", ForceUnits = "ms"))
 	float GrindDelayMs = 400.f;
 
-	// 推进期间持续为真，随每帧输入上传；松手即落回 false，推进效果据此自行终结
-	private bool bGrindActive = false;
-	private TArray<FVector> PendingPath;
-	private float PendingEntrySpeed = 0.f;
-	private float64 PendingGrindStartSimTimeMs = 0.0;
+	/** 被推方短暂眩晕；留空不施加眩晕。 */
+	UPROPERTY(EditDefaultsOnly, Category = "WallGrind|Effects")
+	TSubclassOf<UGameplayEffect> StunEffect;
+
+	/** 被推方的持续抓取 GE；未配置时由会话维持 Status.Grabbed。 */
+	UPROPERTY(EditDefaultsOnly, Category = "WallGrind|Effects")
+	TSubclassOf<UGameplayEffect> GrabbedEffect;
+
+	private bool bGrindHeld = false;
 
 	//~Begin UMoverInputAbility Interface
 	UFUNCTION(BlueprintOverride)
 	void ActivateAbility()
+	{
+		APawn OwnerPawn = CachedMoverComp != nullptr ? Cast<APawn>(CachedMoverComp.GetOwner()) : nullptr;
+		bGrindHeld = OwnerPawn != nullptr && OwnerPawn.IsLocallyControlled();
+	}
+
+	UFUNCTION(BlueprintOverride)
+	void OnServerInputWindowOpened()
 	{
 		if (CachedMoverComp == nullptr)
 		{
 			return;
 		}
 
-		// 此处读的是 game-thread 缓存态，只用于滤掉明显无效的按键；
-		// 权威判定由 UChaosCharacterWallGrindCheck 的挂载模式保证
-		if (CachedMoverComp.GetVelocity().Size2D() < MinImpactSpeed)
+		APawn OwnerPawn = Cast<APawn>(CachedMoverComp.GetOwner());
+		if (OwnerPawn == nullptr || !OwnerPawn.HasAuthority())
 		{
 			return;
 		}
 
-		// 折线自被推方位置探墙：墙在被推方的另一侧，故须先确定推的是谁
-		FVector AnchorPoint;
-		APawn Target = MoverTargeting::FindClinchTarget(CachedMoverComp, SearchRadius, ImpactHalfAngle, 0.f, AnchorPoint);
-		if (Target == nullptr)
-		{
-			return;
-		}
-
-		TArray<FVector> Path;
-		float32 EntrySpeed = 0.f;
-		if (!MoverTargeting::TraceWallGrindPath(CachedMoverComp,
-		                                             Target.GetActorLocation(),
-		                                             WallProbeDistance,
-		                                             PairSeparation,
-		                                             PathStepDistance,
-		                                             Deceleration,
-		                                             MaxPathPoints,
-		                                             Path,
-		                                             EntrySpeed))
-		{
-			return;
-		}
-
-		// 起滑时刻在此一次取定并随输入上传，被推方的效果取同一值，双方才能同时起滑。
-		// BaseSimTimeMs 处于服务器仿真时间轴，客户端预测时亦在同一轴上，两端可比
-		PendingGrindStartSimTimeMs = CachedMoverComp.GetLastTimeStep().BaseSimTimeMs + float64(GrindDelayMs);
-		PendingPath = Path;
-		PendingEntrySpeed = EntrySpeed;
-		bGrindActive = true;
+		MoverTargeting::OpenWallGrindWindow(CachedMoverComp,
+			SearchRadius, ImpactHalfAngle, MinImpactSpeed, WallProbeDistance, PairSeparation,
+			PathStepDistance, Deceleration, MaxPathPoints, GrindDelayMs, StunEffect, GrabbedEffect);
 	}
 
 	UFUNCTION(BlueprintOverride)
 	void ProduceMoverInput(UMoverComponent MoverComp, int32 SimTimeMs, FMoverInputCmdContext& InputCmd)
 	{
 		FYanCharacterInputs YanInputs = MoverData::GetOrAddYanInputs(InputCmd);
-		YanInputs.bWantsToWallGrind = bGrindActive;
-		if (bGrindActive)
-		{
-			// 折线在整个推进期间持续上传：服务器要在意图的上升沿采样到它才能构造被推方的效果，
-			// 而发起端无从得知服务器是哪一帧采的样
-			YanInputs.WallGrindPath = PendingPath;
-			YanInputs.WallGrindEntrySpeed = PendingEntrySpeed;
-			YanInputs.WallGrindStartSimTimeMs = PendingGrindStartSimTimeMs;
-		}
-
-		// 挣脱位归被推方的技能独占：双方同帧写同一字段会互相覆盖，
-		// 发起方的解除因而改由推进意图落回 false 表达
+		YanInputs.bWantsToWallGrind = bGrindHeld;
 		MoverData::CommitYanInputs(InputCmd, YanInputs);
 	}
 
 	UFUNCTION(BlueprintOverride)
 	void InputReleased()
 	{
-		// 技能结束不注销 InputProducer（注销只发生在移除技能时），
-		// 落回 false 的意图仍会随随后的每一帧上传，推进效果据此终结
-		bGrindActive = false;
 		EndAbility();
+	}
+
+	UFUNCTION(BlueprintOverride)
+	void OnEndAbility(bool bWasCancelled)
+	{
+		bGrindHeld = false;
+		MoverTargeting::CloseWallGrindWindow(CachedMoverComp);
+	}
+
+	UFUNCTION(BlueprintOverride)
+	void OnMoverComponentSet(UMoverComponent OldMoverComp, UMoverComponent NewMoverComp)
+	{
+		bGrindHeld = false;
+		MoverTargeting::CloseWallGrindWindow(OldMoverComp);
 	}
 	//~End UMoverInputAbility Interface
 }

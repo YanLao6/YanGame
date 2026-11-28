@@ -59,7 +59,7 @@ void UMoverDataLibrary::CommitYanInputs(FMoverInputCmdContext& InputCmd, const F
 	Stored                      = Inputs;
 }
 
-bool UMoverDataLibrary::GetFatigueEntry(const UMoverComponent* MoverComp, EYanFatigueChannel Channel, FYanFatigueEntry& OutEntry)
+bool UMoverDataLibrary::GetFatigueEntry(const UMoverComponent* MoverComp, const FGameplayTag Channel, FYanFatigueEntry& OutEntry)
 {
 	if (!MoverComp)
 	{

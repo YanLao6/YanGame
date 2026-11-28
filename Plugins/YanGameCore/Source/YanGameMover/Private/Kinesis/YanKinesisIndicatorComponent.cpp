@@ -3,6 +3,7 @@
 #include "Kinesis/YanKinesisProjection.h"
 #include "Kinesis/YanKinesisRegistrySubsystem.h"
 #include "Kinesis/YanKinesisTargetComponent.h"
+#include "MoverLibrary/MoverTargetingLibrary.h"
 #include "IndicatorSystem/IndicatorDescriptor.h"
 #include "IndicatorSystem/IndicatorManagerComponent.h"
 #include "Components/SceneComponent.h"
@@ -83,7 +84,9 @@ void UYanKinesisIndicatorComponent::RefreshIndicators()
 			continue;
 		}
 
-		if (IsOnScreen(OwningController, ViewLocation, ViewForward, Anchor->GetComponentLocation(), ViewportSize, MarginPixels))
+		const FVector AnchorLocation = Anchor->GetComponentLocation();
+		if (IsOnScreen(OwningController, ViewLocation, ViewForward, AnchorLocation, ViewportSize, MarginPixels)
+		    && UMoverTargetingLibrary::HasLineOfSightToTarget(OwnerPawn, ViewLocation, Candidate->GetOwner(), AnchorLocation))
 		{
 			DesiredTargets.Add(Candidate);
 		}

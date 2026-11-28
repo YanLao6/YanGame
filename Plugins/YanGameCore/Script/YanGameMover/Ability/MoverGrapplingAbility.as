@@ -11,24 +11,18 @@
  *       由 OnEndAbility 统一销毁 Projectile 并重置状态。
  *       ProduceMoverInput 内裁定的结束只登记请求，实际结束推迟一帧，原因见 RequestEndAbility。
  *
- * 本技能只写输入、不直接切换模式：每帧向 FYanCharacterInputs 写入牵引意图与汇合点。
- * 发起者一侧的进入由 UChaosGrapplingEnterCheck、退出由 UChaosGrapplingExitCheck
- * 在 sim 内依据牵引意图与输入视角 Yaw 对称裁决，保证服务器 re-simulation 与客户端一致。
+ * 本地钩头的命中用于预测发起者牵引。服务器用自己生成的钩头确认首次命中，
+ * 由 UYanGrappleAuthorityComponent 计算双方牵引，并把发起者的结果交给仿真。
  *
- * 钩住 Pawn 时谁动由双方的离地状态裁定：站在地上的一方被悬空的一方钩住时不动，
- * 同为地面或同为空中则双方向中点靠拢。裁定逐帧重做，离地状态中途变化即改变牵引走向。
- * 被钩者一侧的牵引走不了输入包（其输入包只有它自己的本地端能写），
- * 改由服务器的 UYanGrappleAuthorityComponent 读 bGrapplePullsTarget 后下发。
- *
- * 双方须同时起动，故发起者的牵引在钩中 Pawn 时延后 TargetPullSyncDelayMs：
- * 发起者这一侧本地预测、当帧即生效，被钩者那一侧却要先上传服务器再下发回来。
- * 不等这一段，发起者会先动，双方看上去不是被同一根绳子拽着。
- * 该判定在 game thread 做即可——判定结果由 bIsGrapplingActive 这个位本身上传，
- * 服务器重放读到的是同一个值，无须像贴身抓取那样再上传一个共同时刻。
+ * 钩住 Pawn 时，双方的离地状态决定谁动。地面与空中各一方时只拉空中的一方，
+ * 同在地面或空中时双方朝中点靠拢。双方互拉时发起者延后 TargetPullSyncDelayMs，
+ * 给被钩者留出接收服务端牵引的时间。
  */
 class UMoverGrapplingAbility : UMoverInputAbility
 {
 	default AbilityTags.AddTag(GameplayTags::Ability_Mover_Grappling);
+	default InputAuthTag = GameplayTags::Mover_Auth_Grapple;
+	default MaxAuthorizedDurationSeconds = 4.5f;
 
 	/** 钩锁头 Actor 类（须在 Blueprint 子类中指定） */
 	UPROPERTY(EditDefaultsOnly, Category = "Yan|Mover|Grappling")
@@ -58,6 +52,7 @@ class UMoverGrapplingAbility : UMoverInputAbility
 	private bool               bEndRequested          = false;
 	private FVector            AnchorPoint;
 	private AYanHookProjectile PendingProjectile      = nullptr;
+	private UYanGrappleAuthorityComponent ServerGrapple = nullptr;
 	// SimTimeMs 是帧步长（DeltaTimeMS）而非绝对时间戳，须自行累加
 	private float              HookedTimeAccumSeconds = 0.f;
 
@@ -104,11 +99,8 @@ class UMoverGrapplingAbility : UMoverInputAbility
 		HookedMoverComp        = nullptr;
 		SelfPullStartSimTimeMs = -1.0;
 
-		// 投射物为本地受控端的 cosmetic + 命中探测器；服务器不 spawn，
-		// 仅依据复制来的输入（bIsGrapplingActive + GrappleAnchorPoint）驱动钩锁模式。
-		// 非本地受控端保持技能激活，由复制输入与 EndAbility 复制驱动生命周期。
 		APawn OwnerPawn = Cast<APawn>(CachedMoverComp != nullptr ? CachedMoverComp.GetOwner() : nullptr);
-		if (OwnerPawn == nullptr || !OwnerPawn.IsLocallyControlled())
+		if (OwnerPawn == nullptr || (!OwnerPawn.HasAuthority() && !OwnerPawn.IsLocallyControlled()))
 		{
 			return;
 		}
@@ -125,6 +117,20 @@ class UMoverGrapplingAbility : UMoverInputAbility
 				if (Projectile != nullptr)
 				{
 					PendingProjectile = Projectile;
+					if (OwnerPawn.HasAuthority())
+					{
+						ServerGrapple = UYanGrappleAuthorityComponent::TrackServerProjectile(Projectile, MaxGrapplingDurationSeconds, TargetPullSyncDelayMs * 0.001f);
+						if (ServerGrapple == nullptr)
+						{
+							EndAbility();
+							return;
+						}
+						// 技能拥有者已经生成预测钩头，避免向它复制第二枚。
+						if (!OwnerPawn.IsLocallyControlled())
+						{
+							Projectile.SetReplicates(false);
+						}
+					}
 					Projectile.OnHookHit.AddUFunction(this, n"HandleHookHit");
 					Projectile.OnHookMissed.AddUFunction(this, n"HandleHookMissed");
 					Projectile.Launch(CameraForward, HookTravelSpeed);
@@ -140,6 +146,11 @@ class UMoverGrapplingAbility : UMoverInputAbility
 	UFUNCTION(BlueprintOverride)
 	void OnEndAbility(bool bWasCancelled)
 	{
+		if (IsValid(ServerGrapple))
+		{
+			ServerGrapple.StopTrackingProjectile(PendingProjectile);
+			ServerGrapple = nullptr;
+		}
 		if (PendingProjectile != nullptr && IsValid(PendingProjectile))
 		{
 			PendingProjectile.DestroyActor();

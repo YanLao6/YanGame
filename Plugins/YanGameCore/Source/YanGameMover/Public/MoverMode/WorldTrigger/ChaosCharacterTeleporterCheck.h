@@ -8,16 +8,14 @@
 
 #define UE_API YANGAMEMOVER_API
 
+struct FYanWorldTeleportEffect;
+struct FWorldTriggerInputs;
+class UYanChaosMoverSimulation;
+
 /**
- * UChaosCharacterTeleporterCheck - 传送门：把角色传送到输入包给出的位姿，并可选覆盖出口速度。
+ * UChaosCharacterTeleporterCheck - 传送门：校验角色确实处于入口门范围内，并按登记快照计算出口位姿与速度。
  *
- * 由 FWorldTriggerInputs::bWantsWorldTeleport 触发，位姿与出口速度取自输入包——
- * 传送门是静态 Actor，两端算出的目标一致，服务器只需按包执行。
- * 效果为 FYanWorldTeleportEffect，在 sim 内以可回滚方式入队；目标点被占据时由 CanTeleport 拒绝，
- * 角色原地不动、出口速度也不施加。效果同时把请求序号记进 FYanWorldTriggerState，
- * 同一份输入包被多个物理步复用时不再重复触发。
- *
- * 挂在 MoverComponent 的全局 Transitions 上，任何模式下踩门都生效。
+ * 输入包提供入口 ID 与请求序号。仿真根据登记快照和同步状态裁决入门侧、出口与传送位姿。
  */
 UCLASS(MinimalAPI, Blueprintable, BlueprintType, EditInlineNew, DefaultToInstanced)
 class UChaosCharacterTeleporterCheck : public UChaosMovementModeTransition
@@ -35,6 +33,15 @@ public:
 	UE_API virtual FTransitionEvalResult Evaluate_Implementation(const FSimulationTickParams& Params) const override;
 	UE_API virtual void Trigger_Implementation(const FSimulationTickParams& Params) override;
 	//~End UBaseMovementModeTransition Interface
+
+	/** 在 Transition 求值前登记入口附近的新请求，供物理入门稍晚的仿真步使用。 */
+	static void UpdatePendingRequest(const UYanChaosMoverSimulation& Simulation, const FMoverTimeStep& TimeStep,
+		const FWorldTriggerInputs* Inputs, FMoverSyncState& SyncState);
+
+private:
+	friend class FYanWorldTriggerSecurityTest;
+
+	bool ResolveTeleport(const FSimulationTickParams& Params, FYanWorldTeleportEffect& OutEffect) const;
 };
 
 #undef UE_API

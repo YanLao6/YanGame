@@ -8,19 +8,7 @@
 
 #define UE_API YANGAMEMOVER_API
 
-/**
- * UChaosCharacterWallGrindCheck - 贴墙摩擦推进的发起端入口，把角色送上预扫描的折线并沿其滑行。
- *
- * 由输入包的持续标志 FYanCharacterInputs::bWantsToWallGrind 触发，折线、沿墙初速与共同起滑时刻
- * 均直接取自输入包——折线来自一次沿墙扫描，两端各自重扫不保证得到同一条曲线，
- * 故与瞬移同一契约：只信任发起端上传的几何量。
- *
- * 仅服务发起方。被推方的同名效果由服务器经 sim action 下发，不经过本 Transition，
- * 因而此处入队的效果既不接管朝向也不可挣脱。
- *
- * 上传的折线取的是发起方的行进位置，故此处的路径偏移为零；被推方紧贴墙面的偏移
- * 由服务器在下发时按其权威位置定出。
- */
+/** 保留既有 Mover 资产的贴墙推进调参；物理 Transition 不再发起推进。 */
 UCLASS(MinimalAPI, Blueprintable, BlueprintType, EditInlineNew, DefaultToInstanced)
 class UChaosCharacterWallGrindCheck : public UChaosMovementModeTransition
 {
@@ -56,6 +44,57 @@ public:
 	/** 推进效果的存续上限（毫秒），到期强制解除以免异常状态下被永久锁住 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "WallGrind", meta = (ClampMin = "100", ForceUnits = "ms"))
 	float MaxDurationMs = 8000.f;
+
+	/** 允许发起贴墙推进的最小水平速度（cm/s） */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "WallGrind|Security", meta = (ClampMin = "0", ForceUnits = "cm/s"))
+	float MinImpactSpeed = 650.f;
+
+	/** 沿墙初速的绝对硬上限（cm/s） */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "WallGrind|Security", meta = (ClampMin = "100", ForceUnits = "cm/s"))
+	float MaxEntrySpeed = 3000.f;
+
+	/** 允许上传初速相对本帧权威水平速度的比例宽限（合法投影速度不大于合速度，留容差吸收帧间偏差） */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "WallGrind|Security", meta = (ClampMin = "1.0"))
+	float EntrySpeedSlackRatio = 1.15f;
+
+	/** 允许上传初速相对本帧权威水平速度的固定宽限（cm/s） */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "WallGrind|Security", meta = (ClampMin = "0", ForceUnits = "cm/s"))
+	float EntrySpeedFlatSlack = 100.f;
+
+	/** 折线首点相对角色当前位置的最大水平距离（cm） */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "WallGrind|Security", meta = (ClampMin = "50", ForceUnits = "cm"))
+	float MaxStartOffset2D = 650.f;
+
+	/** 折线首点相对角色当前位置的最大高度差（cm） */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "WallGrind|Security", meta = (ClampMin = "10", ForceUnits = "cm"))
+	float MaxStartVerticalOffset = 220.f;
+
+	/** 相邻折线点之间的最大步长（cm），防止伪造跨图大折线段 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "WallGrind|Security", meta = (ClampMin = "20", ForceUnits = "cm"))
+	float MaxSegmentLength = 300.f;
+
+	/** 折线各点相对首点的最大高度漂移（cm）：贴墙折线限定在水平面，阻断空中爬升飞行 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "WallGrind|Security", meta = (ClampMin = "1", ForceUnits = "cm"))
+	float MaxPathHeightDrift = 25.f;
+
+	/** 折线总弧长上限（cm） */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "WallGrind|Security", meta = (ClampMin = "100", ForceUnits = "cm"))
+	float MaxTotalPathLength = 2800.f;
+
+	/** 共同起滑时刻允许的最大悬停延迟（毫秒），阻断伪造极大时间戳空中滞空 8 秒 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "WallGrind|Security", meta = (ClampMin = "0", ForceUnits = "ms"))
+	float MaxGrindDelayMs = 600.f;
+
+	/** 物理线程复核折线旁存在实体墙面的球探测半径（cm） */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "WallGrind|Security", meta = (ClampMin = "0", ForceUnits = "cm"))
+	float WallVerifyRadius = 350.f;
+
+	/** 物理线程复核附近存在被推目标 Pawn 的球探测半径（cm） */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "WallGrind|Security", meta = (ClampMin = "0", ForceUnits = "cm"))
+	float PawnVerifyRadius = 550.f;
+
+	/** 校验游戏线程扫描的折线，或自治代理预测所用的同类数据。 */
+	UE_API bool CanStartWallGrind(const FVector& Location, const FVector& Velocity, const TArray<FVector>& Path, float EntrySpeed) const;
 
 	//~Begin UBaseMovementModeTransition Interface
 	/** 输入包请求推进且折线有效时切换到 TransitionToMode */

@@ -31,6 +31,18 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category = "Yan|Mover|Grappling")
 	FName TransitionToMode = FName("Grappling");
 
+	/** 允许发起钩锁的最大距离（cm），匹配钩头射程加网络插值容差 */
+	UPROPERTY(EditDefaultsOnly, Category = "Yan|Mover|Grappling", meta = (ClampMin = "100", ForceUnits = "cm"))
+	float MaxHookDistance = 3800.f;
+
+	/** 单次钩锁会话允许的最长持续时间（毫秒），超时禁止继续重入 */
+	UPROPERTY(EditDefaultsOnly, Category = "Yan|Mover|Grappling", meta = (ClampMin = "100", ForceUnits = "ms"))
+	float MaxGrapplingDurationMs = 2100.f;
+
+	/** 物理线程复核钩点附近是否存在实体几何或 Pawn 的探测半径（cm） */
+	UPROPERTY(EditDefaultsOnly, Category = "Yan|Mover|Grappling", meta = (ClampMin = "10", ForceUnits = "cm"))
+	float HookSurfaceVerifyRadius = 300.f;
+
 	//~Begin UBaseMovementModeTransition Interface
 	/** 牵引意图有效且钩子在有效方向范围内时切换到 TransitionToMode。 */
 	UE_API virtual FTransitionEvalResult Evaluate_Implementation(const FSimulationTickParams& Params) const override;

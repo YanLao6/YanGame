@@ -4,6 +4,8 @@
 #include "Kinesis/YanKinesisRegistrySubsystem.h"
 #include "Kinesis/YanKinesisTargetComponent.h"
 #include "MoverLibrary/MoverGameplayLibrary.h"
+#include "MoverLibrary/MoverTargetingLibrary.h"
+#include "Security/YanMoverAbilityAuth.h"
 #include "AbilitySystemComponent.h"
 #include "MoverComponent.h"
 #include "MoverDataModelTypes.h"
@@ -31,6 +33,12 @@ namespace
 		static const FGameplayTag Tag = FGameplayTag::RequestGameplayTag(TEXT("Event.Kinesis.Modifier.Pull"));
 		return Tag;
 	}
+
+	FVector ResolveTargetAnchorLocation(const UYanKinesisTargetComponent* TargetComponent, const AActor* TargetActor)
+	{
+		const USceneComponent* Anchor = TargetComponent ? TargetComponent->ResolveAnchorComponent() : nullptr;
+		return Anchor ? Anchor->GetComponentLocation() : TargetActor->GetActorLocation();
+	}
 }
 
 UYanKinesisAbility::UYanKinesisAbility(const FObjectInitializer& Initializer)
@@ -44,17 +52,59 @@ void UYanKinesisAbility::ActivateAbility(const FGameplayAbilitySpecHandle Handle
 {
 	Super::ActivateAbility(Handle, ActorInfo, ActivationInfo, TriggerEventData);
 
+	FYanKinesisIntent Intent;
+	TSharedPtr<FYanMoverAbilityAuth> Authorization;
+	if (ActorInfo && ActorInfo->IsNetAuthority())
+	{
+		Intent = DecodeIntent(TriggerEventData);
+		Authorization = ReserveExecutionOnServer(Intent);
+		if (!Authorization)
+		{
+			EndAbility(Handle, ActorInfo, ActivationInfo, true, true);
+			return;
+		}
+	}
+
+	const bool bCommitted = CommitAbility(Handle, ActorInfo, ActivationInfo);
+	if (Authorization)
+	{
+		Authorization->FinishKinesisExecution(bCommitted, MinActivationIntervalSeconds);
+	}
+	if (!bCommitted)
+	{
+		EndAbility(Handle, ActorInfo, ActivationInfo, true, true);
+		return;
+	}
+	if (Authorization)
+	{
+		ApplyKinesisToTargets(Intent);
+	}
+
 	if (ActorInfo && ActorInfo->IsLocallyControlled())
 	{
 		PlayLocalFeedback();
 	}
 
-	if (ActorInfo && ActorInfo->IsNetAuthority())
+	EndAbility(Handle, ActorInfo, ActivationInfo, /*bReplicateEndAbility=*/true, /*bWasCancelled=*/false);
+}
+
+TSharedPtr<FYanMoverAbilityAuth> UYanKinesisAbility::ReserveExecutionOnServer(const FYanKinesisIntent& Intent) const
+{
+	AActor* Avatar = GetAvatarActorFromActorInfo();
+	const UWorld* World  = Avatar ? Avatar->GetWorld() : nullptr;
+	if (!Avatar || !World)
 	{
-		ApplyKinesisToTargets(DecodeIntent(TriggerEventData));
+		return nullptr;
 	}
 
-	EndAbility(Handle, ActorInfo, ActivationInfo, /*bReplicateEndAbility=*/true, /*bWasCancelled=*/false);
+	UYanMoverSecuritySubsystem* SecuritySubsystem = World->GetSubsystem<UYanMoverSecuritySubsystem>();
+	if (!SecuritySubsystem)
+	{
+		return nullptr;
+	}
+
+	const TSharedPtr<FYanMoverAbilityAuth> Auth = SecuritySubsystem->FindOrCreateAuth(Avatar);
+	return Auth && Auth->ReserveKinesisExecution(bRequireControlSession, Intent.bFromSession) ? Auth : nullptr;
 }
 
 void UYanKinesisAbility::ApplyKinesisToTargets(const FYanKinesisIntent& Intent)
@@ -94,11 +144,43 @@ void UYanKinesisAbility::ApplyKinesisToTargets(const FYanKinesisIntent& Intent)
 		GatherTargetsInCone(OwnerPawn, ViewLocation, ViewForward, Targets);
 	}
 
+	if (Intent.Destination)
+	{
+		UYanKinesisRegistrySubsystem* Registry = UYanKinesisRegistrySubsystem::Get(OwnerPawn);
+		if (!Registry || !IsValid(Intent.Destination) || Intent.Destination == OwnerPawn)
+		{
+			return;
+		}
+
+		TArray<UYanKinesisTargetComponent*> Candidates;
+		Registry->GatherCandidates(OwnerPawn, ViewLocation, MaxDistance, Candidates);
+		const bool bVisibleCandidate = Candidates.ContainsByPredicate([&](const UYanKinesisTargetComponent* Candidate)
+		{
+			return Candidate->GetOwner() == Intent.Destination
+				&& UMoverTargetingLibrary::HasLineOfSightToTarget(OwnerPawn, ViewLocation, Intent.Destination,
+					ResolveTargetAnchorLocation(Candidate, Intent.Destination));
+		});
+		if (!bVisibleCandidate)
+		{
+			return;
+		}
+	}
+
 	for (AActor* Target : Targets)
 	{
-		const FVector Velocity = Intent.Destination
-		                             ? ResolveVelocityTowardDestination(Target->GetActorLocation(), Intent.Destination)
-		                             : ComputeVelocityForTarget(Target->GetActorLocation(), ViewLocation, AimIntentDirection, Intent.RadialSign);
+		FVector Velocity = FVector::ZeroVector;
+		if (Intent.Destination)
+		{
+			if (Intent.Destination == Target)
+			{
+				continue;
+			}
+			Velocity = ResolveVelocityTowardDestination(Target->GetActorLocation(), Intent.Destination);
+		}
+		else
+		{
+			Velocity = ComputeVelocityForTarget(Target->GetActorLocation(), ViewLocation, AimIntentDirection, Intent.RadialSign);
+		}
 
 		if (Velocity.IsNearlyZero())
 		{
@@ -171,8 +253,7 @@ AActor* UYanKinesisAbility::FindKinesisTarget(APawn* OwnerPawn, float MaxDistanc
 			continue;
 		}
 
-		const USceneComponent* Anchor         = Candidate->ResolveAnchorComponent();
-		const FVector          AnchorLocation = Anchor ? Anchor->GetComponentLocation() : TargetActor->GetActorLocation();
+		const FVector AnchorLocation = ResolveTargetAnchorLocation(Candidate, TargetActor);
 
 		// 与指示器共用同一次投影口径，准心压住哪个图标就选中谁
 		FVector2D ScreenPosition = FVector2D::ZeroVector;
@@ -184,6 +265,11 @@ AActor* UYanKinesisAbility::FindKinesisTarget(APawn* OwnerPawn, float MaxDistanc
 		// 取离准心最近者而非最贴合视线者：玩家的选择意图由屏幕上的指示器表达
 		const float ScreenDistSq = FVector2D::DistSquared(ScreenPosition, ScreenCenter);
 		if (ScreenDistSq > MaxScreenDistSq || ScreenDistSq >= BestScreenDistSq)
+		{
+			continue;
+		}
+
+		if (!UMoverTargetingLibrary::HasLineOfSightToTarget(OwnerPawn, ViewLocation, TargetActor, AnchorLocation))
 		{
 			continue;
 		}
@@ -213,6 +299,38 @@ void UYanKinesisAbility::NotifyKinesisControlState(AActor* Target, AActor* InIns
 	}
 }
 
+void UYanKinesisAbility::BeginKinesisControlSession(AActor* InInstigator, const float EngageThresholdSeconds)
+{
+	if (!IsValid(InInstigator) || !InInstigator->HasAuthority())
+	{
+		return;
+	}
+
+	if (UYanMoverSecuritySubsystem* SecuritySubsystem = InInstigator->GetWorld() ? InInstigator->GetWorld()->GetSubsystem<UYanMoverSecuritySubsystem>() : nullptr)
+	{
+		if (const TSharedPtr<FYanMoverAbilityAuth> Auth = SecuritySubsystem->FindOrCreateAuth(InInstigator))
+		{
+			Auth->BeginKinesisSession(EngageThresholdSeconds);
+		}
+	}
+}
+
+void UYanKinesisAbility::EndKinesisControlSession(AActor* InInstigator, const bool bWasCancelled)
+{
+	if (!IsValid(InInstigator) || !InInstigator->HasAuthority())
+	{
+		return;
+	}
+
+	if (const UYanMoverSecuritySubsystem* SecuritySubsystem = InInstigator->GetWorld() ? InInstigator->GetWorld()->GetSubsystem<UYanMoverSecuritySubsystem>() : nullptr)
+	{
+		if (const TSharedPtr<FYanMoverAbilityAuth> Auth = SecuritySubsystem->FindAuth(InInstigator))
+		{
+			Auth->EndKinesisSession(bWasCancelled);
+		}
+	}
+}
+
 void UYanKinesisAbility::GatherTargetsInCone(APawn* OwnerPawn, const FVector& ViewLocation, const FVector& ViewForward, TArray<AActor*>& OutTargets) const
 {
 	UYanKinesisRegistrySubsystem* Registry = UYanKinesisRegistrySubsystem::Get(OwnerPawn);
@@ -228,10 +346,17 @@ void UYanKinesisAbility::GatherTargetsInCone(APawn* OwnerPawn, const FVector& Vi
 
 	for (const UYanKinesisTargetComponent* Candidate : Candidates)
 	{
-		AActor* TargetActor = Candidate->GetOwner();
+		AActor*       TargetActor    = Candidate->GetOwner();
+		const FVector AnchorLocation = ResolveTargetAnchorLocation(Candidate, TargetActor);
 
 		float Alignment = 0.f;
-		if (!EvaluateConeFit(ViewLocation, ViewForward, TargetActor->GetActorLocation(), MaxDistance, CosHalfAngle, Alignment))
+		if (!EvaluateConeFit(ViewLocation, ViewForward, AnchorLocation, MaxDistance, CosHalfAngle, Alignment)
+		    && !EvaluateConeFit(ViewLocation, ViewForward, TargetActor->GetActorLocation(), MaxDistance, CosHalfAngle, Alignment))
+		{
+			continue;
+		}
+
+		if (!UMoverTargetingLibrary::HasLineOfSightToTarget(OwnerPawn, ViewLocation, TargetActor, AnchorLocation))
 		{
 			continue;
 		}
@@ -264,10 +389,18 @@ bool UYanKinesisAbility::AcceptNominatedTarget(const AActor* NominatedTarget, AP
 
 	// 服务器只做宽松的下限校验：它既没有客户端的视口参数，视角还滞后一个 RTT，
 	// 复核的意义在于拦下明显越界的提名，而非复现客户端的选取
-	const float CosHalfAngle = FMath::Cos(FMath::DegreesToRadians(FMath::Min(ConeHalfAngleDegrees + ServerConeSlackDegrees, 180.f)));
+	const float   CosHalfAngle   = FMath::Cos(FMath::DegreesToRadians(FMath::Min(ConeHalfAngleDegrees + ServerConeSlackDegrees, 180.f)));
+	const FVector AnchorLocation = ResolveTargetAnchorLocation(TargetComponent, TargetActor);
 
 	float Alignment = 0.f;
-	if (!EvaluateConeFit(ViewLocation, ViewForward, TargetActor->GetActorLocation(), MaxDistance, CosHalfAngle, Alignment))
+	if (!EvaluateConeFit(ViewLocation, ViewForward, AnchorLocation, MaxDistance, CosHalfAngle, Alignment)
+	    && !EvaluateConeFit(ViewLocation, ViewForward, TargetActor->GetActorLocation(), MaxDistance, CosHalfAngle, Alignment))
+	{
+		return false;
+	}
+
+	// 隔墙不可操控：以服务端权威几何校验视线遮挡，阻断穿墙提名
+	if (!UMoverTargetingLibrary::HasLineOfSightToTarget(OwnerPawn, ViewLocation, TargetActor, AnchorLocation))
 	{
 		return false;
 	}
@@ -314,7 +447,7 @@ FYanKinesisIntent UYanKinesisAbility::DecodeIntent(const FGameplayEventData* Tri
 	{
 		Intent.NominatedTarget = TriggerEventData->Target.Get();
 
-		// 目的地只影响方向、不影响力度，伪造它的收益不超过手势本身能表达的范围，故只做类型判定
+		// 释放时复核目的地的候选资格、距离和视线。
 		Intent.Destination = Cast<AActor>(TriggerEventData->OptionalObject.Get());
 	}
 

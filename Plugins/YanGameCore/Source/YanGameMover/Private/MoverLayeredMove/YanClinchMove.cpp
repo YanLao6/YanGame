@@ -1,6 +1,7 @@
 #include "MoverLayeredMove/YanClinchMove.h"
 
 #include "MoverDataModelTypes.h"
+#include "MoverMode/Grappling/YanGrappleState.h"
 #include "MoverSimulationTypes.h"
 #include "MoverTypes.h"
 #include "YanMoverDataModelTypes.h"
@@ -27,12 +28,15 @@ FYanLayeredMove_Clinch::FYanLayeredMove_Clinch()
 
 bool FYanLayeredMove_Clinch::HasGameplayTag(FGameplayTag TagToFind, bool bExactMatch) const
 {
-	return bExactMatch ? TagToFind.MatchesTagExact(Mover_IsClinched) : TagToFind.MatchesTag(Mover_IsClinched);
+	return !bSessionEnded && (bExactMatch ? TagToFind.MatchesTagExact(Mover_IsClinched) : TagToFind.MatchesTag(Mover_IsClinched));
 }
 
 void FYanLayeredMove_Clinch::GetGameplayTags(FGameplayTagContainer& InOutTags) const
 {
-	InOutTags.AddTag(Mover_IsClinched);
+	if (!bSessionEnded)
+	{
+		InOutTags.AddTag(Mover_IsClinched);
+	}
 }
 
 bool FYanLayeredMove_Clinch::GenerateMove(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, const UMoverComponent* MoverComp, UMoverBlackboard* SimBlackboard, FProposedMove& OutProposedMove)
@@ -43,7 +47,7 @@ bool FYanLayeredMove_Clinch::GenerateMove(const FMoverTickStartData& StartState,
 bool FYanLayeredMove_Clinch::GenerateMove_Async(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, UMoverBlackboard* SimBlackboard, FProposedMove& OutProposedMove)
 {
 	const FMoverDefaultSyncState* SyncState = StartState.SyncState.SyncStateCollection.FindDataByType<FMoverDefaultSyncState>();
-	if (!SyncState)
+	if (bSessionEnded || !SyncState)
 	{
 		return false;
 	}
@@ -54,12 +58,16 @@ bool FYanLayeredMove_Clinch::GenerateMove_Async(const FMoverTickStartData& Start
 		return false;
 	}
 
-	if (bCanBreakFree || bEndOnClinchIntentCleared)
+	if (SessionId == 0 && (bCanBreakFree || bEndOnClinchIntentCleared))
 	{
 		const FYanCharacterInputs* YanInputs = StartState.InputCmd.InputCollection.FindDataByType<FYanCharacterInputs>();
 
-		const bool bBrokeFree   = bCanBreakFree && YanInputs && YanInputs->bWantsToBreakFree;
-		const bool bIntentGone  = bEndOnClinchIntentCleared && (!YanInputs || !YanInputs->bWantsToClinch);
+		// 挣脱须同时满足：眩晕保护窗口已过，且本步为 bWantsToBreakFree 的上升沿（阻止常驻置 true 首帧秒解）
+		const bool bBreakFreeUnlocked = TimeStep.BaseSimTimeMs >= BreakFreeUnlockSimTimeMs;
+		const bool bBreakFreeRising   = YanInputs && YanInputs->bWantsToBreakFree
+		                                && !FYanBreakFreePulseState::WasBreakFreePressedLastStep(StartState.SyncState);
+		const bool bBrokeFree  = bCanBreakFree && bBreakFreeUnlocked && bBreakFreeRising;
+		const bool bIntentGone = bEndOnClinchIntentCleared && (!YanInputs || !YanInputs->bWantsToClinch);
 
 		if (bBrokeFree || bIntentGone)
 		{
@@ -88,6 +96,10 @@ bool FYanLayeredMove_Clinch::GenerateMove_Async(const FMoverTickStartData& Start
 	}
 
 	OutProposedMove.MixMode        = MixMode;
+	if (FMath::IsNearlyZero(ElapsedSinceStartMs))
+	{
+		OutProposedMove.PreferredMode = PreferredClinchMode;
+	}
 	OutProposedMove.LinearVelocity = Velocity;
 
 	if (bControlOrientation)
@@ -172,6 +184,11 @@ FVector FYanLayeredMove_Clinch::ComputeAngularVelocity(const FRotator& CurrentOr
 	return FVector(0.f, 0.f, YawRate);
 }
 
+bool FYanLayeredMove_Clinch::IsFinished(double CurrentSimTimeMs) const
+{
+	return bSessionEnded || Super::IsFinished(CurrentSimTimeMs);
+}
+
 FLayeredMoveBase* FYanLayeredMove_Clinch::Clone() const
 {
 	return new FYanLayeredMove_Clinch(*this);
@@ -185,6 +202,7 @@ void FYanLayeredMove_Clinch::NetSerialize(FArchive& Ar)
 	SerializePackedVector<10, 24>(AnchorLocation, Ar);
 
 	Ar << FallStartSimTimeMs;
+	Ar << BreakFreeUnlockSimTimeMs;
 	Ar << Gravity;
 	Ar << PullDurationMs;
 	Ar << EaseExponent;
@@ -196,6 +214,8 @@ void FYanLayeredMove_Clinch::NetSerialize(FArchive& Ar)
 	Ar.SerializeBits(&bControlOrientation, 1);
 	Ar.SerializeBits(&bCanBreakFree, 1);
 	Ar.SerializeBits(&bEndOnClinchIntentCleared, 1);
+	Ar << PreferredClinchMode << SessionId;
+	Ar.SerializeBits(&bSessionEnded, 1);
 }
 
 UScriptStruct* FYanLayeredMove_Clinch::GetScriptStruct() const
@@ -211,4 +231,59 @@ FString FYanLayeredMove_Clinch::ToSimpleString() const
 void FYanLayeredMove_Clinch::AddReferencedObjects(class FReferenceCollector& Collector)
 {
 	Super::AddReferencedObjects(Collector);
+}
+
+bool FClinchEndEffect::ApplyMovementEffect(FApplyMovementEffectParams& Params, FMoverSyncState& OutputState)
+{
+	FApplyMovementEffectParams_Async AsyncParams{};
+	return ApplyMovementEffect_Async(AsyncParams, OutputState);
+}
+
+bool FClinchEndEffect::ApplyMovementEffect_Async(FApplyMovementEffectParams_Async& Params, FMoverSyncState& OutputState)
+{
+	if (SessionId == 0)
+	{
+		return false;
+	}
+
+	bool bChanged = false;
+	const auto EndMatchingMove = [&](FLayeredMoveBase& Move)
+	{
+		if (Move.GetScriptStruct() == FYanLayeredMove_Clinch::StaticStruct())
+		{
+			auto& ClinchMove = static_cast<FYanLayeredMove_Clinch&>(Move);
+			if (ClinchMove.SessionId == SessionId && !ClinchMove.bSessionEnded)
+			{
+				ClinchMove.bSessionEnded = true;
+				bChanged = true;
+			}
+		}
+	};
+	for (const auto& Moves : {&OutputState.LayeredMoves.GetActiveMoves(), &OutputState.LayeredMoves.GetQueuedMoves()})
+	{
+		for (const TSharedPtr<FLayeredMoveBase>& Move : *Moves)
+		{
+			if (Move)
+			{
+				EndMatchingMove(*Move);
+			}
+		}
+	}
+	return bChanged;
+}
+
+FInstantMovementEffect* FClinchEndEffect::Clone() const
+{
+	return new FClinchEndEffect(*this);
+}
+
+void FClinchEndEffect::NetSerialize(FArchive& Ar)
+{
+	Super::NetSerialize(Ar);
+	Ar << SessionId;
+}
+
+UScriptStruct* FClinchEndEffect::GetScriptStruct() const
+{
+	return StaticStruct();
 }

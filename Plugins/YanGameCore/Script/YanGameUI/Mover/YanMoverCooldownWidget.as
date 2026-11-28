@@ -2,8 +2,8 @@
 struct FYanMoverCooldownEntry
 {
 	/** 冷却所在的疲劳通道 */
-	UPROPERTY(EditAnywhere, Category = "Cooldown")
-	EYanFatigueChannel Channel = EYanFatigueChannel::AirDash;
+	UPROPERTY(EditAnywhere, Category = "Cooldown", meta = (Categories = "Mover.Fatigue"))
+	FGameplayTag FatigueTag;
 
 	/** 就绪时格内显示的名称 */
 	UPROPERTY(EditAnywhere, Category = "Cooldown")
@@ -158,7 +158,7 @@ class UYanMoverCooldownWidget : UYanUserWidget
 			const bool bWasShown = EntryShown[Index];
 
 			FYanFatigueEntry Fatigue;
-			const bool bCooling = MoverComp != nullptr && MoverData::GetFatigueEntry(MoverComp, Entries[Index].Channel, Fatigue);
+			const bool bCooling = MoverComp != nullptr && MoverData::GetFatigueEntry(MoverComp, Entries[Index].FatigueTag, Fatigue);
 			if (bCooling)
 			{
 				EntryShown[Index] = true;

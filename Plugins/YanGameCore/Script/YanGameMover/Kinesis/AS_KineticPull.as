@@ -171,6 +171,12 @@ class UAS_KineticPull : UYanGameplayAbility
 				continue;
 			}
 
+			// 隔墙不可牵引：视野锥筛选之后复核世界几何遮挡
+			if (!MoverTargeting::HasLineOfSightToTarget(Avatar, ViewLocation, PawnActor, PawnActor.GetActorLocation()))
+			{
+				continue;
+			}
+
 			InsertByAlignment(OutTargets, Alignments, PawnActor, Alignment);
 		}
 	}

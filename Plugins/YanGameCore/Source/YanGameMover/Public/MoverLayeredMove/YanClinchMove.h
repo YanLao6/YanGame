@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "InstantMovementEffect.h"
 #include "LayeredMove.h"
 #include "LayeredMoveBase.h"
 #include "NativeGameplayTags.h"
@@ -95,12 +96,25 @@ struct FYanLayeredMove_Clinch : public FLayeredMoveBase
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover)
 	bool bCanBreakFree = false;
 
+	/** 被抓方获准挣脱的最早绝对仿真时刻（毫秒），对应眩晕保护窗口结束时刻；早于此时刻忽略挣脱输入 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover)
+	double BreakFreeUnlockSimTimeMs = 0.0;
+
 	/**
 	 * 发起方专用：抓取意图 FYanCharacterInputs::bWantsToClinch 落回 false 即结束。
 	 * 该意图本就是持续标志，松手即停，无须再为解除单设一个脉冲位。
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover)
 	bool bEndOnClinchIntentCleared = false;
+
+	FName PreferredClinchMode = NAME_None;
+
+	/** 非零表示由服务端成对调度，双方仅接受该会话的结束效果。 */
+	UPROPERTY()
+	uint64 SessionId = 0;
+
+	UPROPERTY()
+	bool bSessionEnded = false;
 
 	//~Begin FLayeredMoveBase Interface
 	virtual bool SupportsAsync() const override { return true; }
@@ -111,6 +125,7 @@ struct FYanLayeredMove_Clinch : public FLayeredMoveBase
 	UE_API virtual bool GenerateMove(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, const UMoverComponent* MoverComp, UMoverBlackboard* SimBlackboard, FProposedMove& OutProposedMove) override;
 	UE_API virtual bool GenerateMove_Async(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, UMoverBlackboard* SimBlackboard, FProposedMove& OutProposedMove) override;
 
+	UE_API virtual bool IsFinished(double CurrentSimTimeMs) const override;
 	UE_API virtual FLayeredMoveBase* Clone() const override;
 	UE_API virtual void NetSerialize(FArchive& Ar) override;
 	UE_API virtual UScriptStruct* GetScriptStruct() const override;
@@ -139,6 +154,30 @@ struct TStructOpsTypeTraits<FYanLayeredMove_Clinch> : public TStructOpsTypeTrait
 	{
 		WithCopy = true
 	};
+};
+
+/** 在同一裁决帧结束指定会话的排队及活跃移动。 */
+USTRUCT()
+struct FClinchEndEffect : public FInstantMovementEffect
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	uint64 SessionId = 0;
+
+	//~Begin FInstantMovementEffect Interface
+	UE_API virtual bool ApplyMovementEffect(FApplyMovementEffectParams& Params, FMoverSyncState& OutputState) override;
+	UE_API virtual bool ApplyMovementEffect_Async(FApplyMovementEffectParams_Async& Params, FMoverSyncState& OutputState) override;
+	UE_API virtual FInstantMovementEffect* Clone() const override;
+	UE_API virtual void NetSerialize(FArchive& Ar) override;
+	UE_API virtual UScriptStruct* GetScriptStruct() const override;
+	//~End FInstantMovementEffect Interface
+};
+
+template <>
+struct TStructOpsTypeTraits<FClinchEndEffect> : public TStructOpsTypeTraitsBase2<FClinchEndEffect>
+{
+	enum { WithCopy = true };
 };
 
 #undef UE_API

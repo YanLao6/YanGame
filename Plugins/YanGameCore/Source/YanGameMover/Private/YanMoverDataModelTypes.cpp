@@ -31,10 +31,33 @@ bool FYanCharacterInputs::NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOu
 	{
 		Ar << GrappleTargetLocation;
 	}
-	// 瞬移终点只在脉冲帧有效，仅此时上传以省去其余帧的带宽
+	if (bWantsToAirDash)
+	{
+		Ar << AirDashRequestId;
+		Ar << AirDashActivationId;
+	}
+	else if (Ar.IsLoading())
+	{
+		AirDashRequestId = 0;
+		AirDashActivationId = 0;
+	}
+	// 脉冲序号与载荷一起传输，其余帧不占额外带宽。
 	if (bWantsToBlink)
 	{
+		Ar << BlinkRequestId;
+		Ar << BlinkActivationId;
 		Ar << BlinkTargetPoint;
+	}
+	else if (Ar.IsLoading())
+	{
+		BlinkRequestId = 0;
+		BlinkActivationId = 0;
+		BlinkTargetPoint = FVector::ZeroVector;
+	}
+	if (Ar.IsLoading())
+	{
+		AuthorizedAirDashDirection.Reset();
+		bHasServerWallGrindInput = false;
 	}
 	// 贴身落位点与下落基准同理，只在脉冲帧有效
 	if (bWantsToClinch)
@@ -42,29 +65,11 @@ bool FYanCharacterInputs::NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOu
 		Ar << ClinchAnchorPoint;
 		Ar << ClinchFallStartSimTimeMs;
 	}
-	if (bWantsToWallGrind)
+	if (Ar.IsLoading())
 	{
-		// 计数先行，发起方停止填充折线后本项退化为一个字节。
-		// 折线点不作量化：本结构参与 ShouldReconcile 比对，有损往返会让两端恒判不等
-		uint8 NumPathPoints = Ar.IsLoading() ? 0 : static_cast<uint8>(FMath::Min(WallGrindPath.Num(), YanMoverInputs::MaxWallGrindPathPoints));
-		Ar << NumPathPoints;
-
-		if (Ar.IsLoading())
-		{
-			WallGrindPath.SetNum(NumPathPoints);
-		}
-		for (uint8 PointIndex = 0; PointIndex < NumPathPoints; ++PointIndex)
-		{
-			Ar << WallGrindPath[PointIndex];
-		}
-		if (Ar.IsLoading() && WallGrindPath.Num() > YanMoverInputs::MaxWallGrindPathPoints)
-		{
-			// 超额的点先读完再丢弃：中途截断会让归档流错位，后续字段一并读坏
-			WallGrindPath.SetNum(YanMoverInputs::MaxWallGrindPathPoints);
-		}
-
-		Ar << WallGrindEntrySpeed;
-		Ar << WallGrindStartSimTimeMs;
+		WallGrindPath.Reset();
+		WallGrindEntrySpeed = 0.f;
+		WallGrindStartSimTimeMs = 0.0;
 	}
 	bOutSuccess = true;
 	return true;
@@ -73,26 +78,6 @@ bool FYanCharacterInputs::NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOu
 UScriptStruct* FYanCharacterInputs::GetScriptStruct() const
 {
 	return StaticStruct();
-}
-
-namespace
-{
-	// 逐点比对折线。与其余几何量一致取容差比较，不用 TArray 的精确相等
-	bool ArePathsEqual(const TArray<FVector>& Lhs, const TArray<FVector>& Rhs)
-	{
-		if (Lhs.Num() != Rhs.Num())
-		{
-			return false;
-		}
-		for (int32 PointIndex = 0; PointIndex < Lhs.Num(); ++PointIndex)
-		{
-			if (!Lhs[PointIndex].Equals(Rhs[PointIndex]))
-			{
-				return false;
-			}
-		}
-		return true;
-	}
 }
 
 bool FYanCharacterInputs::ShouldReconcile(const FMoverDataStructBase& AuthorityState) const
@@ -113,13 +98,12 @@ bool FYanCharacterInputs::ShouldReconcile(const FMoverDataStructBase& AuthorityS
 	       || !FMath::IsNearlyEqual(Auth.GrappleRopeLength, GrappleRopeLength)
 	       // 终点只在脉冲帧上传，其余帧两端各自残留的旧值不具可比性
 	       || (bGrapplePullsTarget && !Auth.GrappleTargetLocation.Equals(GrappleTargetLocation))
-	       || (bWantsToBlink && !Auth.BlinkTargetPoint.Equals(BlinkTargetPoint))
+	       || (bWantsToAirDash && (Auth.AirDashRequestId != AirDashRequestId || Auth.AirDashActivationId != AirDashActivationId))
+	       || (bWantsToBlink && (Auth.BlinkRequestId != BlinkRequestId || Auth.BlinkActivationId != BlinkActivationId
+	                            || !Auth.BlinkTargetPoint.Equals(BlinkTargetPoint)))
 	       || (bWantsToClinch && !Auth.ClinchAnchorPoint.Equals(ClinchAnchorPoint))
 	       || (bWantsToClinch && !FMath::IsNearlyEqual(Auth.ClinchFallStartSimTimeMs, ClinchFallStartSimTimeMs))
-	       || Auth.bWantsToWallGrind != bWantsToWallGrind
-	       || (bWantsToWallGrind && !ArePathsEqual(Auth.WallGrindPath, WallGrindPath))
-	       || (bWantsToWallGrind && !FMath::IsNearlyEqual(Auth.WallGrindEntrySpeed, WallGrindEntrySpeed))
-	       || (bWantsToWallGrind && !FMath::IsNearlyEqual(Auth.WallGrindStartSimTimeMs, WallGrindStartSimTimeMs));
+	       || Auth.bWantsToWallGrind != bWantsToWallGrind;
 }
 
 void FYanCharacterInputs::Interpolate(const FMoverDataStructBase& From, const FMoverDataStructBase& To, float Pct)
@@ -133,6 +117,12 @@ void FYanCharacterInputs::Interpolate(const FMoverDataStructBase& From, const FM
 	bWantsToDetachFromWall         = Src.bWantsToDetachFromWall;
 	bWantsToAirDash                = Src.bWantsToAirDash;
 	bWantsToBlink                  = Src.bWantsToBlink;
+	AirDashRequestId               = Src.AirDashRequestId;
+	BlinkRequestId                 = Src.BlinkRequestId;
+	AirDashActivationId            = Src.AirDashActivationId;
+	BlinkActivationId              = Src.BlinkActivationId;
+	AuthorizedAirDashDirection.Reset();
+	bHasServerWallGrindInput = false;
 	bWantsToClinch                 = Src.bWantsToClinch;
 	bWantsToBreakFree              = Src.bWantsToBreakFree;
 	bGrapplePullsTarget            = Src.bGrapplePullsTarget;
@@ -176,9 +166,16 @@ void FYanCharacterInputs::Merge(const FMoverDataStructBase& From)
 	{
 		GrappleTargetLocation = Src.GrappleTargetLocation;
 	}
-	// 终点同理，只取真正发起瞬移的那一方写入的值
-	if (Src.bWantsToBlink)
+	if (Src.bWantsToAirDash && FMoverPulseState::IsNewRequest(Src.AirDashRequestId, AirDashRequestId))
 	{
+		AirDashRequestId = Src.AirDashRequestId;
+		AirDashActivationId = Src.AirDashActivationId;
+	}
+	// 只接纳更新的脉冲，序号与瞬移终点必须来自同一输入。
+	if (Src.bWantsToBlink && FMoverPulseState::IsNewRequest(Src.BlinkRequestId, BlinkRequestId))
+	{
+		BlinkRequestId = Src.BlinkRequestId;
+		BlinkActivationId = Src.BlinkActivationId;
 		BlinkTargetPoint = Src.BlinkTargetPoint;
 	}
 	if (Src.bWantsToClinch)
@@ -186,7 +183,7 @@ void FYanCharacterInputs::Merge(const FMoverDataStructBase& From)
 		ClinchAnchorPoint        = Src.ClinchAnchorPoint;
 		ClinchFallStartSimTimeMs = Src.ClinchFallStartSimTimeMs;
 	}
-	if (Src.bWantsToWallGrind)
+	if (Src.bWantsToWallGrind && !Src.WallGrindPath.IsEmpty())
 	{
 		WallGrindPath           = Src.WallGrindPath;
 		WallGrindEntrySpeed     = Src.WallGrindEntrySpeed;
@@ -210,4 +207,98 @@ void FYanCharacterInputs::ToString(FAnsiStringBuilderBase& Out) const
 void FYanCharacterInputs::AddReferencedObjects(FReferenceCollector& Collector)
 {
 	Super::AddReferencedObjects(Collector);
+}
+
+bool FMoverPulseState::IsNewRequest(int32 RequestId, int32 LastRequestId)
+{
+	if (RequestId <= 0)
+	{
+		return false;
+	}
+	if (LastRequestId == 0)
+	{
+		return true;
+	}
+	const int64 Delta = (static_cast<int64>(RequestId) - LastRequestId + MAX_int32) % MAX_int32;
+	return Delta > 0 && Delta <= MAX_int32 / 2;
+}
+
+int32 FMoverPulseState::GetLastRequestId(FGameplayTag Channel) const
+{
+	return LastRequests.FindRef(Channel);
+}
+
+bool FMoverPulseState::TryConsume(FGameplayTag Channel, int32 RequestId)
+{
+	if (!Channel.IsValid() || !IsNewRequest(RequestId, GetLastRequestId(Channel)))
+	{
+		return false;
+	}
+
+	LastRequests.Add(Channel, RequestId);
+	return true;
+}
+
+FMoverDataStructBase* FMoverPulseState::Clone() const
+{
+	return new FMoverPulseState(*this);
+}
+
+bool FMoverPulseState::NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess)
+{
+	Super::NetSerialize(Ar, Map, bOutSuccess);
+	if (Ar.IsSaving() && LastRequests.Num() > MAX_uint8)
+	{
+		Ar.SetError();
+		bOutSuccess = false;
+		return false;
+	}
+
+	uint8 NumChannels = static_cast<uint8>(LastRequests.Num());
+	Ar << NumChannels;
+	if (Ar.IsLoading())
+	{
+		LastRequests.Reset();
+		for (int32 Index = 0; Index < NumChannels && !Ar.IsError(); ++Index)
+		{
+			FGameplayTag Channel;
+			int32 RequestId = 0;
+			Channel.NetSerialize(Ar, Map, bOutSuccess);
+			Ar << RequestId;
+			if (!Channel.IsValid() || RequestId <= 0 || LastRequests.Contains(Channel))
+			{
+				Ar.SetError();
+				break;
+			}
+			LastRequests.Add(Channel, RequestId);
+		}
+	}
+	else
+	{
+		for (const TPair<FGameplayTag, int32>& Entry : LastRequests)
+		{
+			FGameplayTag Channel = Entry.Key;
+			int32 RequestId = Entry.Value;
+			Channel.NetSerialize(Ar, Map, bOutSuccess);
+			Ar << RequestId;
+		}
+	}
+	bOutSuccess = !Ar.IsError();
+	return bOutSuccess;
+}
+
+UScriptStruct* FMoverPulseState::GetScriptStruct() const
+{
+	return StaticStruct();
+}
+
+bool FMoverPulseState::ShouldReconcile(const FMoverDataStructBase& AuthorityState) const
+{
+	const FMoverPulseState& Auth = static_cast<const FMoverPulseState&>(AuthorityState);
+	return !LastRequests.OrderIndependentCompareEqual(Auth.LastRequests);
+}
+
+void FMoverPulseState::Interpolate(const FMoverDataStructBase& From, const FMoverDataStructBase& To, float Pct)
+{
+	*this = static_cast<const FMoverPulseState&>(Pct < 0.5f ? From : To);
 }

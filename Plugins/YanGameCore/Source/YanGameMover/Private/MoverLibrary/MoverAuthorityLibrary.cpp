@@ -5,7 +5,6 @@
 #include "ChaosMover/ChaosMoverActionTypes.h"
 #include "MoverEffect/YanTeleportEffect.h"
 #include "MoverLayeredMove/YanBlinkToMove.h"
-#include "MoverLayeredMove/YanClinchMove.h"
 #include "MoverLayeredMove/YanGrapplePullMove.h"
 #include "MoverLayeredMove/YanNoLandingMove.h"
 #include "MoverLayeredMove/YanRadialAttractionMove.h"
@@ -199,7 +198,8 @@ bool UMoverAuthorityLibrary::ApplyGrapplePull(UMoverComponent* MoverComp,
                                                       float            PullAcceleration,
                                                       float            MaxPullSpeed,
                                                       float            StopDistance,
-                                                      float            DurationMs)
+                                                      float            DurationMs,
+                                                      float            RemainingBudgetSeconds)
 {
 	AActor* Owner = MoverComp ? MoverComp->GetOwner() : nullptr;
 	if (!Owner || !Owner->HasAuthority())
@@ -209,6 +209,16 @@ bool UMoverAuthorityLibrary::ApplyGrapplePull(UMoverComponent* MoverComp,
 
 	UNetworkPhysicsComponent* NetPhysics = Owner->FindComponentByClass<UNetworkPhysicsComponent>();
 	if (!NetPhysics)
+	{
+		return false;
+	}
+
+	const float DelaySeconds = GetEventSchedulingDelaySeconds(Owner);
+	if (RemainingBudgetSeconds >= 0.f)
+	{
+		DurationMs = FMath::Min(DurationMs, (RemainingBudgetSeconds - DelaySeconds) * 1000.f);
+	}
+	if (DurationMs <= 0.f)
 	{
 		return false;
 	}
@@ -226,7 +236,7 @@ bool UMoverAuthorityLibrary::ApplyGrapplePull(UMoverComponent* MoverComp,
 	Action.AuthorStyle = FNetworkPhysicsActionPayload::EActionAuthorStyle::Authority;
 	Action.Move.InitializeAsScriptStruct(FYanLayeredMove_GrapplePull::StaticStruct(), reinterpret_cast<const uint8*>(&Move));
 
-	NetPhysics->EnqueueScheduledAction_External(Action, /*SourceId=*/0u, GetEventSchedulingDelaySeconds(Owner), /*bReliable=*/true);
+	NetPhysics->EnqueueScheduledAction_External(Action, /*SourceId=*/0u, DelaySeconds, /*bReliable=*/true);
 
 	return true;
 }
@@ -253,54 +263,6 @@ bool UMoverAuthorityLibrary::ApplyNoLanding(UMoverComponent* MoverComp, float Du
 	FChaosMoverLayeredMoveAction Action;
 	Action.AuthorStyle = FNetworkPhysicsActionPayload::EActionAuthorStyle::Authority;
 	Action.Move.InitializeAsScriptStruct(FYanLayeredMove_NoLanding::StaticStruct(), reinterpret_cast<const uint8*>(&Move));
-
-	NetPhysics->EnqueueScheduledAction_External(Action, /*SourceId=*/0u, GetEventSchedulingDelaySeconds(Owner), /*bReliable=*/true);
-
-	return true;
-}
-
-bool UMoverAuthorityLibrary::ApplyClinch(UMoverComponent* MoverComp,
-                                                 FVector          AnchorLocation,
-                                                 double           FallStartSimTimeMs,
-                                                 float            TargetYaw,
-                                                 float            MaxHoldSpeed,
-                                                 float            TurnRateDegrees,
-                                                 float            MaxDurationSeconds)
-{
-	AActor* Owner = MoverComp ? MoverComp->GetOwner() : nullptr;
-	if (!Owner || !Owner->HasAuthority() || MaxDurationSeconds <= 0.f)
-	{
-		return false;
-	}
-
-	UNetworkPhysicsComponent* NetPhysics = Owner->FindComponentByClass<UNetworkPhysicsComponent>();
-	if (!NetPhysics)
-	{
-		return false;
-	}
-
-	FYanLayeredMove_Clinch Move;
-	// 被抓方原地锁定，起点与落位点重合，缓动段因而退化为零
-	Move.StartLocation             = AnchorLocation;
-	Move.AnchorLocation            = AnchorLocation;
-	Move.PullDurationMs            = 0.f;
-	Move.FallStartSimTimeMs        = FallStartSimTimeMs;
-	// 重力在 game thread 取定并随效果下发，与发起方那一份同源，双方的下落解算据此一致
-	Move.Gravity                   = MoverComp->GetGravityAcceleration();
-	Move.MaxHoldSpeed              = MaxHoldSpeed;
-	Move.TargetYaw                 = TargetYaw;
-	Move.TurnRateDegrees           = TurnRateDegrees;
-	Move.bControlOrientation       = true;
-	Move.bCanBreakFree             = true;
-	// 被抓方从不写抓取意图，若据此判定会一诞生就自我终结
-	Move.bEndOnClinchIntentCleared = false;
-	Move.DurationMs                = MaxDurationSeconds * 1000.f;
-
-	// 同 ApplyAuthoritativeVelocityToTarget：效果作用于他人，默认的 Proposed 风格
-	// 会把它当作目标端的提议去校验，而目标端根本没有产生过它
-	FChaosMoverLayeredMoveAction Action;
-	Action.AuthorStyle = FNetworkPhysicsActionPayload::EActionAuthorStyle::Authority;
-	Action.Move.InitializeAsScriptStruct(FYanLayeredMove_Clinch::StaticStruct(), reinterpret_cast<const uint8*>(&Move));
 
 	NetPhysics->EnqueueScheduledAction_External(Action, /*SourceId=*/0u, GetEventSchedulingDelaySeconds(Owner), /*bReliable=*/true);
 

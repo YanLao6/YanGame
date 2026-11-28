@@ -24,31 +24,33 @@ UWorldTriggerInputComponent* UWorldTriggerInputComponent::FindOrAdd(APawn* Pawn)
 	return NewComponent;
 }
 
-uint8 UWorldTriggerInputComponent::NextRequestId(uint8& Serial)
+int32 UWorldTriggerInputComponent::NextRequestId(const int32 Serial)
 {
-	++Serial;
-	if (Serial == 0)
+	return Serial == MAX_int32 ? 1 : Serial + 1;
+}
+
+void UWorldTriggerInputComponent::RequestLaunch(const int32 TriggerId)
+{
+	if (TriggerId == 0)
 	{
-		++Serial;
+		return;
 	}
-	return Serial;
+
+	bPendingLaunch         = true;
+	PendingLaunchTriggerId = TriggerId;
+	LaunchRequestSerial    = NextRequestId(LaunchRequestSerial);
 }
 
-void UWorldTriggerInputComponent::RequestLaunch(FVector AdditiveVelocity)
+void UWorldTriggerInputComponent::RequestTeleport(const int32 TriggerId)
 {
-	bPendingLaunch        = true;
-	PendingLaunchVelocity = AdditiveVelocity;
-	NextRequestId(LaunchRequestSerial);
-}
+	if (TriggerId == 0)
+	{
+		return;
+	}
 
-void UWorldTriggerInputComponent::RequestTeleport(FVector Location, FRotator Rotation, bool bOverrideVelocity, FVector ExitVelocity)
-{
 	bPendingTeleport = true;
-	NextRequestId(TeleportRequestSerial);
-	PendingTeleportLocation           = Location;
-	PendingTeleportRotation           = Rotation;
-	bPendingTeleportOverridesVelocity = bOverrideVelocity;
-	PendingTeleportExitVelocity       = ExitVelocity;
+	TeleportRequestSerial = NextRequestId(TeleportRequestSerial);
+	PendingTeleportTriggerId = TriggerId;
 }
 
 void UWorldTriggerInputComponent::OnRegister()
@@ -83,18 +85,17 @@ void UWorldTriggerInputComponent::ProduceInput_Implementation(int32 SimTimeMs, F
 	if (bPendingLaunch)
 	{
 		WorldInputs.WorldLaunchRequestId = LaunchRequestSerial;
-		WorldInputs.WorldLaunchVelocity  = PendingLaunchVelocity;
+		WorldInputs.WorldLaunchTriggerId = PendingLaunchTriggerId;
+	}
+	else
+	{
+		WorldInputs.WorldLaunchRequestId = 0;
+		WorldInputs.WorldLaunchTriggerId = 0;
 	}
 
 	WorldInputs.bWantsWorldTeleport = bPendingTeleport;
-	if (bPendingTeleport)
-	{
-		WorldInputs.WorldTeleportRequestId          = TeleportRequestSerial;
-		WorldInputs.WorldTeleportLocation           = PendingTeleportLocation;
-		WorldInputs.WorldTeleportRotation           = PendingTeleportRotation;
-		WorldInputs.bWorldTeleportOverridesVelocity = bPendingTeleportOverridesVelocity;
-		WorldInputs.WorldTeleportExitVelocity       = PendingTeleportExitVelocity;
-	}
+	WorldInputs.WorldTeleportRequestId = bPendingTeleport ? TeleportRequestSerial : 0;
+	WorldInputs.WorldTeleportTriggerId = bPendingTeleport ? PendingTeleportTriggerId : 0;
 
 	bPendingLaunch   = false;
 	bPendingTeleport = false;

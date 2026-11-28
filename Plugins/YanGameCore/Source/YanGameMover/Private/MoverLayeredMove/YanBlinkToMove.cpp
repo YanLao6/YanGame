@@ -90,7 +90,7 @@ void FYanLayeredMove_BlinkTo::NetSerialize(FArchive& Ar)
 	SerializePackedVector<10, 24>(StartLocation, Ar);
 	SerializePackedVector<10, 24>(TargetLocation, Ar);
 
-	Ar << EaseExponent;
+	Ar << EaseExponent << BlinkRequestId;
 	Ar.SerializeBits(&bRestrictSpeedToExpected, 1);
 
 	bool bUsingForcedMovementMode = !ForceMovementMode.IsNone();

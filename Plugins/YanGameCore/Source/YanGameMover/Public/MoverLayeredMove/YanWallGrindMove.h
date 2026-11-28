@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "InstantMovementEffect.h"
 #include "LayeredMove.h"
 #include "LayeredMoveBase.h"
 #include "NativeGameplayTags.h"
@@ -20,9 +21,7 @@ YANGAMEMOVER_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Mover_IsWallGrinding);
  * 位置（对端位置在本地是插值外推的结果，与权威值不符，必然分歧），不如令双方遵循同一
  * 方程各自求值，相对位置因而守恒。
  *
- * 路径在发起帧一次算定并随输入上传，此后不再重扫。逐帧沿墙重扫看似更贴合，
- * 但扫描结果两端必然分歧，且被推方的效果由服务器下发、拿不到发起方的输入包，
- * 无从复现一条只有发起方在扫的曲线。代价是折线不随墙体移动而更新。
+ * 路径由服务器一次算定，与同一会话编号、开始帧及绝对起滑时间一并下发，不随墙体移动。
  *
  * 偏移定义在随切线旋转的路径坐标系而非世界空间：墙面转弯时，世界空间的常量偏移
  * 会让发起方从被推方身后滑到侧面。
@@ -108,12 +107,36 @@ struct FYanLayeredMove_WallGrind : public FLayeredMoveBase
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover)
 	bool bCanBreakFree = false;
 
+	/** 被推方获准挣脱的最早绝对仿真时刻（毫秒），早于此时刻忽略挣脱输入 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover)
+	double BreakFreeUnlockSimTimeMs = 0.0;
+
 	/**
 	 * 发起方专用：推进意图 FYanCharacterInputs::bWantsToWallGrind 落回 false 即结束。
 	 * 该意图本就是持续标志，松手即停，无须再为解除单设一个脉冲位。
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover)
 	bool bEndOnGrindIntentCleared = false;
+
+	/** 服务端会话编号；零仅用于不经会话的既有移动。 */
+	UPROPERTY()
+	uint64 SessionId = 0;
+
+	UPROPERTY()
+	bool bSessionEnded = false;
+
+	/** 网络物理时间以固定步长和 ServerFrame 计算；各机器的本地求解器时钟可以偏移。 */
+	UPROPERTY()
+	double ServerStepMs = 0.0;
+
+	UPROPERTY()
+	int32 StartFrame = INDEX_NONE;
+
+	UPROPERTY()
+	double ScheduledStartSimTimeMs = 0.0;
+
+	UPROPERTY()
+	FName PreferredGrindMode;
 
 	//~Begin FLayeredMoveBase Interface
 	virtual bool SupportsAsync() const override { return true; }
@@ -124,6 +147,7 @@ struct FYanLayeredMove_WallGrind : public FLayeredMoveBase
 	UE_API virtual bool GenerateMove(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, const UMoverComponent* MoverComp, UMoverBlackboard* SimBlackboard, FProposedMove& OutProposedMove) override;
 	UE_API virtual bool GenerateMove_Async(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, UMoverBlackboard* SimBlackboard, FProposedMove& OutProposedMove) override;
 
+	UE_API virtual bool IsFinished(double CurrentSimTimeMs) const override;
 	UE_API virtual FLayeredMoveBase* Clone() const override;
 	UE_API virtual void NetSerialize(FArchive& Ar) override;
 	UE_API virtual UScriptStruct* GetScriptStruct() const override;
@@ -155,6 +179,30 @@ struct TStructOpsTypeTraits<FYanLayeredMove_WallGrind> : public TStructOpsTypeTr
 	{
 		WithCopy = true
 	};
+};
+
+/** 在裁决帧终止匹配会话的排队及活跃移动。 */
+USTRUCT()
+struct FWallGrindEndEffect : public FInstantMovementEffect
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	uint64 SessionId = 0;
+
+	//~Begin FInstantMovementEffect Interface
+	UE_API virtual bool ApplyMovementEffect(FApplyMovementEffectParams& Params, FMoverSyncState& OutputState) override;
+	UE_API virtual bool ApplyMovementEffect_Async(FApplyMovementEffectParams_Async& Params, FMoverSyncState& OutputState) override;
+	UE_API virtual FInstantMovementEffect* Clone() const override;
+	UE_API virtual void NetSerialize(FArchive& Ar) override;
+	UE_API virtual UScriptStruct* GetScriptStruct() const override;
+	//~End FInstantMovementEffect Interface
+};
+
+template <>
+struct TStructOpsTypeTraits<FWallGrindEndEffect> : public TStructOpsTypeTraitsBase2<FWallGrindEndEffect>
+{
+	enum { WithCopy = true };
 };
 
 #undef UE_API

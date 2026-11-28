@@ -11,6 +11,8 @@
 class UMoverSet;
 class UPawnDataFragment_MoverSets;
 
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FBlinkFinished, int32, RequestId);
+
 /**
  * 项目角色 Mover 组件。
  *
@@ -28,6 +30,10 @@ class UYanMoverComponent : public UChaosCharacterMoverComponent
 
 public:
 	UE_API UYanMoverComponent();
+
+	/** 仅在权威仿真结束技能 Blink 后于游戏线程广播。 */
+	UPROPERTY(BlueprintAssignable)
+	FBlinkFinished OnBlinkFinished;
 
 	/** 等待 PawnData 并安装移动配置；返回 true 后才允许初始化物理状态机。 */
 	UE_API bool PrepareMovementConfiguration();

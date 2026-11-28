@@ -38,6 +38,21 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Blink", meta = (ClampMin = "0.01", UIMin = "0.3", UIMax = "2"))
 	float EaseExponent = 0.5f;
 
+	/** 允许的最大水平瞬移距离（cm），匹配 UAS_CharacterBlink::BlinkDistance，超出部分由服务端钳制 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Blink|Security", meta = (ClampMin = "10", ForceUnits = "cm"))
+	float MaxBlinkDistance = 900.f;
+
+	/** 允许的竖直高度偏差上限（cm）：瞬移限定在水平面，仅容忍游戏线程与物理线程微小的贴地高度差 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Blink|Security", meta = (ClampMin = "0", ForceUnits = "cm"))
+	float MaxVerticalOffset = 30.f;
+
+	/** 仿真层瞬移最小重触发间隔（秒），防止同一输入包跨子步复用或高频伪造连续瞬移 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Blink|Security", meta = (ClampMin = "0.05", ForceUnits = "s"))
+	float MinBlinkIntervalSeconds = 0.2f;
+
+	/** 将客户端请求的瞬移终点按水平射程、高度差上限与物理线程扫掠做权威收敛 */
+	UE_API FVector ComputeSanitizedTarget(const FVector& StartLocation, const FVector& RequestedTarget) const;
+
 	//~Begin UBaseMovementModeTransition Interface
 	/** 输入包请求瞬移且终点有效时切换到 TransitionToMode */
 	UE_API virtual FTransitionEvalResult Evaluate_Implementation(const FSimulationTickParams& Params) const override;

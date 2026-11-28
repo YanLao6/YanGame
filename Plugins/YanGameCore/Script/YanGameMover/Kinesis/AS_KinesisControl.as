@@ -111,6 +111,12 @@ class UAS_KinesisControl : UYanGameplayAbility
 			return;
 		}
 
+		AActor Avatar = GetAvatarActorFromActorInfo();
+		if (Avatar != nullptr && Avatar.HasAuthority())
+		{
+			UYanKinesisAbility::BeginKinesisControlSession(Avatar, EngageThreshold);
+		}
+
 		LastPushDownTime    = -1.0f;
 		LastPullDownTime    = -1.0f;
 		bEngaged            = false;
@@ -152,10 +158,16 @@ class UAS_KinesisControl : UYanGameplayAbility
 		System::ClearAndInvalidateTimerHandle(ModifierPollTimer);
 		System::ClearAndInvalidateTimerHandle(EngageTimer);
 
+		AActor Avatar = GetAvatarActorFromActorInfo();
+		if (Avatar != nullptr && Avatar.HasAuthority())
+		{
+			UYanKinesisAbility::EndKinesisControlSession(Avatar, bWasCancelled);
+		}
+
 		// 与 HandleEngaged 中的开始通知成对，未成立的会话不曾通知过，也就无须收尾
 		if (bEngaged)
 		{
-			UYanKinesisAbility::NotifyKinesisControlState(ControlledTarget, GetAvatarActorFromActorInfo(), false);
+			UYanKinesisAbility::NotifyKinesisControlState(ControlledTarget, Avatar, false);
 			bEngaged = false;
 		}
 	}

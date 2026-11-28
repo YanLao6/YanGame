@@ -10,25 +10,29 @@
  */
 class UAS_CharacterDash : UMoverInputAbility
 {
+    default InputAuthTag = GameplayTags::Mover_Auth_AirDash;
+
     // 待触发标志：意图须在 ProduceMoverInput 里写入输入包，故 Activate 不直接施加效果
-    private bool bPendingDash = false;
+    private int PendingDashRequestId = 0;
+    private int PendingDashActivationId = 0;
 
     //~Begin UMoverInputAbility Interface
     UFUNCTION(BlueprintOverride)
     void ActivateAbility()
     {
-        bPendingDash = true;
+        PendingDashRequestId = AllocatePulseRequestId(PendingDashActivationId);
     }
 
     UFUNCTION(BlueprintOverride)
     void ProduceMoverInput(UMoverComponent MoverComp, int32 SimTimeMs, FMoverInputCmdContext& InputCmd)
     {
-        // 每帧显式写入而非仅在有脉冲时写：脉冲位必须在投递后的次帧确定为 false，
-        // 否则输入命令若被跨帧复用，残留的脉冲会触发第二次冲刺。
         // 方向与速度均不上传：前者由 FCharacterDefaultInputs 推导，后者取自 Transition 配置
         FYanCharacterInputs YanInputs = MoverData::GetOrAddYanInputs(InputCmd);
-        YanInputs.bWantsToAirDash = bPendingDash;
-        bPendingDash = false;
+        YanInputs.bWantsToAirDash = PendingDashRequestId != 0;
+        YanInputs.AirDashRequestId = PendingDashRequestId;
+        YanInputs.AirDashActivationId = PendingDashActivationId;
+        PendingDashRequestId = 0;
+        PendingDashActivationId = 0;
         MoverData::CommitYanInputs(InputCmd, YanInputs);
     }
 

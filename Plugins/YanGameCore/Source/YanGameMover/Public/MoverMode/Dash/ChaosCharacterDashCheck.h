@@ -51,6 +51,10 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category = "Dash", meta = (ClampMin = "0", UIMin = "0"))
 	float DashDurationMs = 100.0f;
 
+	/** 仿真层重触发冷却（秒），防止常驻置 bIsSprintJustPressed 逐物理步无限叠速 */
+	UPROPERTY(EditDefaultsOnly, Category = "Dash|Security", meta = (ClampMin = "0.05", ForceUnits = "s"))
+	float CooldownSeconds = 0.5f;
+
 	//~Begin UBaseMovementModeTransition Interface
 	UE_API virtual FTransitionEvalResult Evaluate_Implementation(const FSimulationTickParams& Params) const override;
 	UE_API virtual void                  Trigger_Implementation(const FSimulationTickParams& Params) override;

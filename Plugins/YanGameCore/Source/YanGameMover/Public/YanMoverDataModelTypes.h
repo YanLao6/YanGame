@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "GameplayTagContainer.h"
 #include "MoverTypes.h"
 #include "YanMoverDataModelTypes.generated.h"
 
@@ -121,6 +122,24 @@ struct FYanCharacterInputs : public FMoverDataStructBase
 	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Yan")
 	bool bWantsToBlink = false;
 
+	/** 非零脉冲序号，只在对应的意图位为真时随输入复制。 */
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Yan")
+	int32 BlinkRequestId = 0;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Yan")
+	int32 AirDashRequestId = 0;
+
+	/** GAS 激活预测键；本机权威的无键激活使用负数标识。 */
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Yan")
+	int32 BlinkActivationId = 0;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Yan")
+	int32 AirDashActivationId = 0;
+
+	// 仅用于服务端清洗后的仿真副本，不接受网络输入直接设置。
+	TOptional<FVector> AuthorizedAirDashDirection;
+	bool bHasServerWallGrindInput = false;
+
 	/**
 	 * 瞬移终点世界坐标（发起帧扫描所得）。服务器只信任本字段，不自行重算终点，
 	 * 与 GrappleAnchorPoint 同一契约。仅在 bWantsToBlink 为真的那一帧有意义。
@@ -167,26 +186,11 @@ struct FYanCharacterInputs : public FMoverDataStructBase
 	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Yan")
 	bool bWantsToBreakFree = false;
 
-	/**
-	 * 贴墙摩擦推进意图（持续标志，推进期间一直为真）。写入：贴墙推进 Ability；
-	 * 读取：UChaosCharacterWallGrindCheck 与服务器侧的裁决组件。
-	 *
-	 * 与 bWantsToClinch 同为持续标志：服务器须在 game thread 读到本意图才能对被推方下发效果，
-	 * 而 game tick 与仿真 tick 并非一一对应，单帧脉冲会被采样漏掉。
-	 */
+	/** 贴墙推进的持续意图；只有此标志通过网络输入传输。 */
 	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Yan")
 	bool bWantsToWallGrind = false;
 
-	/**
-	 * 贴墙推进的路径折线（世界坐标，点数不超过 YanMoverInputs::MaxWallGrindPathPoints）。
-	 *
-	 * 之所以整条路径一次算定并上传，而非每帧各自沿墙重扫：逐帧扫描结果两端必然分歧，
-	 * 且被推方的效果由服务器下发、拿不到发起方的输入包，无从复现一条只有发起方在扫的曲线。
-	 * 折线一经上传，推进双方便共用同一条曲线，各自按弧长求值，相对位置因而守恒。
-	 *
-	 * 服务器须在意图的上升沿采样到本数组才能构造被推方的效果，故不能只发一帧；
-	 * 发起方在确信服务器已采样后清空本数组即可，序列化随之退化为一个字节的计数。
-	 */
+	/** 当前仿真端计算的贴墙折线，不经网络输入传输。 */
 	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Yan")
 	TArray<FVector> WallGrindPath;
 
@@ -194,11 +198,7 @@ struct FYanCharacterInputs : public FMoverDataStructBase
 	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Yan")
 	float WallGrindEntrySpeed = 0.f;
 
-	/**
-	 * 推进双方一同起滑的绝对仿真时间（毫秒）。与 ClinchFallStartSimTimeMs 同一契约：
-	 * 双方的效果生效时刻本就相差一个往返（一方本地入队、另一方经 sim action 下发），
-	 * 各自计时会让两人沿折线的进度错开且不再收敛，故须共用本时间基准，先就位的一方等齐。
-	 */
+	/** 当前仿真端计算的绝对起滑时间（毫秒），不经网络输入传输。 */
 	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Yan")
 	double WallGrindStartSimTimeMs = 0.0;
 
@@ -221,6 +221,39 @@ struct TStructOpsTypeTraits<FYanCharacterInputs> : public TStructOpsTypeTraitsBa
 	{
 		WithNetSerializer = true
 	};
+};
+
+/** 各脉冲授权通道的消费水位，随仿真回滚并独立于疲劳恢复。 */
+USTRUCT()
+struct FMoverPulseState : public FMoverDataStructBase
+{
+	GENERATED_BODY()
+
+	/** 查询通道水位，尚未消费时返回 0。 */
+	UE_API int32 GetLastRequestId(FGameplayTag Channel) const;
+
+	/** 记录该通道的新请求，重复或无效的请求返回 false。 */
+	UE_API bool TryConsume(FGameplayTag Channel, int32 RequestId);
+
+	/** 判断正序号是否更新；0 无效，MAX_int32 后回到 1。 */
+	static UE_API bool IsNewRequest(int32 RequestId, int32 LastRequestId);
+
+	//~Begin FMoverDataStructBase Interface
+	UE_API virtual FMoverDataStructBase* Clone() const override;
+	UE_API virtual bool NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess) override;
+	UE_API virtual UScriptStruct* GetScriptStruct() const override;
+	UE_API virtual bool ShouldReconcile(const FMoverDataStructBase& AuthorityState) const override;
+	UE_API virtual void Interpolate(const FMoverDataStructBase& From, const FMoverDataStructBase& To, float Pct) override;
+	//~End FMoverDataStructBase Interface
+
+private:
+	TMap<FGameplayTag, int32> LastRequests;
+};
+
+template <>
+struct TStructOpsTypeTraits<FMoverPulseState> : public TStructOpsTypeTraitsBase2<FMoverPulseState>
+{
+	enum { WithNetSerializer = true };
 };
 
 #undef UE_API

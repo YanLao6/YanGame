@@ -36,7 +36,7 @@ FTransitionEvalResult UYanDoubleJumpCheck::Evaluate_Implementation(const FSimula
 		return FTransitionEvalResult::NoTransition;
 	}
 
-	if (FYanFatigueState::GetFatigue(SyncState, EYanFatigueChannel::DoubleJump) > 0.f)
+	if (FYanFatigueState::GetFatigue(SyncState, MoverFatigueTags::DoubleJump) > 0.f)
 	{
 		return FTransitionEvalResult::NoTransition;
 	}
@@ -74,7 +74,7 @@ void UYanDoubleJumpCheck::Trigger_Implementation(const FSimulationTickParams& Pa
 	TSharedPtr<FYanFatigueVelocityEffect> JumpMove = MakeShared<FYanFatigueVelocityEffect>();
 	JumpMove->VelocityOrImpulseToApply = JumpVelocity;
 	JumpMove->Mode                     = EChaosMoverVelocityEffectMode::AdditiveVelocity;
-	JumpMove->Channel                  = EYanFatigueChannel::DoubleJump;
+	JumpMove->Channel                  = MoverFatigueTags::DoubleJump;
 	JumpMove->FatigueCost              = 1.f;
 	JumpMove->RecoveryPerSecond        = (CooldownSeconds > 0.f) ? 1.f / CooldownSeconds : DoubleJumpInstantRecoveryPerSecond;
 	JumpMove->bRecoverAfterLanding     = true;

@@ -59,6 +59,9 @@ struct FYanLayeredMove_BlinkTo : public FLayeredMoveBase
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover)
 	bool bRestrictSpeedToExpected = true;
 
+	/** 技能输入的请求序号；非技能来源的位移保持为零，不产生收招结果。 */
+	int32 BlinkRequestId = 0;
+
 	//~Begin FLayeredMoveBase Interface
 	virtual bool SupportsAsync() const override { return true; }
 

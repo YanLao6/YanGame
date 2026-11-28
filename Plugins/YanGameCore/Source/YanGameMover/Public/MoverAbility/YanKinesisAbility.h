@@ -6,6 +6,8 @@
 
 #define UE_API YANGAMEMOVER_API
 
+class FYanMoverAbilityAuth;
+
 class APawn;
 class APlayerController;
 class UGameplayEffect;
@@ -114,6 +116,14 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Kinesis")
 	static UE_API void NotifyKinesisControlState(AActor* Target, AActor* InInstigator, bool bBegin);
 
+	/** 服务端登记念力控制会话开始，记录按住时长门槛以供施力阶段核销单次配额 */
+	UFUNCTION(BlueprintCallable, Category = "Kinesis|Security")
+	static UE_API void BeginKinesisControlSession(AActor* InInstigator, float EngageThresholdSeconds);
+
+	/** 服务端登记念力控制会话结束；被取消或未满按住门槛时立即作废，正常松手时保留短排空窗口 */
+	UFUNCTION(BlueprintCallable, Category = "Kinesis|Security")
+	static UE_API void EndKinesisControlSession(AActor* InInstigator, bool bWasCancelled);
+
 protected:
 	/**
 	 * 无会话直接激活时的推拉方向：true 推离施法者，false 拉向施法者。
@@ -155,6 +165,17 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Kinesis", meta = (ClampMin = "1"))
 	int32 MaxTargets = 8;
 
+	/**
+	 * 是否强制要求经由已成立的念力控制会话（UAS_KinesisControl）单次核销激活。
+	 * 默认开启，阻断绕过会话消耗与按住门槛直接裸发 RPC 或触发无负载群体推拉；仅独立调试子类可显式关闭。
+	 */
+	UPROPERTY(EditDefaultsOnly, Category = "Kinesis|Security")
+	bool bRequireControlSession = true;
+
+	/** 服务端两次念力施力的最小间隔（秒），兜底阻断单帧高频重放 */
+	UPROPERTY(EditDefaultsOnly, Category = "Kinesis|Security", meta = (ClampMin = "0", ForceUnits = "s"))
+	float MinActivationIntervalSeconds = 0.15f;
+
 	/** 施加到目标的击飞 GE，取 UMoverLaunchGameplayEffect 或其蓝图子类 */
 	UPROPERTY(EditDefaultsOnly, Category = "Kinesis")
 	TSubclassOf<UGameplayEffect> KinesisGameplayEffect;
@@ -195,6 +216,9 @@ private:
 
 	// 服务器权威的施力入口：筛选目标并逐个施加 GE
 	UE_API void ApplyKinesisToTargets(const FYanKinesisIntent& Intent);
+
+	// 服务端执行授权校验：核销控制会话配额并约束最小施力间隔
+	TSharedPtr<FYanMoverAbilityAuth> ReserveExecutionOnServer(const FYanKinesisIntent& Intent) const;
 
 	UE_API void PlayLocalFeedback() const;
 };

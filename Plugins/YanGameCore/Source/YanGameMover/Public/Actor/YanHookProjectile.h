@@ -91,6 +91,7 @@ private:
 	// 发射起点，用于服务器累积已飞行距离
 	FVector LaunchLocation = FVector::ZeroVector;
 	bool    bLaunched      = false;
+	bool    bResolvedHit   = false;
 };
 
 #undef UE_API

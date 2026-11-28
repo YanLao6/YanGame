@@ -4,17 +4,9 @@
  * 出口箭头、Niagara 门面与盒形触发区由蓝图的 SCS 提供，本类只按类型解析：
  * 出口箭头的位置与朝向逐实例摆放，把组件搬进脚本会让这些覆盖失效。
  *
- * 传送走本地预测：本地受控端把出口位姿与出口速度经 UYanWorldTriggerInputComponent 写进输入包，
- * sim 侧 UChaosCharacterTeleporterCheck 以 FYanTeleportEffect（AttemptTeleport + 出口速度）施加，
- * 服务器按同一输入包重模拟得到同一结果。传送门是静态 Actor，两端算出的目标一致。
- * 不能走项目里的 Blink——那是撞墙会被挡住的限时冲刺，不是跨地图搬运。
- *
- * 出口点须落在目的门的触发区之外，否则抵达即被送回；用出口速度把人推离触发区。
- * 控制朝向只在本地端设置：只有本地端能改自己的视角。
- *
- * GameplayCue 双路触发：本地受控端与传送同帧本地执行预测份，服务器再经目标 ASC 多播给旁观者；
- * 处理器靠 YanGameplayCue::ShouldHandlePredictableCue 丢弃本机已预测过的那份。
- * 远端模拟代理的复制位置可能跳过薄薄的触发盒，旁观者看到的门闪必须靠服务器多播送达。
+ * BeginPlay 登记入口触发盒与候选出口。本地重叠提交入口意图，仿真根据登记快照和同步状态裁决。
+ * 出口点须落在目的门的触发区之外，可配置出口速度把角色推离触发区。
+ * Mover 在游戏线程应用仿真输出时更新本地镜头，并按结果在各端触发 GameplayCue。
  *
  * 两门之间只差一个偏航角：以玩家穿过本门的方向对齐目的门的出口方向，视角、身体朝向、
  * 入口偏移与入口速度都整体转过这个角，玩家在入口门坐标系里怎样，在出口门坐标系里就怎样。
@@ -82,10 +74,7 @@ class AYanTeleportActor : AActor
 	UPROPERTY(EditAnywhere, Category = "Teleporter Size")
 	float TeleporterBrightness = 1.0f;
 
-	/**
-	 * 最近一次选定的目的门，供 GameplayCue 点亮出口门面。
-	 * 各端在重叠时各自选取；配置多扇目的门时，远端看到被点亮的门可能与实际传送所用的不同。
-	 */
+	/** 最近一次由仿真确认的目的门，供 GameplayCue 点亮出口门面。 */
 	UPROPERTY(BlueprintReadOnly, Transient, Category = "Teleporter")
 	AYanTeleportActor TeleporterDestination;
 
@@ -98,6 +87,10 @@ class AYanTeleportActor : AActor
 
 	// 计数回绕上限，只是避免整数溢出，Niagara 只关心值有没有变
 	private const int TeleporterEnteredWrap = 1000000;
+
+	// 登记在 UYanWorldTriggerSubsystem 中的稳定触发器标识；0 表示未登记或仅作接收端
+	private int RegisteredTriggerId = 0;
+	private TMap<int, AYanTeleportActor> RegisteredDestinations;
 
 	//~Begin AActor Interface
 	UFUNCTION(BlueprintOverride)
@@ -131,8 +124,33 @@ class AYanTeleportActor : AActor
 		UBoxComponent Box = UBoxComponent::Get(this);
 		if (Box != nullptr && !bReceiverOnly)
 		{
-			Box.OnComponentBeginOverlap.AddUFunction(this, n"HandleBeginOverlap");
+			RegisterToWorldTriggerSubsystem(Box);
+			if (RegisteredTriggerId != 0)
+			{
+				Box.OnComponentBeginOverlap.AddUFunction(this, n"HandleBeginOverlap");
+				UYanWorldTriggerSubsystem Triggers = UYanWorldTriggerSubsystem::Get();
+				if (Triggers != nullptr)
+				{
+					Triggers.OnTeleportPresented.AddUFunction(this, n"HandleTeleportPresented");
+				}
+			}
 		}
+	}
+
+	UFUNCTION(BlueprintOverride)
+	void EndPlay(EEndPlayReason EndPlayReason)
+	{
+		if (RegisteredTriggerId != 0)
+		{
+			UYanWorldTriggerSubsystem Triggers = UYanWorldTriggerSubsystem::Get();
+			if (Triggers != nullptr)
+			{
+				Triggers.OnTeleportPresented.Unbind(this, n"HandleTeleportPresented");
+			}
+			UYanWorldTriggerSubsystem::UnregisterTrigger(this);
+			RegisteredTriggerId = 0;
+		}
+		RegisteredDestinations.Reset();
 	}
 	//~End AActor Interface
 
@@ -171,118 +189,65 @@ class AYanTeleportActor : AActor
 		}
 	}
 
+	private void RegisterToWorldTriggerSubsystem(UBoxComponent Box)
+	{
+		RegisteredDestinations.Reset();
+		FYanTeleporterRegistration Registration;
+		Registration.bForceDirection = bForceDirection;
+		Registration.PortalLocation            = GetActorLocation();
+		Registration.PortalNormal              = GetActorForwardVector();
+		Registration.MaxRelativeOffsetZ        = Math::Max(0.0f, TeleporterHeight - ExitHeightMargin);
+		Registration.bKeepRelativeEntryUponExit = bKeepRelativeEntryUponExit;
+		Registration.bLaunchOnTeleport         = bLaunchOnTeleport;
+		Registration.LaunchMultiplier          = LaunchMultiplier;
+
+		for (AYanTeleportActor Target : TeleportingTarget)
+		{
+			const int DestinationId = UYanWorldTriggerSubsystem::ComputeTriggerId(Target);
+			if (DestinationId == 0 || RegisteredDestinations.Contains(DestinationId))
+			{
+				continue;
+			}
+
+			FYanTeleporterDestination DestSnapshot;
+			DestSnapshot.DestinationId = DestinationId;
+			DestSnapshot.ExitLocation = Target.GetExitLocation();
+			DestSnapshot.ExitForward = Target.GetExitForward();
+			Registration.Destinations.Add(DestSnapshot);
+			RegisteredDestinations.Add(DestinationId, Target);
+		}
+
+		RegisteredTriggerId = UYanWorldTriggerSubsystem::RegisterTeleporter(this, Box, Registration);
+	}
+
 	UFUNCTION()
 	private void HandleBeginOverlap(UPrimitiveComponent OverlappedComponent, AActor OtherActor, UPrimitiveComponent OtherComp, int OtherBodyIndex, bool bFromSweep, const FHitResult&in Hit)
 	{
 		APawn OtherPawn = Cast<APawn>(OtherActor);
-		if (OtherPawn == nullptr)
+		if (OtherPawn == nullptr || !OtherPawn.IsLocallyControlled() || RegisteredTriggerId == 0)
 		{
 			return;
 		}
 
-		UMoverComponent MoverComp = UMoverComponent::Get(OtherPawn);
-		if (MoverComp == nullptr)
+		UWorldTriggerInputComponent TriggerInput = UWorldTriggerInputComponent::FindOrAdd(OtherPawn);
+		if (TriggerInput != nullptr)
+		{
+			TriggerInput.RequestTeleport(RegisteredTriggerId);
+		}
+	}
+
+	UFUNCTION()
+	private void HandleTeleportPresented(APawn Pawn, int TriggerId, int DestinationId)
+	{
+		if (TriggerId != RegisteredTriggerId || !RegisteredDestinations.Contains(DestinationId))
 		{
 			return;
 		}
 
-		AYanTeleportActor Destination = PickDestination();
-		if (Destination == nullptr)
-		{
-			return;
-		}
-		TeleporterDestination = Destination;
-
-		// 意图只能由本地受控端写进输入包；远端玩家的传送由其自己的输入包送达，服务器不替它执行
-		if (OtherPawn.IsLocallyControlled())
-		{
-			const FVector ExitForward = Destination.GetExitForward();
-			const float   DeltaYaw    = Math::FindDeltaAngleDegrees(ComputeEntryDirection(OtherPawn).ToOrientationRotator().Yaw, ExitForward.ToOrientationRotator().Yaw);
-
-			FVector ExitLocation = Destination.GetExitLocation();
-			if (bKeepRelativeEntryUponExit)
-			{
-				ExitLocation += ComputeEntryRelativeOffset(OtherPawn).RotateAngleAxis(DeltaYaw, FVector::UpVector);
-			}
-
-			FRotator ExitRotation = OtherPawn.GetActorRotation();
-			ExitRotation.Yaw += DeltaYaw;
-
-			UWorldTriggerInputComponent TriggerInput = UWorldTriggerInputComponent::FindOrAdd(OtherPawn);
-			if (TriggerInput != nullptr)
-			{
-				TriggerInput.RequestTeleport(ExitLocation, ExitRotation, bLaunchOnTeleport, ExitForward * LaunchMultiplier);
-			}
-
-			if (bForceDirection && OtherPawn.Controller != nullptr)
-			{
-				FRotator ControlRotation = OtherPawn.Controller.GetControlRotation();
-				ControlRotation.Yaw += DeltaYaw;
-				OtherPawn.Controller.SetControlRotation(ControlRotation);
-			}
-
-			YanGameplayCue::ExecuteGameplayCuePredicted(OtherPawn, ActivateCueTag, MakeActivateCueParameters(OtherPawn));
-		}
-
-		if (HasAuthority())
-		{
-			ExecuteActivateCue(OtherPawn);
-		}
-	}
-
-	private AYanTeleportActor PickDestination() const
-	{
-		TArray<AYanTeleportActor> ValidTargets;
-		for (int Index = 0; Index < TeleportingTarget.Num(); ++Index)
-		{
-			if (TeleportingTarget[Index] != nullptr)
-			{
-				ValidTargets.Add(TeleportingTarget[Index]);
-			}
-		}
-
-		return ValidTargets.Num() > 0 ? ValidTargets[Math::RandRange(0, ValidTargets.Num() - 1)] : nullptr;
-	}
-
-	// 玩家穿过本门的水平方向：触发区双面可进，以玩家所在的一侧决定穿门方向指向另一侧
-	private FVector ComputeEntryDirection(APawn EntryPawn) const
-	{
-		const FVector PortalNormal = GetActorForwardVector();
-		const bool bOnFrontSide = (EntryPawn.GetActorLocation() - GetActorLocation()).DotProduct(PortalNormal) > 0.0;
-		return bOnFrontSide ? -PortalNormal : PortalNormal;
-	}
-
-	// 玩家网格投影到入口门面后相对门根的偏移（本门坐标系），竖直分量夹在 [0, 门高 - 余量]
-	private FVector ComputeEntryRelativeOffset(APawn EntryPawn) const
-	{
-		USkeletalMeshComponent EntryMesh = USkeletalMeshComponent::Get(EntryPawn);
-		const FVector EntryPosition = EntryMesh != nullptr ? EntryMesh.GetWorldLocation() : EntryPawn.GetActorLocation();
-
-		const FVector PortalBase   = GetActorLocation();
-		const FVector PortalNormal = GetActorForwardVector();
-		FVector Offset = EntryPosition.PointPlaneProject(PortalBase, PortalNormal) - PortalBase;
-		Offset.Z = Math::Clamp(Offset.Z, 0.0, TeleporterHeight - ExitHeightMargin);
-
-		return Offset;
-	}
-
-	// 服务器多播给旁观者的那份；本地受控端的预测份在重叠回调里直接执行
-	private void ExecuteActivateCue(APawn TargetPawn)
-	{
-		UAbilitySystemComponent TargetASC = UVerbMessageHelpers::GetAbilitySystemComponentFromObject(TargetPawn);
-		if (TargetASC == nullptr || !ActivateCueTag.IsValid())
-		{
-			return;
-		}
-
-		TargetASC.ExecuteGameplayCueWithParameters(ActivateCueTag, MakeActivateCueParameters(TargetPawn));
-	}
-
-	private FGameplayCueParameters MakeActivateCueParameters(APawn TargetPawn)
-	{
+		TeleporterDestination = RegisteredDestinations[DestinationId];
 		FGameplayCueParameters CueParams;
 		CueParams.EffectCauser = this;
-		CueParams.Instigator   = TargetPawn;
-		return CueParams;
+		CueParams.Instigator = Pawn;
+		YanGameplayCue::ExecuteGameplayCuePredicted(Pawn, ActivateCueTag, CueParams);
 	}
 }

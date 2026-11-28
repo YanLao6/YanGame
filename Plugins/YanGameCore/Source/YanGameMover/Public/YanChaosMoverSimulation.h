@@ -6,6 +6,38 @@
 
 #define UE_API YANGAMEMOVER_API
 
+class FYanWorldTriggerRegistry;
+class FYanMoverAbilityAuth;
+
+/** 从物理线程送到后端的移动结果；TriggerId 为零表示技能 Blink 已结束，非零表示发射板已施力。 */
+USTRUCT()
+struct FMovementRequestResult : public FMoverSimulationEventData
+{
+	GENERATED_BODY()
+
+	FMovementRequestResult() = default;
+	FMovementRequestResult(const FMoverTimeStep& TimeStep, const int32 InRequestId, const int32 InTriggerId = 0)
+		: FMoverSimulationEventData(TimeStep), RequestId(InRequestId), TriggerId(InTriggerId) {}
+
+	int32 RequestId = 0;
+	int32 TriggerId = 0;
+
+	virtual UScriptStruct* GetScriptStruct() const override { return StaticStruct(); }
+
+	virtual bool IsEqual(const FMoverSimulationEventData& Other, const int32 ServerFrameDiffTolerance) const override
+	{
+		const auto* Result = Other.CastTo<FMovementRequestResult>();
+		return Result && RequestId == Result->RequestId && TriggerId == Result->TriggerId
+			&& FMoverSimulationEventData::IsEqual(Other, ServerFrameDiffTolerance);
+	}
+};
+
+template <>
+struct TStructOpsTypeTraits<FMovementRequestResult> : public TStructOpsTypeTraitsBase2<FMovementRequestResult>
+{
+	enum { WithCopy = true };
+};
+
 /**
  * 项目角色 Mover 仿真。
  *
@@ -24,12 +56,23 @@ class UYanChaosMoverSimulation : public UChaosMoverSimulation
 	GENERATED_BODY()
 
 public:
+	const FYanWorldTriggerRegistry* GetWorldTriggerRegistry() const { return WorldTriggerRegistry.Get(); }
+	void SetWorldTriggerRegistry(TSharedPtr<const FYanWorldTriggerRegistry> InRegistry) { WorldTriggerRegistry = MoveTemp(InRegistry); }
+
+	TSharedPtr<FYanMoverAbilityAuth> GetAbilityAuth() const { return AbilityAuth; }
+	UE_API void SetAbilityAuth(TSharedPtr<FYanMoverAbilityAuth> InAuth, bool bInEnforceAuth = true);
+
+	/** 筛选远端意图并合入由本地后端提供的数据。 */
+	static UE_API void BuildServerInputCollection(const FMoverDataCollection& Remote, const FMoverDataCollection& TrustedLocal, FMoverDataCollection& OutInputs);
+
 	//~Begin UChaosMoverSimulation Interface
 	UE_API virtual void ApplyAction_Internal(const TInstancedStruct<FNetworkPhysicsActionPayload>& ActionInstance) override;
 	//~End UChaosMoverSimulation Interface
 
 protected:
 	//~Begin UChaosMoverSimulation Interface
+	UE_API virtual void OnInit() override;
+	UE_API virtual void OnDeinit() override;
 	UE_API virtual void OnPreSimulationTick(const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationInputData& InputData) override;
 	UE_API virtual void OnSimulationTick(const FMoverSimContext& SimContext, const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationInputData& InputData, UE::ChaosMover::FSimulationOutputData& OutputData) override;
 	UE_API virtual void OnPostSimulationTick(const FMoverTimeStep& TimeStep, UE::ChaosMover::FSimulationOutputData& OutputData) override;
@@ -37,6 +80,9 @@ protected:
 	//~End UChaosMoverSimulation Interface
 
 private:
+	TSharedPtr<const FYanWorldTriggerRegistry> WorldTriggerRegistry;
+	TSharedPtr<FYanMoverAbilityAuth>           AbilityAuth;
+	bool bEnforceAbilityAuth = false;
 	bool bSceneAlignmentQueued = false;
 };
 

@@ -1,8 +1,10 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Engine/TimerHandle.h"
 #include "MoverSimulationTypes.h"
 #include "Abilities/YanGameplayAbility.h"
+#include "Security/YanMoverAbilityAuth.h"
 #include "MoverInputAbility.generated.h"
 
 #define UE_API YANGAMEMOVER_API
@@ -31,6 +33,7 @@ class UMoverInputAbility : public UYanGameplayAbility, public IMoverInputProduce
 public:
 	//~Begin UGameplayAbility Interface
 	UE_API virtual void ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData) override;
+	UE_API virtual void EndAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo, bool bReplicateEndAbility, bool bWasCancelled) override;
 	UE_API virtual void OnGiveAbility(const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilitySpec& Spec) override;
 	UE_API virtual void OnRemoveAbility(const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilitySpec& Spec) override;
 	//~End UGameplayAbility Interface
@@ -51,6 +54,14 @@ public:
 	UE_API void ProduceMoverInput(UMoverComponent* MoverComp, int32 SimTimeMs, UPARAM(ref) FMoverInputCmdContext& InputCmd);
 
 protected:
+	/** 为一次待投递的脉冲分配非零序号；在游戏线程的激活回调中调用。 */
+	UFUNCTION(BlueprintCallable, Category = "MoverAbility")
+	UE_API int32 AllocatePulseRequestId(int32& OutActivationId);
+
+	/** 仅在服务端打开持续授权窗口后调用。 */
+	UFUNCTION(BlueprintImplementableEvent, Category = "MoverAbility|Security")
+	UE_API void OnServerInputWindowOpened();
+
 	/**
 	 * 登记的 MoverComponent 变化后调用：首次就绪、Avatar 更换、技能移除时各触发一次。
 	 * 子类在此绑定新组件、解绑旧组件的事件。OnPawnAvatarSet 早于登记，其中 CachedMoverComp 尚为空。
@@ -74,7 +85,27 @@ private:
 	// 切换登记目标并通知子类，目标不变时不做任何事
 	void SetMoverComponent(UMoverComponent* NewMoverComp);
 
+	void GrantServerInputAuthorization(const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo& ActivationInfo);
+	int32 LocalPulseActivationId = 0;
+	void RevokeServerInputAuthorization(const FGameplayAbilityActorInfo* ActorInfo, bool bImmediate);
+	void HandleServerAuthTimeout();
+
+	FTimerHandle ServerAuthTimeoutHandle;
+
 protected:
+	/**
+	 * 本技能签发的服务端移动输入授权，留空表示不签发。
+	 * 必须精确匹配原生输入绑定；授权规则由绑定决定，不由技能资产指定。
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "MoverAbility|Security", meta = (Categories = "Mover.Auth"))
+	FGameplayTag InputAuthTag;
+
+	/**
+	 * 持续型授权通道在服务端的单次激活时长硬上限（秒）。
+	 * 超出后服务端自动结束技能触发冷却并关闭输入租期，防止作弊客户端截留结束 RPC 以永久维持激活态。
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "MoverAbility|Security", meta = (ClampMin = "0.1", ForceUnits = "s"))
+	float MaxAuthorizedDurationSeconds = 5.0f;
 
 	UPROPERTY(BlueprintReadOnly)
 	TObjectPtr<UMoverComponent> CachedMoverComp;

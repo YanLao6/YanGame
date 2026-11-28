@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "ChaosMover/Character/Transitions/ChaosCharacterJumpCheck.h"
+#include "GameplayTagContainer.h"
 
 #include "YanFatigueJumpCheck.generated.h"
 
@@ -23,6 +24,10 @@ class UYanFatigueJumpCheck : public UChaosCharacterJumpCheck
 
 public:
 	UE_API UYanFatigueJumpCheck(const FObjectInitializer& ObjectInitializer);
+
+	/** 起跳速度与消耗共用的疲劳池。 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Parameters, meta = (Categories = "Mover.Fatigue"))
+	FGameplayTag FatigueChannel;
 
 	/** 完全疲劳时的起跳速度；精力充沛时取父类 JumpUpwardsSpeed */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Parameters, meta = (ClampMin = "0", UIMin = "0", ForceUnits = "cm/s"))

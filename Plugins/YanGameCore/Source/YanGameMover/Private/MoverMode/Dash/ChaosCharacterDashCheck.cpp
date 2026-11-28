@@ -2,6 +2,8 @@
 
 #include "MoverComponent.h"
 #include "MoverDataModelTypes.h"
+#include "MoverEffect/YanFatigueEffects.h"
+#include "MoverMode/Fatigue/YanFatigueState.h"
 #include "MoverSimulationTypes.h"
 #include "MoveLibrary/FloorQueryUtils.h"
 #include "MoveLibrary/MoverBlackboard.h"
@@ -26,6 +28,11 @@ UChaosCharacterDashCheck::UChaosCharacterDashCheck(const FObjectInitializer& Obj
 
 FTransitionEvalResult UChaosCharacterDashCheck::Evaluate_Implementation(const FSimulationTickParams& Params) const
 {
+	if (FYanFatigueState::GetFatigue(Params.StartState.SyncState, MoverFatigueTags::SprintDash) > 0.f)
+	{
+		return FTransitionEvalResult::NoTransition;
+	}
+
 	if (UMoverComponent* MoverComp = GetMoverComponent())
 	{
 		if (const UMoverBlackboard* Blackboard = Simulation->GetBlackboard_Mutable())
@@ -76,6 +83,16 @@ void UChaosCharacterDashCheck::Trigger_Implementation(const FSimulationTickParam
 		return;
 	}
 	DashDir = DashDir.GetSafeNormal2D();
+
+	if (CooldownSeconds > 0.f)
+	{
+		TSharedPtr<FYanFatigueCostEffect> CooldownEffect = MakeShared<FYanFatigueCostEffect>();
+		CooldownEffect->Channel                          = MoverFatigueTags::SprintDash;
+		CooldownEffect->FatigueCost                      = 1.f;
+		CooldownEffect->RecoveryPerSecond                = 1.f / CooldownSeconds;
+		CooldownEffect->bRecoverAfterLanding             = false;
+		Simulation->QueueInstantMovementEffect_Internal(CooldownEffect);
+	}
 
 	// 玩家仍可转向（时长由 LayeredMove 在仿真内自行计时）。
 	const FVector                           DashVelocity = DashDir * DashSpeed;

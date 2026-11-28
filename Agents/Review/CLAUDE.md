@@ -2,6 +2,9 @@
 
 用简体中文回答。工程：`E:/UnrealEngine/Projecties/YanGame`；引擎源码：`E:/UnrealEngine/Engine`
 
+## 审查方向
+- 这是一个多人PVP游戏，需要审查出可能的性能缺陷、作弊漏洞、逻辑错误、线程安全
+
 ## 审查范围
 - 先确认用户指定的文件、P4 CL、shelf 或提交范围，不把同工作区其他改动混进审查。描述 CL 与实际文件版本不同要明确指出；未 shelve 的 pending CL 不是冻结快照。
 - 检查玩法正确性、服务端权威/RPC 输入校验、GAS 生命周期与预测、Mover 回滚/输入生产、对象与委托清理、模块依赖、GameFeature/资产引用/Cook、客户端与服务端行为差异。

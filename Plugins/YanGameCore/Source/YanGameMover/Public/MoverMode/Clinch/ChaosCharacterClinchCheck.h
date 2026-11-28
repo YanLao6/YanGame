@@ -8,18 +8,7 @@
 
 #define UE_API YANGAMEMOVER_API
 
-/**
- * UChaosCharacterClinchCheck - 贴身抓取的发起端入口，把角色送到落位点并锁死水平位移。
- *
- * 由输入包脉冲位 FYanCharacterInputs::bWantsToClinch 触发，落位点与下落基准时刻均直接
- * 取自输入包——落位点依赖被抓方的位置，而该位置在发起端是插值外推的结果，
- * 两端各自重算必然分歧，故与瞬移同一契约：只信任发起端上传的坐标。
- *
- * 仅服务发起方。被抓方的同名效果由服务器经 sim action 下发，不经过本 Transition，
- * 因而此处入队的效果既不接管朝向也不可挣脱。
- *
- * 挂载位置决定何时可发起；当前设计只在空中冲刺途中触发，挂在下落模式上即可。
- */
+/** 挂载到允许发起 Clinch 的模式，供服务端裁决读取移动参数。 */
 UCLASS(MinimalAPI, Blueprintable, BlueprintType, EditInlineNew, DefaultToInstanced)
 class UChaosCharacterClinchCheck : public UChaosMovementModeTransition
 {
@@ -48,12 +37,28 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Clinch", meta = (ClampMin = "100", ForceUnits = "ms"))
 	float MaxDurationMs = 8000.f;
 
-	//~Begin UBaseMovementModeTransition Interface
-	/** 输入包请求贴身且落位点有效时切换到 TransitionToMode */
-	UE_API virtual FTransitionEvalResult Evaluate_Implementation(const FSimulationTickParams& Params) const override;
+	/** 允许进入贴身抓取的最小水平初速（cm/s），匹配发起技能的冲刺门槛（略留浮点容差） */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Clinch|Security", meta = (ClampMin = "0", ForceUnits = "cm/s"))
+	float MinImpactSpeed = 650.f;
 
-	/** 以本帧位置为起点、输入包落位点为终点入队贴身效果 */
-	UE_API virtual void Trigger_Implementation(const FSimulationTickParams& Params) override;
+	/** 允许落位点偏离当前位置的最大水平距离（cm），阻断凭空借落位点远距瞬移 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Clinch|Security", meta = (ClampMin = "10", ForceUnits = "cm"))
+	float MaxAnchorDistance = 520.f;
+
+	/** 允许落位点偏离当前位置的最大高度差（cm） */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Clinch|Security", meta = (ClampMin = "10", ForceUnits = "cm"))
+	float MaxVerticalAnchorOffset = 220.f;
+
+	/** 允许悬停等待对侧同步的最长延迟（毫秒），阻断伪造极大时间戳实现 8 秒空中悬停 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Clinch|Security", meta = (ClampMin = "0", ForceUnits = "ms"))
+	float MaxFallDelayMs = 600.f;
+
+
+	/** 复核服务端求得的落位点与发起速度。 */
+	bool CanClinchTo(const FVector& Location, const FVector& Velocity, const FVector& Anchor) const;
+
+	//~Begin UBaseMovementModeTransition Interface
+	UE_API virtual FTransitionEvalResult Evaluate_Implementation(const FSimulationTickParams& Params) const override;
 	//~End UBaseMovementModeTransition Interface
 };
 

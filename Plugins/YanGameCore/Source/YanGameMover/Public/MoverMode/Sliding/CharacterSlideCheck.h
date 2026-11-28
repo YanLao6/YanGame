@@ -32,9 +32,9 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category = "Slide", meta = (ClampMin = "0", UIMin = "0", ForceUnits = "cm/s"))
 	float SlideBoostSpeed = 200.0f;
 
-	/** 完全疲劳时的前冲速度，实际值按 FYanFatigueState 的 Slide 通道在两者间插值 */
+	/** 完全疲劳时的前冲速度，默认归零以杜绝满疲劳后仍能靠连切白嫖保底冲量；实际值按 FYanFatigueState 的 Slide 通道在两者间插值 */
 	UPROPERTY(EditDefaultsOnly, Category = "Slide", meta = (ClampMin = "0", UIMin = "0", ForceUnits = "cm/s"))
-	float MinSlideBoostSpeed = 50.0f;
+	float MinSlideBoostSpeed = 0.0f;
 
 	/** 每次进入滑铲增加的疲劳度（0~1） */
 	UPROPERTY(EditDefaultsOnly, Category = "Slide", meta = (ClampMin = "0", UIMin = "0", ClampMax = "1", UIMax = "1"))
@@ -43,6 +43,10 @@ public:
 	/** 滑铲疲劳度每秒恢复量 */
 	UPROPERTY(EditDefaultsOnly, Category = "Slide", meta = (ClampMin = "0", UIMin = "0"))
 	float SlideFatigueRecoveryPerSecond = 0.2f;
+
+	/** 仿真层两次进入滑铲的最小间隔（秒），随 FYanFatigueState 参与回滚复制，阻断 30Hz 切换蹲滑连切叠速 */
+	UPROPERTY(EditDefaultsOnly, Category = "Slide|Security", meta = (ClampMin = "0", UIMin = "0", ForceUnits = "s"))
+	float MinSlideReentryIntervalSeconds = 0.45f;
 
 	//~Begin UBaseMovementModeTransition Interface
 	UE_API virtual FTransitionEvalResult Evaluate_Implementation(const FSimulationTickParams& Params) const override;

@@ -22,7 +22,6 @@ public class YanGameMover : ModuleRules
 				"ModularGameplayAbilities",
 				"YanGameAbility",
 				"GameplayAbilities",
-				"GameplayTags",
 				"UMG",
 				"ModularGameplayUI"
 			}
@@ -31,7 +30,6 @@ public class YanGameMover : ModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			new[]
 			{
-				"Engine",
 				"Slate",
 				"SlateCore",
 				"GameFeatures",
@@ -39,7 +37,8 @@ public class YanGameMover : ModuleRules
 				"ModularGameplayExperiences",
 				"GameplayTasks",
 				"InputCore",
-				"EnhancedInput"
+				"EnhancedInput",
+				"MotionWarping"
 			}
 		);
 
