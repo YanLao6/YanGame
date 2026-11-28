@@ -59,7 +59,7 @@ public:
 
 /** 在 ChaosMover 中对齐双人位姿，并用 CAS Root Motion 驱动场景运动。 */
 UCLASS(MinimalAPI, ClassGroup = (Custom), meta = (BlueprintSpawnableComponent))
-class UMoverContextualAnimSceneActorComponent : public UContextualAnimSceneActorComponent, public IMoverInputProducerInterface
+class UMoverContextualAnimSceneActorComponent : public UContextualAnimSceneActorComponent
 {
 	GENERATED_BODY()
 
@@ -73,21 +73,14 @@ public:
 	UE_API virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 	//~End UActorComponent Interface
 
-	//~Begin IMoverInputProducerInterface
-	UE_API virtual void ProduceInput_Implementation(int32 SimTimeMs, FMoverInputCmdContext& InputCmdResult) override;
-	//~End IMoverInputProducerInterface
-
 	/** 查询给定 CAS 与 Role 对应的 Mover MovementMode 名称。 */
 	UE_API FName GetMovementModeNameForScene(const UContextualAnimSceneAsset* InSceneAsset = nullptr, FName Role = NAME_None) const;
 
 	/** 是否可参加新的对齐场景，尚在等待 Mover 落位时也不能重复参加。 */
 	UE_API bool CanStartAlignedScene(const UContextualAnimSceneAsset* InSceneAsset = nullptr, FName Role = NAME_None) const;
 
-	/** 本地主控端预测自身落位，权威端确认双人落位后启动场景。 */
+	/** 仅权威端发起双人落位，并在双方完成对齐后启动场景。 */
 	UE_API bool StartAlignedScene(const FContextualAnimSceneBindings& InBindings);
-
-	/** 权威端校验失败或技能被取消时，立即终止本地未获权威确认的预测对齐锁定。 */
-	UE_API void AbortPredictedAlignment();
 
 	/** 同步技能侧开启/关闭的双人碰撞忽略至非主控远端客户端（如被投者客户端）。 */
 	UE_API void SetCollisionIgnoredActor(AActor* OtherActor);
@@ -141,8 +134,6 @@ private:
 
 	TWeakObjectPtr<UMoverContextualAnimSceneActorComponent> AlignmentPartner;
 	TWeakObjectPtr<UMoverComponent> SceneMover;
-	FContextualScenePrediction PendingPrediction;
-	uint32 PredictionSerial = 0;
 	FTimerHandle AlignmentTimer;
 	double AlignmentDeadline = 0;
 	uint32 PresentationSceneId = 0;

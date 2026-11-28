@@ -103,7 +103,6 @@ void UMoverContextualAnimSceneActorComponent::InitializeComponent()
 		return;
 	}
 	SceneMover = Mover;
-	Mover->InputProducers.AddUnique(this);
 	Mover->OnPostFinalize.AddUniqueDynamic(this, &ThisClass::ApplyAlignmentPresentation);
 }
 
@@ -111,27 +110,17 @@ void UMoverContextualAnimSceneActorComponent::UninitializeComponent()
 {
 	if (UMoverComponent* Mover = SceneMover.Get())
 	{
-		Mover->InputProducers.Remove(this);
 		Mover->OnPostFinalize.RemoveDynamic(this, &ThisClass::ApplyAlignmentPresentation);
 	}
 	SceneMover.Reset();
 	Super::UninitializeComponent();
 }
 
-void UMoverContextualAnimSceneActorComponent::ProduceInput_Implementation(int32 SimTimeMs, FMoverInputCmdContext& InputCmdResult)
-{
-	if (PendingPrediction.RequestId != 0 || PendingPrediction.bAbort)
-	{
-		InputCmdResult.InputCollection.FindOrAddMutableDataByType<FContextualScenePrediction>() = PendingPrediction;
-		PendingPrediction                                                                       = FContextualScenePrediction();
-	}
-}
-
 void UMoverContextualAnimSceneActorComponent::ApplyAlignmentPresentation(const FMoverSyncState& SyncState, const FMoverAuxStateContext&)
 {
 	if (!SceneMover.IsValid() || !FContextualSceneMovementState::IsInSceneMode(SyncState))
 	{
-		if (bHasActiveCollisionIgnore && ReplicatedCollisionIgnoredActor == nullptr && !IsInActiveScene() && !AlignmentPartner.IsValid() && PendingPrediction.RequestId == 0)
+		if (bHasActiveCollisionIgnore && ReplicatedCollisionIgnoredActor == nullptr && !IsInActiveScene() && !AlignmentPartner.IsValid())
 		{
 			ApplyCollisionIgnoredActor(nullptr);
 		}
@@ -190,15 +179,14 @@ bool UMoverContextualAnimSceneActorComponent::CanStartAlignedScene(const UContex
 	const FName            TargetModeName = GetMovementModeNameForScene(InSceneAsset, Role);
 	return Mover && Mover->IsBackendAsync() && Mover->MovementModes.Contains(TargetModeName)
 	       && Mover->GetMovementModeName() != TargetModeName && !FContextualSceneMovementState::IsInSceneMode(Mover->GetSyncState())
-	       && !IsBeingDestroyed() && !IsInActiveScene() && !AlignmentPartner.IsValid() && PendingPrediction.RequestId == 0;
+	       && !IsBeingDestroyed() && !IsInActiveScene() && !AlignmentPartner.IsValid();
 }
 
 bool UMoverContextualAnimSceneActorComponent::StartAlignedScene(const FContextualAnimSceneBindings& InBindings)
 {
 	AActor* OwnerActor = GetOwner();
 	UWorld* World      = GetWorld();
-	if (!IsValid(OwnerActor) || !World || !InBindings.IsValid() || InBindings.Num() != 2
-	    || (!OwnerActor->HasAuthority() && !IsOwnerLocallyControlled()))
+	if (!IsValid(OwnerActor) || !OwnerActor->HasAuthority() || !World || !InBindings.IsValid() || InBindings.Num() != 2)
 	{
 		return false;
 	}
@@ -254,16 +242,6 @@ bool UMoverContextualAnimSceneActorComponent::StartAlignedScene(const FContextua
 
 	const FName AttackerModeName = GetMovementModeNameForScene(BoundScene, AttackerRole);
 	const FName VictimModeName   = Partner->GetMovementModeNameForScene(BoundScene, VictimRole);
-
-	if (!OwnerActor->HasAuthority())
-	{
-		PendingPrediction.Location  = AttackerTarget.GetLocation();
-		PendingPrediction.Rotation  = AttackerTarget.Rotator();
-		PendingPrediction.ModeName  = AttackerModeName;
-		PendingPrediction.RequestId = ++PredictionSerial;
-		PendingPrediction.bAbort    = false;
-		return true;
-	}
 
 	const float                     SchedulingDelaySeconds = GetEventSchedulingDelaySeconds(OwnerActor);
 	const float                     AttackerDuration       = AttackerMontage->GetPlayLength() / FMath::Max(FMath::Abs(AttackerMontage->RateScale), KINDA_SMALL_NUMBER);
@@ -327,26 +305,6 @@ void UMoverContextualAnimSceneActorComponent::TryStartAlignedScene()
 	}
 }
 
-void UMoverContextualAnimSceneActorComponent::AbortPredictedAlignment()
-{
-	if (const AActor* OwnerActor = GetOwner(); !OwnerActor || OwnerActor->HasAuthority() || IsInActiveScene())
-	{
-		return;
-	}
-	if (const UMoverComponent* Mover = SceneMover.Get())
-	{
-		if (const auto* Scene = Mover->GetSyncState().SyncStateCollection.FindDataByType<FContextualSceneMovementState>();
-			Scene && Scene->SceneId != 0)
-		{
-			return;
-		}
-	}
-	PendingPrediction           = FContextualScenePrediction();
-	PendingPrediction.bAbort    = true;
-	PresentationSceneId         = 0;
-	bPresentationHasRootMotion  = false;
-}
-
 void UMoverContextualAnimSceneActorComponent::SetCollisionIgnoredActor(AActor* OtherActor)
 {
 	AActor* NormalizedTarget = IsValid(OtherActor) && OtherActor != GetOwner() ? OtherActor : nullptr;
@@ -363,7 +321,8 @@ void UMoverContextualAnimSceneActorComponent::OnRep_CollisionIgnoredActor()
 {
 	if (const AActor* OwnerActor = GetOwner(); OwnerActor && !OwnerActor->HasAuthority())
 	{
-		if (IsOwnerLocallyControlled() && !ReplicatedCollisionIgnoredActor && (PendingPrediction.RequestId != 0 || IsInActiveScene() || (SceneMover.IsValid() && FContextualSceneMovementState::IsInSceneMode(SceneMover->GetSyncState()))))
+		if (IsOwnerLocallyControlled() && !ReplicatedCollisionIgnoredActor
+		    && (IsInActiveScene() || (SceneMover.IsValid() && FContextualSceneMovementState::IsInSceneMode(SceneMover->GetSyncState()))))
 		{
 			return;
 		}

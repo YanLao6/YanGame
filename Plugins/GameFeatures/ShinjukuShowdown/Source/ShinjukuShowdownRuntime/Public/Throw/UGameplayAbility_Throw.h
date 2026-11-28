@@ -14,7 +14,7 @@ class UTargetingPreset;
 struct FTargetingRequestHandle;
 
 /** 
- * 本地预测发起者落位，服务器重新选人并确认双人 Contextual Animation。
+ * 客户端检查投技目标，服务器独立选人并发起双人对齐和 Contextual Animation。
  */
 UCLASS(MinimalAPI, Blueprintable)
 class UGameplayAbility_Throw : public UYanGameplayAbility
@@ -53,7 +53,8 @@ private:
 	void UnbindSceneCallbacks();
 	void ClearIgnoredCollision();
 	void OnTargetingCompleted(FTargetingRequestHandle RequestHandle, uint32 RequestSerial);
-	bool TryStartThrow(APawn& Primary, const TArray<AActor*>& Candidates);
+	APawn* FindThrowTarget(const APawn& Primary, const TArray<AActor*>& Candidates) const;
+	bool TryStartThrow(APawn& Primary, APawn& Secondary);
 
 	UPROPERTY()
 	TObjectPtr<UTargetingPreset> TargetingPreset;

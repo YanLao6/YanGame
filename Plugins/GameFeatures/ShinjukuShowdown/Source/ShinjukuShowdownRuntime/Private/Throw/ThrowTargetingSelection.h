@@ -13,7 +13,7 @@ class UThrowTargetingSelection : public UTargetingSelectionTask_AOE
 
 public:
 	static constexpr float ClientRangeCm = 100.0f;
-	static constexpr float ServerRangeCm = 150.0f;
+	static constexpr float ServerRangeCm = 250.0f;
 	static constexpr float RangeCm = ClientRangeCm;
 
 	explicit UThrowTargetingSelection(const FObjectInitializer& ObjectInitializer)
