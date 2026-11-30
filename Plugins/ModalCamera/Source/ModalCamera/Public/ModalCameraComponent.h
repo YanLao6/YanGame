@@ -8,6 +8,10 @@
 #include "Camera/CameraComponent.h"
 #include "Components/GameFrameworkInitStateInterface.h"
 #include "GameFramework/Actor.h"
+#include "GameFramework/Controller.h"
+#include "GameFramework/Pawn.h"
+#include "GameFramework/PlayerState.h"
+#include <type_traits>
 
 #include "ModalCameraComponent.generated.h"
 
@@ -100,14 +104,14 @@ public:
 	template <class T>
 	T* GetPawn() const
 	{
-		static_assert(TPointerIsConvertibleFromTo<T, APawn>::Value, "'T' template parameter to GetPawn must be derived from APawn");
+		static_assert(std::is_base_of_v<APawn, T>, "'T' template parameter to GetPawn must be derived from APawn");
 		return Cast<T>(GetOwner());
 	}
 
 	template <class T>
 	T* GetPawnChecked() const
 	{
-		static_assert(TPointerIsConvertibleFromTo<T, APawn>::Value, "'T' template parameter to GetPawnChecked must be derived from APawn");
+		static_assert(std::is_base_of_v<APawn, T>, "'T' template parameter to GetPawnChecked must be derived from APawn");
 		return CastChecked<T>(GetOwner());
 	}
 
@@ -115,7 +119,7 @@ public:
 	template <class T>
 	T* GetPlayerState() const
 	{
-		static_assert(TPointerIsConvertibleFromTo<T, APlayerState>::Value, "'T' template parameter to GetPlayerState must be derived from APlayerState");
+		static_assert(std::is_base_of_v<APlayerState, T>, "'T' template parameter to GetPlayerState must be derived from APlayerState");
 		return GetPawnChecked<APawn>()->GetPlayerState<T>();
 	}
 
@@ -123,7 +127,7 @@ public:
 	template <class T>
 	T* GetController() const
 	{
-		static_assert(TPointerIsConvertibleFromTo<T, AController>::Value, "'T' template parameter to GetController must be derived from AController");
+		static_assert(std::is_base_of_v<AController, T>, "'T' template parameter to GetController must be derived from AController");
 		return GetPawnChecked<APawn>()->GetController<T>();
 	}
 

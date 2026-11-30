@@ -41,6 +41,14 @@ namespace
 	}
 }
 
+void UYanKinesisAbility::EncodeControlModifierTags(bool bPushHeld, bool bPullHeld, FGameplayTagContainer& OutTags)
+{
+	if (bPushHeld != bPullHeld)
+	{
+		OutTags.AddTag(bPushHeld ? GetPushModifierTag() : GetPullModifierTag());
+	}
+}
+
 UYanKinesisAbility::UYanKinesisAbility(const FObjectInitializer& Initializer)
 	: Super(Initializer)
 {

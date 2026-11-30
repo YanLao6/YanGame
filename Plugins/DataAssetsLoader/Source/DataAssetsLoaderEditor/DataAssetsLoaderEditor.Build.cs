@@ -20,7 +20,7 @@ public class DataAssetsLoaderEditor : ModuleRules
 			{
 				"CoreUObject", "Engine", "Slate", "SlateCore" // Core
 				, "UnrealEd"
-				, "Kismet", "KismetCompiler"
+				, "Kismet"
 				, "DataAssetsLoader"
 				, "DataRegistry" // K2Node_ListenForDataRegistryRowd
 			}

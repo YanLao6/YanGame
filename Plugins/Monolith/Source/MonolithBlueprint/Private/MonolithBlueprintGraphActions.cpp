@@ -13,6 +13,7 @@
 #include "K2Node_CallFunction.h"
 #include "K2Node_Variable.h"
 #include "Kismet2/Kismet2NameValidators.h"
+#include "Kismet2/KismetNameValidators.h"
 #include "EdGraphSchema_K2.h"
 #include "UObject/UObjectIterator.h"
 

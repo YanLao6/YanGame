@@ -15,13 +15,13 @@ public class YanGameMover : ModuleRules
 				"Engine",
 				"Mover",
 				"ChaosMover",
-				"AngelscriptGAS",
 				"MoverExamples",
 				"GameplayTags",
 				"ModularGameplay",
 				"ModularGameplayAbilities",
 				"YanGameAbility",
 				"GameplayAbilities",
+				"InputCore",
 				"UMG",
 				"ModularGameplayUI"
 			}
@@ -36,9 +36,9 @@ public class YanGameMover : ModuleRules
 				"NetCore",
 				"ModularGameplayExperiences",
 				"GameplayTasks",
-				"InputCore",
 				"EnhancedInput",
-				"MotionWarping"
+				"MotionWarping",
+				"Niagara"
 			}
 		);
 

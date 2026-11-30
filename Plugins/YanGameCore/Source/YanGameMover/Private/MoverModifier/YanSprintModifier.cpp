@@ -38,8 +38,8 @@ void FYanSprintModifier::OnStart_Async(const FMovementModifierParams_Async& Para
 	}
 
 	const FName ModeName = Params.SyncState->MovementMode;
-	if (IChaosCharacterMovementModeInterface* CharacterMode =
-			Cast<IChaosCharacterMovementModeInterface>(Simulation->FindMovementModeByName_Mutable(ModeName).Get()))
+	if (IChaosMotionParametersInterface* CharacterMode =
+			Cast<IChaosMotionParametersInterface>(Simulation->FindMovementModeByName_Mutable(ModeName).Get()))
 	{
 		// 无条件重应用：override 存放在 Mode 对象上而非 SyncState，回滚不会将其还原
 		CharacterMode->OverrideMaxSpeed(MaxSpeedOverride);
@@ -61,8 +61,8 @@ void FYanSprintModifier::OnEnd_Async(const FMovementModifierParams_Async& Params
 		return;
 	}
 
-	if (IChaosCharacterMovementModeInterface* CharacterMode =
-			Cast<IChaosCharacterMovementModeInterface>(Simulation->FindMovementModeByName_Mutable(AppliedModeName).Get()))
+	if (IChaosMotionParametersInterface* CharacterMode =
+			Cast<IChaosMotionParametersInterface>(Simulation->FindMovementModeByName_Mutable(AppliedModeName).Get()))
 	{
 		CharacterMode->ClearMaxSpeedOverride();
 		CharacterMode->ClearAccelerationOverride();

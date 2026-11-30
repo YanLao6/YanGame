@@ -116,7 +116,7 @@ void FMonolithEditorModule::StartupModule()
 	// past a grace period means the game thread is still inside the blocking nested
 	// loop (and the in-process MCP server is starved).
 #if WITH_EDITOR
-#if ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION >= 8
+#if ENGINE_MAJOR_VERSION > 5 || (ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION >= 8)
 	PreSlateModalHandle = FCoreDelegates::PreSlateModalWithContext.AddRaw(this, &FMonolithEditorModule::OnPreSlateModal);
 	PostSlateModalHandle = FCoreDelegates::PostSlateModalWithContext.AddRaw(this, &FMonolithEditorModule::OnPostSlateModal);
 #else
@@ -127,7 +127,7 @@ void FMonolithEditorModule::StartupModule()
 }
 
 #if WITH_EDITOR
-#if ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION >= 8
+#if ENGINE_MAJOR_VERSION > 5 || (ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION >= 8)
 
 void FMonolithEditorModule::OnPreSlateModal(const FCoreDelegates::FModalWindowContext& Context)
 {
@@ -200,7 +200,7 @@ void FMonolithEditorModule::OnPostSlateModal()
 void FMonolithEditorModule::ShutdownModule()
 {
 #if WITH_EDITOR
-#if ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION >= 8
+#if ENGINE_MAJOR_VERSION > 5 || (ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION >= 8)
 	if (PreSlateModalHandle.IsValid())
 	{
 		FCoreDelegates::PreSlateModalWithContext.Remove(PreSlateModalHandle);

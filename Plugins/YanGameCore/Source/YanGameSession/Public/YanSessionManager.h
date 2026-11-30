@@ -12,7 +12,11 @@
 
 class APlayerState;
 class UModularUserFacingExperienceDefinition;
+class UUserWidget;
 struct FOnlineResultInformation;
+
+/** UI 模块可监听会话流程请求的 Experience 加载画面；避免 Session 对 UI 模块形成反向链接依赖。 */
+DECLARE_MULTICAST_DELEGATE_TwoParams(FYanExperienceLoadingScreenRequested, UGameInstance*, TSoftClassPtr<UUserWidget>);
 
 // ── Blueprint / AngelScript 可绑定的事件委托 ──────────────────────────────────
 
@@ -46,6 +50,9 @@ class UYanSessionManager : public UGameInstanceSubsystem
 	GENERATED_BODY()
 
 public:
+	/** UI 模块绑定此委托，以便设置 Experience 切图时的加载屏内容。 */
+	static UE_API FYanExperienceLoadingScreenRequested& GetExperienceLoadingScreenRequestedDelegate();
+
 	//~UGameInstanceSubsystem interface
 	UE_API virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	UE_API virtual void Deinitialize() override;

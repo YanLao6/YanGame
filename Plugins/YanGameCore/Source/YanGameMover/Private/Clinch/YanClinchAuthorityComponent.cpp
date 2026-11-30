@@ -1,7 +1,7 @@
 #include "Clinch/YanClinchAuthorityComponent.h"
 
 #include "AbilitySystemComponent.h"
-#include "ChaosMover/Backends/ChaosMoverBackend.h"
+#include "ChaosMover/Backends/ChaosMoverBackendComponent.h"
 #include "ChaosMover/ChaosMoverActionTypes.h"
 #include "ChaosMover/ChaosMoverLog.h"
 #include "ChaosMover/ChaosMoverSimulation.h"

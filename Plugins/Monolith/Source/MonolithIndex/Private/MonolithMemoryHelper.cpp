@@ -95,7 +95,7 @@ FMonolithMemorySnapshot FMonolithMemoryHelper::CaptureMemorySnapshot(bool bInclu
 		return Snapshot;
 	}
 
-#if ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION >= 8
+#if ENGINE_MAJOR_VERSION > 5 || (ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION >= 8)
 	FRHIMemoryStats RHIStats;
 	RHIGetMemoryStats(RHIStats);
 	if (RHIStats.BudgetLocal > 0)

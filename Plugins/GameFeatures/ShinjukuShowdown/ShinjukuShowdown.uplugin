@@ -34,11 +34,23 @@
             "Enabled": true
         },
         {
+            "Name": "EquipManager",
+            "Enabled": true
+        },
+        {
+            "Name": "ModularTeams",
+            "Enabled": true
+        },
+        {
             "Name": "TargetingSystem",
             "Enabled": true
         },
         {
             "Name": "ContextualAnimation",
+            "Enabled": true
+        },
+        {
+            "Name": "Niagara",
             "Enabled": true
         }
     ]

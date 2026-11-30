@@ -94,7 +94,7 @@ public:
 
 protected:
 	//~Begin UContextualAnimSceneActorComponent Interface
-	UE_API virtual void PlayAnimation_Internal(UAnimSequenceBase* Animation, float StartTime, bool bSyncPlaybackTime) override;
+	UE_API virtual void OnTickPose(class USkinnedMeshComponent* SkinnedMeshComponent, float DeltaTime, bool bNeedsValidRootMotion) override;
 	UE_API virtual void AddOrUpdateWarpTargets(int32 SectionIdx, int32 AnimSetIdx, const TArray<FContextualAnimWarpPoint>& WarpPoints, const TArray<FContextualAnimWarpTarget>& ExternalWarpTargets) override;
 	UE_API virtual void OnRep_Bindings() override;
 	UE_API virtual void OnLeaveScene(const FContextualAnimSceneBinding& Binding) override;
@@ -111,6 +111,7 @@ private:
 	void OnCollisionIgnoredActorEndPlay(AActor* Actor, EEndPlayReason::Type EndPlayReason);
 
 	void ApplyCollisionIgnoredActor(AActor* NewTarget);
+	void SetupMoverRootMotionForCurrentBinding();
 	void QueueMoverRootMotion(UMoverComponent& MoverComp, UAnimMontage& AnimMontage, float StartingMontagePosition);
 	void CancelMoverRootMotion();
 	bool ShouldQueueMoverRootMotion() const;
@@ -140,6 +141,7 @@ private:
 	bool bPresentationHasRootMotion = false;
 
 	bool bHasQueuedMoverRootMotion = false;
+	bool bAsyncSimDrivenMontageActive = false;
 };
 
 #undef UE_API

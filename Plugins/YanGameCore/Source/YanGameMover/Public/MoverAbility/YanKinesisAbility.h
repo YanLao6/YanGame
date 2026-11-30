@@ -90,6 +90,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Kinesis")
 	static UE_API float EncodeAimScreenDirection(FVector2D AimScreenDirection, float MinMagnitude);
 
+	/** 编码推拉修饰键；两键均按下或均未按下时不写入标签。 */
+	static UE_API void EncodeControlModifierTags(bool bPushHeld, bool bPullHeld, FGameplayTagContainer& OutTags);
+
 	/**
 	 * 选取屏幕上最贴近准心的念力可控目标，供会话层在本地锁定被控目标。
 	 *

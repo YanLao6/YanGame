@@ -8,8 +8,8 @@ public class YanGameTarget : TargetRules
 	public YanGameTarget(TargetInfo Target) : base(Target)
 	{
 		Type = TargetType.Game;
-		DefaultBuildSettings = BuildSettingsVersion.V7;
-		IncludeOrderVersion = EngineIncludeOrderVersion.Unreal5_8;
+		DefaultBuildSettings = BuildSettingsVersion.V9;
+		IncludeOrderVersion = EngineIncludeOrderVersion.Unreal6_0;
 		ExtraModuleNames.Add("YanGame");
 
 		// 联机故障（Steam 初始化失败、NetDriver 回退、连接超时）在无日志的 Shipping 包中

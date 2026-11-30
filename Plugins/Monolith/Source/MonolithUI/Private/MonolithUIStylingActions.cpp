@@ -248,7 +248,7 @@ FMonolithActionResult FMonolithUIStylingActions::HandleSetBrush(const TSharedPtr
     const TSharedPtr<FJsonObject>* ImageSizeObj = nullptr;
     if (Params->TryGetObjectField(TEXT("image_size"), ImageSizeObj))
     {
-        Brush->ImageSize = FVector2D((*ImageSizeObj)->GetNumberField(TEXT("x")), (*ImageSizeObj)->GetNumberField(TEXT("y")));
+        Brush->ImageSize = FVector2f(static_cast<float>((*ImageSizeObj)->GetNumberField(TEXT("x"))), static_cast<float>((*ImageSizeObj)->GetNumberField(TEXT("y"))));
         PropsSet++;
     }
 

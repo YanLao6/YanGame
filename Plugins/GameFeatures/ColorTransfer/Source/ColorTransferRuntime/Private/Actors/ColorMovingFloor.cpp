@@ -1,7 +1,7 @@
 #include "Actors/ColorMovingFloor.h"
 
 #include "AlphaBlend.h"
-#include "ChaosMover/Backends/ChaosMoverBackend.h"
+#include "ChaosMover/Backends/ChaosMoverBackendComponent.h"
 #include "ChaosMover/PathedMovement/ChaosPathedMovementControllerComponent.h"
 #include "ChaosMover/PathedMovement/ChaosPathedMovementMode.h"
 #include "ChaosMover/PathedMovement/ChaosPointMovementPathPattern.h"

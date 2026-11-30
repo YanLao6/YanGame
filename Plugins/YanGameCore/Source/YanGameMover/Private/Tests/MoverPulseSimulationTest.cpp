@@ -4,7 +4,6 @@
 
 #include "ChaosMover/ChaosMoverSimulationTypes.h"
 #include "Framework/Threading.h"
-#include "MoveLibrary/MovementMixer.h"
 #include "MovementMode.h"
 #include "MovementModeTransition.h"
 #include "MoverLayeredMove/YanBlinkToMove.h"
@@ -50,16 +49,12 @@ bool FMoverPulseSimulationTest::RunTest(const FString& /*Parameters*/)
 	UChaosMoverSimulation::FInitParams InitParams;
 	InitParams.NullMovementMode = NullMode;
 	InitParams.ImmediateModeTransition = NewObject<UImmediateMovementModeTransition>(Simulation);
-	InitParams.MovementMixer = NewObject<UMovementMixer>(Simulation);
 	InitParams.StartingMovementMode = BlockedMode;
 	InitParams.ModesToRegister.Add(BlockedMode, NoBlink);
 	InitParams.ModesToRegister.Add(EnabledMode, CanBlink);
 	Simulation->Init(InitParams);
 	Simulation->SetAbilityAuth(Auth);
 
-	FMoverSimContext SimContext;
-	SimContext.Simulation = Simulation;
-	SimContext.Blackboard = Simulation->GetRollbackBlackboardSimWrapper();
 	const auto Tick = [&](const int32 Frame, const FSimulationInputData& Input, const FName NextMode = NAME_None)
 	{
 		Chaos::FPhysicsThreadContextScope PhysicsScope(true);
@@ -71,8 +66,10 @@ bool FMoverPulseSimulationTest::RunTest(const FString& /*Parameters*/)
 		Step.ServerFrame = Frame;
 		Step.BaseSimTimeMs = Frame * 16.0;
 		Step.StepMs = 16.f;
+		FSimulationInputData StepInput = Input;
+		StepInput.bInputProduced = true;
 		FSimulationOutputData Output;
-		Simulation->SimulationTick(SimContext, Step, Input, Output);
+		Simulation->SimulationTick(Step, StepInput, Output);
 		return Output;
 	};
 	const auto GetWatermark = [BlinkTag](const FSimulationOutputData& Output)

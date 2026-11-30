@@ -71,17 +71,22 @@ public:
 
 protected:
 	//~Begin UChaosMoverSimulation Interface
+	UE_API virtual void DoSimulationTick(const FMoverTimeStep& TimeStep, FMoverTickStartData& StartData, FMoverTickEndData& EndData) override;
 	UE_API virtual void OnInit() override;
 	UE_API virtual void OnDeinit() override;
-	UE_API virtual void OnPreSimulationTick(const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationInputData& InputData) override;
-	UE_API virtual void OnSimulationTick(const FMoverSimContext& SimContext, const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationInputData& InputData, UE::ChaosMover::FSimulationOutputData& OutputData) override;
-	UE_API virtual void OnPostSimulationTick(const FMoverTimeStep& TimeStep, UE::ChaosMover::FSimulationOutputData& OutputData) override;
+	UE_API virtual void OnPreSimulationTick(FChaosMoverPreSimContext& Context) override;
+	UE_API virtual void OnSimulationTick(const FMoverSimContext& SimContext, const FMoverTimeStep& TimeStep, const FMoverTickStartData& StartData, FMoverTickEndData& EndData) override;
+	UE_API virtual void OnPostSimulationTick(FChaosMoverPostSimContext& Context) override;
 	UE_API virtual void OnModifyContacts(const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationInputData& InputData, const UE::ChaosMover::FSimulationOutputData& OutputData, Chaos::FCollisionContactModifier& Modifier) override;
 	//~End UChaosMoverSimulation Interface
+
+	const FMoverSyncState* GetActiveStepEndSyncState() const { return ActiveStepEndData ? &ActiveStepEndData->SyncState : nullptr; }
 
 private:
 	TSharedPtr<const FYanWorldTriggerRegistry> WorldTriggerRegistry;
 	TSharedPtr<FYanMoverAbilityAuth>           AbilityAuth;
+	FMoverDataCollection StepRawInputs;
+	FMoverTickEndData* ActiveStepEndData = nullptr;
 	bool bEnforceAbilityAuth = false;
 	bool bSceneAlignmentQueued = false;
 };

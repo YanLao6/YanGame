@@ -12,7 +12,7 @@
 #include "RigVMModel/RigVMLink.h"
 #include "RigVMModel/RigVMController.h"
 #include "RigVMModel/RigVMClient.h"
-#if ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION >= 8
+#if ENGINE_MAJOR_VERSION > 5 || (ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION >= 8)
 // UE 5.8 relocated IRigVMAssetInterface (now an alias of IRigVMEditorAssetInterface).
 #include "RigVMEditorAsset.h"
 #else

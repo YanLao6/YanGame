@@ -34,25 +34,29 @@ namespace
 	FCriticalSection ThrowPairsLock;
 	TMap<Chaos::FPhysicsSolver*, TMap<int32, FThrowPair>> ThrowPairs;
 
-	UE::ChaosMover::FSimulationInputData MakeLockedInputs(const UE::ChaosMover::FSimulationInputData& InputData)
+	FMoverDataCollection MakeLockedInputs(const FMoverDataCollection& InputCollection)
 	{
-		UE::ChaosMover::FSimulationInputData Result = InputData;
-		Result.InputCmd.InputCollection.Empty();
-		Result.InputCmd.InputCollection.FindOrAddMutableDataByType<FCharacterDefaultInputs>();
-		if (const FThrowInputs* Input = InputData.InputCmd.InputCollection.FindDataByType<FThrowInputs>())
+		FMoverDataCollection Result;
+		Result.FindOrAddMutableDataByType<FCharacterDefaultInputs>();
+		if (const FThrowInputs* Input = InputCollection.FindDataByType<FThrowInputs>())
 		{
-			Result.InputCmd.InputCollection.FindOrAddMutableDataByType<FThrowInputs>() = *Input;
+			Result.FindOrAddMutableDataByType<FThrowInputs>() = *Input;
 		}
 		return Result;
 	}
 }
 
-UThrowMoverBackend::UThrowMoverBackend()
+UThrowMoverInnerBackend::UThrowMoverInnerBackend()
 {
 	SimulationClass = UThrowMoverSimulation::StaticClass();
 }
 
-void UThrowMoverBackend::InitSimulation()
+UThrowMoverBackend::UThrowMoverBackend()
+{
+	InnerBackendClass = UThrowMoverInnerBackend::StaticClass();
+}
+
+void UThrowMoverInnerBackend::InitSimulation()
 {
 	check(IsInGameThread());
 	UYanMoverComponent* Mover = Cast<UYanMoverComponent>(&GetMoverComponent());
@@ -100,7 +104,7 @@ void UThrowMoverBackend::InitSimulation()
 	Super::InitSimulation();
 }
 
-void UThrowMoverBackend::ConsumeOutputData(const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationOutputData& OutputData)
+void UThrowMoverInnerBackend::ConsumeOutputData(const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationOutputData& OutputData)
 {
 	Super::ConsumeOutputData(TimeStep, OutputData);
 	if (UThrowComponent* Throw = ThrowComponent.Get())
@@ -194,24 +198,25 @@ FThrowParticipantSnapshot UThrowMoverSimulation::CaptureParticipant() const
 	{
 		Snapshot.Input = *ThrowInputs;
 	}
-	if (const FThrowSyncState* State = CurrentSyncState.SyncStateCollection.FindDataByType<FThrowSyncState>())
+	const FMoverSyncState& SyncState = CurrentState.SyncState;
+	if (const FThrowSyncState* State = SyncState.SyncStateCollection.FindDataByType<FThrowSyncState>())
 	{
 		Snapshot.State = *State;
 	}
 	const Chaos::FPBDRigidParticleHandle* Particle = GetControlledParticle();
 	Snapshot.bAvailable = bRegisteredForThrows && Particle && !IsNonResimSimProxy()
 		&& !Chaos::ResimConsoleVars::bIsBubbleResimEnabled
-		&& !CurrentSyncState.LayeredMoves.HasAnyMoves() && !CurrentSyncState.LayeredMoveInstances.HasAnyMoves()
-		&& !CurrentSyncState.MovementModifiers.HasAnyMoves();
+		&& !SyncState.LayeredMoves.HasAnyMoves() && !SyncState.LayeredMoveInstances.HasAnyMoves()
+		&& !SyncState.MovementModifiers.HasAnyMoves();
 	if (Particle)
 	{
 		Snapshot.Location = Particle->GetX();
 		Snapshot.Forward = FQuat(Particle->GetR()).GetForwardVector();
 	}
-	const TWeakObjectPtr<const UBaseMovementMode> Mode = FindMovementModeByName(CurrentSyncState.MovementMode);
+	const TWeakObjectPtr<const UBaseMovementMode> Mode = FindMovementModeByName(SyncState.MovementMode);
 	Snapshot.bGrounded = Mode.IsValid() && Mode->HasGameplayTag(Mover_IsOnGround, true);
 	// 平地对局中的起手和恢复均属地面动作，包括被投方落地后的恢复阶段。
-	if (CurrentSyncState.MovementMode == UChaosThrowMode::ModeName && Snapshot.State.IsMovementLocked()
+	if (SyncState.MovementMode == UChaosThrowMode::ModeName && Snapshot.State.IsMovementLocked()
 		&& Snapshot.State.Phase != EThrowPhase::Holding && Snapshot.State.Phase != EThrowPhase::Throwing)
 	{
 		Snapshot.bGrounded = true;
@@ -267,20 +272,20 @@ FThrowSyncState UThrowMoverSimulation::ResolvePair(const FMoverTimeStep& TimeSte
 	return Result;
 }
 
-void UThrowMoverSimulation::OnPreSimulationTick(const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationInputData& InputData)
+void UThrowMoverSimulation::OnPreSimulationTick(FChaosMoverPreSimContext& Context)
 {
-	FrameThrowState = ResolvePair(TimeStep);
-	CurrentSyncState.SyncStateCollection.FindOrAddMutableDataByType<FThrowSyncState>() = FrameThrowState;
+	FrameThrowState = ResolvePair(Context.TimeStep);
+	CurrentState.SyncState.SyncStateCollection.FindOrAddMutableDataByType<FThrowSyncState>() = FrameThrowState;
 	if (FrameThrowState.IsMovementLocked())
 	{
-		const UE::ChaosMover::FSimulationInputData LockedInputs = MakeLockedInputs(InputData);
-		Super::OnPreSimulationTick(TimeStep, LockedInputs);
+		Context.InputData = MakeLockedInputs(Context.InputData);
+		Super::OnPreSimulationTick(Context);
 		QueueNextMovementMode(UChaosThrowMode::ModeName);
 	}
 	else
 	{
-		Super::OnPreSimulationTick(TimeStep, InputData);
-		if (CurrentSyncState.MovementMode == UChaosThrowMode::ModeName)
+		Super::OnPreSimulationTick(Context);
+		if (CurrentState.SyncState.MovementMode == UChaosThrowMode::ModeName)
 		{
 			QueueNextMovementMode(DefaultModeNames::Falling);
 		}
@@ -288,26 +293,26 @@ void UThrowMoverSimulation::OnPreSimulationTick(const FMoverTimeStep& TimeStep, 
 }
 
 void UThrowMoverSimulation::OnSimulationTick(const FMoverSimContext& SimContext, const FMoverTimeStep& TimeStep,
-	const UE::ChaosMover::FSimulationInputData& InputData, UE::ChaosMover::FSimulationOutputData& OutputData)
+	const FMoverTickStartData& StartData, FMoverTickEndData& EndData)
 {
-	if (!FrameThrowState.IsMovementLocked())
+	if (FrameThrowState.IsMovementLocked())
 	{
-		Super::OnSimulationTick(SimContext, TimeStep, InputData, OutputData);
-		return;
+		CurrentState.InputCmd.InputCollection = MakeLockedInputs(CurrentState.InputCmd.InputCollection);
 	}
-	const UE::ChaosMover::FSimulationInputData LockedInputs = MakeLockedInputs(InputData);
-	Super::OnSimulationTick(SimContext, TimeStep, LockedInputs, OutputData);
+	Super::OnSimulationTick(SimContext, TimeStep, StartData, EndData);
 }
 
-void UThrowMoverSimulation::OnPostSimulationTick(const FMoverTimeStep& TimeStep, UE::ChaosMover::FSimulationOutputData& OutputData)
+void UThrowMoverSimulation::OnPostSimulationTick(FChaosMoverPostSimContext& Context)
 {
-	if (FrameThrowState.IsMovementLocked() && OutputData.SyncState.MovementMode != UChaosThrowMode::ModeName)
+	const FMoverSyncState* EndSyncState = GetActiveStepEndSyncState();
+	const FName EndModeName = EndSyncState ? EndSyncState->MovementMode : StateMachine.GetCurrentModeName();
+	if (FrameThrowState.IsMovementLocked() && EndModeName != UChaosThrowMode::ModeName)
 	{
 		// 外部模式强制切换不继续保留投技锁，下一帧双方一致性检查会解除配对。
 		FrameThrowState.ResetInteraction();
 	}
-	OutputData.SyncState.SyncStateCollection.FindOrAddMutableDataByType<FThrowSyncState>() = FrameThrowState;
-	Super::OnPostSimulationTick(TimeStep, OutputData);
+	Context.SyncStateData.FindOrAddMutableDataByType<FThrowSyncState>() = FrameThrowState;
+	Super::OnPostSimulationTick(Context);
 }
 
 void UThrowMoverSimulation::OnModifyContacts(const FMoverTimeStep& TimeStep,

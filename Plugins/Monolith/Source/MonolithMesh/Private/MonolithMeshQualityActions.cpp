@@ -499,7 +499,7 @@ FMonolithActionResult FMonolithMeshQualityActions::GenerateProxyMesh(const TShar
 	MergeSettings.bMergeMeshSockets = true;
 	MergeSettings.bMergePhysicsData = true;
 	MergeSettings.bBakeVertexDataToMesh = false;
-#if !(ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION >= 8)
+#if !(ENGINE_MAJOR_VERSION > 5 || (ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION >= 8))
 	// FMeshMergingSettings::bPivotPointAtZero deprecated/renamed in UE 5.8; false was the default.
 	MergeSettings.bPivotPointAtZero = false;
 #endif

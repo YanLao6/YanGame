@@ -6,6 +6,8 @@ public class YanGameUI : ModuleRules
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 
+		// UI 使用会话 API；会话模块通过原生委托通知加载屏幕。
+		// Session uses this module only through the loading-screen delegate.
 		PublicDependencyModuleNames.AddRange(
 			new string[]
 			{
@@ -22,20 +24,26 @@ public class YanGameUI : ModuleRules
 				"GameSettings",
 				"YanGameSetting",
 				"InputCore",
-				"EnhancedInput"
+				"EnhancedInput",
+				"GameplayAbilities",
+				"YanGameSession",
+				"CoreUObject",
+				"Engine",
+				"SlateCore",
+				"GameplayTags"
 			}
 		);
 
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
-				"CoreUObject",
-				"Engine",
 				"Slate",
-				"SlateCore",
 				"ApplicationCore",
 				"CommonGame",
-				"GameplayTags"
+				"ModularTeams",
+				"HeroAssignmentSystem",
+				"Mover",
+				"YanGameMover"
 			}
 		);
 	}

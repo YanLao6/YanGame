@@ -1,8 +1,8 @@
 #include "GameplayCue/YanMoverLaunchHitCue.h"
 
-#include "Kismet/GameplayStatics.h"
-#include "Particles/ParticleSystem.h"
 #include "GameFramework/Actor.h"
+#include "Kismet/GameplayStatics.h"
+#include "NiagaraFunctionLibrary.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(YanMoverLaunchHitCue)
 
@@ -23,8 +23,7 @@ bool UYanMoverLaunchHitCue::OnExecute_Implementation(AActor* MyTarget, const FGa
 
 	if (HitEffect)
 	{
-		FTransform Transform(MyTarget->GetActorRotation(), Location);
-		UGameplayStatics::SpawnEmitterAtLocation(MyTarget->GetWorld(), HitEffect, Transform);
+		UNiagaraFunctionLibrary::SpawnSystemAtLocation(MyTarget->GetWorld(), HitEffect, Location, MyTarget->GetActorRotation());
 	}
 
 	return true;

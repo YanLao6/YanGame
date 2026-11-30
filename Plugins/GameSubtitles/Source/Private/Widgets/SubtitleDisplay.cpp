@@ -90,7 +90,7 @@ void USubtitleDisplay::RebuildStyle()
 		case ESubtitleDisplayTextBorder::DropShadow:
 		{
 			const float ShadowSize = FMath::Max(1.0f, Options->DisplayBorderSize[(int32)ESubtitleDisplayTextBorder::DropShadow] * (float)Format.SubtitleTextSize / 2.0f);
-			GeneratedStyle.SetShadowOffset(FVector2D(ShadowSize, ShadowSize));
+			GeneratedStyle.SetShadowOffset(FVector2f(ShadowSize, ShadowSize));
 			break;
 		}
 		case ESubtitleDisplayTextBorder::Outline:

@@ -35,8 +35,7 @@ public class YanGameSession : ModuleRules
 				"CommonUI",           // 读取平台特性集合以判定回放支持
 				"YanGameCore",        // UYanLocalPlayer
 				"YanGameSetting",     // UYanSettingsLocal 的回放留存设置
-				"YanGameUI"           // UYanLoadingScreenSubsystem
-			}
+							}
 		);
 	}
 }

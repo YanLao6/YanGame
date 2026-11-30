@@ -902,7 +902,7 @@ FMonolithActionResult FMonolithRetargetSettingsActions::HandleEnableFootGroundLo
 			"No Speed Planting op in the retargeter op stack. Add a Speed Planting op (or seed extended default ops) first."));
 	}
 
-#if ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION >= 8
+#if ENGINE_MAJOR_VERSION > 5 || (ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION >= 8)
 	// FIKRetargetSpeedPlantingOpSettings cannot be value-constructed outside the IKRig module on
 	// UE 5.8: its PostLoad(FIKRigObjectVersion::Type) override ships WITHOUT IKRIG_API
 	// (Engine .../IKRig/.../RetargetOps/SpeedPlantingOp.h:109), so a locally-emitted vtable

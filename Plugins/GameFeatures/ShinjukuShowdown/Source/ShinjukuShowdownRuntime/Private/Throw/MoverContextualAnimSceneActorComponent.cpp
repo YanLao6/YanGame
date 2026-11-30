@@ -468,26 +468,45 @@ void UMoverContextualAnimSceneActorComponent::EndPlay(const EEndPlayReason::Type
 	Super::EndPlay(EndPlayReason);
 }
 
-void UMoverContextualAnimSceneActorComponent::PlayAnimation_Internal(UAnimSequenceBase* Animation, float StartTime, bool bSyncPlaybackTime)
+void UMoverContextualAnimSceneActorComponent::SetupMoverRootMotionForCurrentBinding()
 {
+	bAsyncSimDrivenMontageActive = false;
+
 	AActor*          OwnerActor = GetOwner();
 	UMoverComponent* MoverComp  = OwnerActor ? OwnerActor->FindComponentByClass<UMoverComponent>() : nullptr;
 	if (!MoverComp)
 	{
-		Super::PlayAnimation_Internal(Animation, StartTime, bSyncPlaybackTime);
 		return;
 	}
 
-	UAnimMontage* AnimMontage         = Cast<UAnimMontage>(Animation);
-	const bool    bUseMoverRootMotion = AnimMontage
-	                                    && AnimMontage->HasRootMotion()
-	                                    && !FMath::IsNearlyZero(AnimMontage->RateScale);
+	CancelMoverRootMotion();
 
-	// 异步 Mover 由仿真线程通过 FlushMontageStates 驱动蒙太奇时间轴并锁定 PlayRate=0，
-	// 关闭 CAS 的 MontageSync_Follow 以避免与仿真时间轴互相覆盖。
-	const bool bUseAsyncSimDrivenMontage = bUseMoverRootMotion && MoverComp->IsBackendAsync();
-	if (bUseAsyncSimDrivenMontage)
+	const FContextualAnimSceneBinding* Binding   = Bindings.FindBindingByActor(OwnerActor);
+	UAnimSequenceBase*                 Animation = (Binding && Binding->IsAnimationLoaded()) ? Binding->GetAnimation() : nullptr;
+	UAnimMontage*                      AnimMontage = Cast<UAnimMontage>(Animation);
+	const bool                         bUseMoverRootMotion = AnimMontage
+	                                                         && AnimMontage->HasRootMotion()
+	                                                         && !FMath::IsNearlyZero(AnimMontage->RateScale);
+
+	if (!bUseMoverRootMotion || !OwnerAnimInstance.IsValid())
 	{
+		return;
+	}
+
+	FAnimMontageInstance* MontageInstance = OwnerAnimInstance->GetActiveInstanceForMontage(AnimMontage);
+	if (!MontageInstance)
+	{
+		return;
+	}
+
+	if (MoverComp->IsBackendAsync())
+	{
+		bAsyncSimDrivenMontageActive = true;
+		// 异步 Mover 由仿真线程通过 FlushMontageStates 驱动蒙太奇时间轴并锁定 PlayRate=0，
+		// 关闭 CAS 的 MontageSync_Follow 以避免与仿真时间轴互相覆盖。
+		MontageInstance->MontageSync_StopFollowing();
+		MontageInstance->MontageSync_StopLeading();
+
 		// 异步后端下 UMoverComponent::FlushMontageStates 已负责所有端（含 SimulatedProxy）的蒙太奇同步，
 		// 移除 UCharacterMoverComponent::OnMoverPostFinalize 绑定以避免其重复调用 Montage_Play 打断蒙太奇。
 		if (UCharacterMoverComponent* CharacterMoverComp = Cast<UCharacterMoverComponent>(MoverComp))
@@ -496,27 +515,27 @@ void UMoverContextualAnimSceneActorComponent::PlayAnimation_Internal(UAnimSequen
 		}
 	}
 
-	const bool bEffectiveSyncPlaybackTime = bUseAsyncSimDrivenMontage
-	? false
-	: bSyncPlaybackTime;
+	// 禁用动画自身对网格体的 Root Motion 消费，改由 Mover 的 LayeredMove 统一驱动胶囊体。
+	MontageInstance->PushDisableRootMotion();
 
-	Super::PlayAnimation_Internal(Animation, StartTime, bEffectiveSyncPlaybackTime);
-
-	CancelMoverRootMotion();
-
-	if (!bUseMoverRootMotion || !OwnerAnimInstance.IsValid())
+	if (ShouldQueueMoverRootMotion())
 	{
-		return;
+		QueueMoverRootMotion(*MoverComp, *AnimMontage, MontageInstance->GetPosition());
 	}
+}
 
-	if (FAnimMontageInstance* MontageInstance = OwnerAnimInstance->GetActiveInstanceForMontage(AnimMontage))
+void UMoverContextualAnimSceneActorComponent::OnTickPose(USkinnedMeshComponent* SkinnedMeshComponent, float DeltaTime, bool bNeedsValidRootMotion)
+{
+	Super::OnTickPose(SkinnedMeshComponent, DeltaTime, bNeedsValidRootMotion);
+
+	if (bAsyncSimDrivenMontageActive && OwnerAnimInstance.IsValid())
 	{
-		// 禁用动画自身对网格体的 Root Motion 消费，改由 Mover 的 LayeredMove 统一驱动胶囊体。
-		MontageInstance->PushDisableRootMotion();
-
-		if (ShouldQueueMoverRootMotion())
+		if (FAnimMontageInstance* MontageInstance = OwnerAnimInstance->GetActiveMontageInstance())
 		{
-			QueueMoverRootMotion(*MoverComp, *AnimMontage, MontageInstance->GetPosition());
+			if (MontageInstance->GetMontageSyncLeader() != nullptr)
+			{
+				MontageInstance->MontageSync_StopFollowing();
+			}
 		}
 	}
 }
@@ -527,6 +546,8 @@ void UMoverContextualAnimSceneActorComponent::AddOrUpdateWarpTargets(
 	const TArray<FContextualAnimWarpPoint>&  WarpPoints,
 	const TArray<FContextualAnimWarpTarget>& ExternalWarpTargets)
 {
+	SetupMoverRootMotionForCurrentBinding();
+
 	AActor*                  OwnerActor     = GetOwner();
 	UMotionWarpingComponent* MotionWarpComp = OwnerActor ? OwnerActor->FindComponentByClass<UMotionWarpingComponent>() : nullptr;
 	if (!MotionWarpComp)
@@ -659,6 +680,7 @@ void UMoverContextualAnimSceneActorComponent::QueueMoverRootMotion(UMoverCompone
 
 void UMoverContextualAnimSceneActorComponent::CancelMoverRootMotion()
 {
+	bAsyncSimDrivenMontageActive = false;
 	if (!bHasQueuedMoverRootMotion)
 	{
 		return;

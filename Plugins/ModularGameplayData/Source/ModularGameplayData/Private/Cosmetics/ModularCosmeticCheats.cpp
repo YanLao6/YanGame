@@ -120,7 +120,7 @@ UModularCosmeticCheats::UModularCosmeticCheats()
 	// 仅 CDO 负责登记，实例由回调按 CheatManager 逐个创建
 	if (HasAnyFlags(RF_ClassDefaultObject))
 	{
-		UCheatManager::RegisterForOnCheatManagerCreated(FOnCheatManagerCreated::FDelegate::CreateLambda(
+		(void)UCheatManager::RegisterForOnCheatManagerCreated(FOnCheatManagerCreated::FDelegate::CreateLambda(
 			[](UCheatManager* CheatManager)
 			{
 				CheatManager->AddCheatManagerExtension(NewObject<ThisClass>(CheatManager));

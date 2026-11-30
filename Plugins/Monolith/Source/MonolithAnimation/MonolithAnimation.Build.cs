@@ -27,9 +27,9 @@ public class MonolithAnimation : ModuleRules
 			{
 				foreach (PluginReferenceDescriptor Ref in Project.Plugins)
 				{
-					if (string.Equals(Ref.Name, PluginName, System.StringComparison.OrdinalIgnoreCase) && !Ref.bOptional)
+					if (string.Equals(Ref.Name, PluginName, System.StringComparison.OrdinalIgnoreCase) && !Ref.Optional)
 					{
-						return Ref.bEnabled
+						return Ref.Enabled
 							&& Ref.IsEnabledForPlatform(Target.Platform)
 							&& Ref.IsEnabledForTargetConfiguration(Target.Configuration)
 							&& Ref.IsEnabledForTarget(Target.Type);

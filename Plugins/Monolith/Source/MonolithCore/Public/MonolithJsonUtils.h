@@ -5,7 +5,7 @@
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
 
-#if ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION >= 8
+#if ENGINE_MAJOR_VERSION > 5 || (ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION >= 8)
 // UE 5.8 changed FJsonObject::Values keys from FString to UE::FSharedString
 // (UE::TSharedString<TCHAR>); SharedString.h provides its definition.
 #include "Containers/SharedString.h"
@@ -28,7 +28,7 @@ MONOLITHCORE_API DECLARE_LOG_CATEGORY_EXTERN(LogMonolith, Log, All);
  * from the key's null-terminated buffer (`operator*`).
  */
 FORCEINLINE const FString& MonolithKeyToString(const FString& Key) { return Key; }
-#if ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION >= 8
+#if ENGINE_MAJOR_VERSION > 5 || (ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION >= 8)
 FORCEINLINE FString MonolithKeyToString(const UE::FSharedString& Key) { return FString(*Key); }
 #endif
 
@@ -39,7 +39,7 @@ FORCEINLINE FString MonolithKeyToString(const UE::FSharedString& Key) { return F
  * implicitly convert (it would require two user-defined conversions); this makes the key
  * explicitly. On 5.7 it is a zero-copy passthrough.
  */
-#if ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION >= 8
+#if ENGINE_MAJOR_VERSION > 5 || (ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION >= 8)
 FORCEINLINE UE::FSharedString MonolithMakeJsonKey(const FString& Key) { return UE::FSharedString(*Key); }
 #else
 FORCEINLINE const FString& MonolithMakeJsonKey(const FString& Key) { return Key; }

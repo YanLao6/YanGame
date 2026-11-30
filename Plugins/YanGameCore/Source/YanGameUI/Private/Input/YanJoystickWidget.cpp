@@ -18,8 +18,8 @@ UYanJoystickWidget::UYanJoystickWidget(const FObjectInitializer& ObjectInitializ
 FReply UYanJoystickWidget::NativeOnTouchStarted(const FGeometry& InGeometry, const FPointerEvent& InGestureEvent)
 {
 	Super::NativeOnTouchStarted(InGeometry, InGestureEvent);
-	
-	TouchOrigin = InGestureEvent.GetScreenSpacePosition();
+
+	TouchOrigin = FVector2D(InGestureEvent.GetScreenSpacePosition());
 
 	FReply Reply = FReply::Handled();
 	if (!HasMouseCaptureByUser(InGestureEvent.GetUserIndex(), InGestureEvent.GetPointerIndex()))
@@ -66,7 +66,7 @@ void UYanJoystickWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTi
 			JoystickForeground->SetRenderTranslation(
 				(bNegateYAxis ? FVector2D(1.0f, -1.0f) : FVector2D(1.0f)) *
 				StickVector *
-				(JoystickBackground->GetDesiredSize() * 0.5f)
+				(FVector2D(JoystickBackground->GetDesiredSize()) * 0.5f)
 			);
 		}
 		InputKeyValue2D(StickVector);
@@ -75,11 +75,11 @@ void UYanJoystickWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTi
 
 void UYanJoystickWidget::HandleTouchDelta(const FGeometry& InGeometry, const FPointerEvent& InGestureEvent)
 {
-	const FVector2D& ScreenSpacePos = InGestureEvent.GetScreenSpacePosition();
+	const FVector2D ScreenSpacePos(InGestureEvent.GetScreenSpacePosition());
 
-	FVector2D LocalStickCenter = InGeometry.GetLocalSize() * 0.5f;
+	FVector2D LocalStickCenter = FVector2D(InGeometry.GetLocalSize()) * 0.5f;
 
-	FVector2D ScreenSpaceStickCenter = InGeometry.LocalToAbsolute(LocalStickCenter);
+	FVector2D ScreenSpaceStickCenter(InGeometry.LocalToAbsolute(FVector2f(LocalStickCenter)));
 	
 	FVector2D MoveStickOffset = (ScreenSpacePos - ScreenSpaceStickCenter);
 	if (bNegateYAxis)

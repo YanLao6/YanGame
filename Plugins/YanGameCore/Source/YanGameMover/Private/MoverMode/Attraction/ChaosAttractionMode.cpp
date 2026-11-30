@@ -33,7 +33,9 @@ void UChaosAttractionMode::GenerateMove_Implementation(const FMoverSimContext& S
 	FlightStart = StartState;
 	FCharacterDefaultInputs& FlightInputs = FlightStart.InputCmd.InputCollection.FindOrAddMutableDataByType<FCharacterDefaultInputs>();
 	FlightInputs = FCharacterDefaultInputs();
-	const FVector MoveInput = Source ? ComputeMoveInput(*Source, Sync->GetLocation_WorldSpace(), TimeStep.BaseSimTimeMs, GetMaxSpeed()) : FVector::ZeroVector;
+	const IChaosMotionParametersInterface* MotionParameters = UE::ChaosMover::GetModeInterface<IChaosMotionParametersInterface>(this);
+	const float FlyingMaxSpeed = MotionParameters ? MotionParameters->GetMaxSpeed() : 0.0f;
+	const FVector MoveInput = Source ? ComputeMoveInput(*Source, Sync->GetLocation_WorldSpace(), TimeStep.BaseSimTimeMs, FlyingMaxSpeed) : FVector::ZeroVector;
 	FlightInputs.SetMoveInput(EMoveInputType::DirectionalIntent, MoveInput);
 	Super::GenerateMove_Implementation(SimContext, FlightStart, TimeStep, OutProposedMove);
 	if (Source && Source->Settings.bDirectControl)

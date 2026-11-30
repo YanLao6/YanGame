@@ -259,6 +259,10 @@ void AMahoraga::Tick(float DeltaSeconds)
 	}
 }
 
+void AMahoraga::UpdateAutonomy_Implementation(float DeltaSeconds)
+{
+}
+
 void AMahoraga::SetSummonHidden(bool bNewHidden)
 {
 	if (!HasAuthority() || (bNewHidden && IsPlayerControlled()))

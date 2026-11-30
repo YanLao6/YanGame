@@ -14,5 +14,25 @@ public class YanGameEquipment : ModuleRules
                 "Engine",
             }
         );
+
+        PrivateDependencyModuleNames.AddRange(new[]
+        {
+            "EquipManager",
+            "GameplayAbilities",
+            "GameplayMessageRuntime",
+            "GameplayTags",
+            "GameplayTasks",
+            "ModularGameplayAbilities",
+            "ModularGameplayExperiences",
+            "ModularGameplayUI",
+            "YanGameAbility",
+            "YanGameUI",
+            "CommonGame",
+            "CommonUI",
+            "DataRegistry",
+            "InputCore",
+            "SlateCore",
+            "UMG",
+        });
     }
 }

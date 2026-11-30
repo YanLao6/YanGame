@@ -19,7 +19,6 @@ public class ColorTransferRuntime : ModuleRules
 				"EquipManager",               // IInteractableTarget / UGameplayAbility_Interact 作为公开头中的基类
 				"UIExtension",                // UAbility_ColorInteract 公开头中的 FUIExtensionHandle 成员
 				"HeroAssignmentSystem",     // UHeroAssignmentComponent 作为公开头中的基类
-				"AngelscriptGAS",             // UModularGameplayAbility 的基类 UAngelscriptGASAbility
 				"ModularGameplay",            // UPlayerStateComponent / UPawnComponent 作为公开头中的基类
 				"ModularGameplayUI",           
 				"ModularGameplayAbilities",   // UModularGameplayAbility 作为公开头中的基类

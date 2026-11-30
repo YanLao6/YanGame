@@ -70,6 +70,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Minimap")
 	UE_API float GetViewYawDegrees() const;
 
+	/** 返回与捕获相机对齐的地图中心和半宽。 */
+	FVector2D GetMapCenter() const { return MapCenter; }
+	float GetMapExtent() const { return MapExtent; }
+
 protected:
 	/** 地图中心的世界水平坐标，须与捕获相机的水平位置一致。 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Minimap")

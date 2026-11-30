@@ -3,6 +3,7 @@
 #include "MonolithPieObjectActions.h" // Gap 9: shared PIE-object resolver + dotted read
 
 #include "Editor.h"
+#include "Runtime/Launch/Resources/Version.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
@@ -1094,8 +1095,13 @@ void FPieSmokeSessionManager::EnsureObserver()
 
 	// Mark sessions inactive the instant PIE ends (crash / manual stop / completion) so
 	// the observer never dereferences a torn-down PIE world.
+#if ENGINE_MAJOR_VERSION >= 6
+	EndPieHandle = UE::Editor::PIE::OnEnd.AddRaw(this, &FPieSmokeSessionManager::OnPieEnded);
+	PrePieEndedHandle = UE::Editor::PIE::OnPreEnd.AddRaw(this, &FPieSmokeSessionManager::OnPieEnded);
+#else
 	EndPieHandle = FEditorDelegates::EndPIE.AddRaw(this, &FPieSmokeSessionManager::OnPieEnded);
 	PrePieEndedHandle = FEditorDelegates::PrePIEEnded.AddRaw(this, &FPieSmokeSessionManager::OnPieEnded);
+#endif
 }
 
 void FPieSmokeSessionManager::TeardownObserverIfIdle()
@@ -1117,12 +1123,20 @@ void FPieSmokeSessionManager::TeardownObserverIfIdle()
 	}
 	if (EndPieHandle.IsValid())
 	{
+#if ENGINE_MAJOR_VERSION >= 6
+		UE::Editor::PIE::OnEnd.Remove(EndPieHandle);
+#else
 		FEditorDelegates::EndPIE.Remove(EndPieHandle);
+#endif
 		EndPieHandle.Reset();
 	}
 	if (PrePieEndedHandle.IsValid())
 	{
+#if ENGINE_MAJOR_VERSION >= 6
+		UE::Editor::PIE::OnPreEnd.Remove(PrePieEndedHandle);
+#else
 		FEditorDelegates::PrePIEEnded.Remove(PrePieEndedHandle);
+#endif
 		PrePieEndedHandle.Reset();
 	}
 }

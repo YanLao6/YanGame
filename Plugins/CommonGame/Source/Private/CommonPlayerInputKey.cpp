@@ -56,12 +56,12 @@ struct FSlateDrawUtil
 			return;
 		}
 
-		const FVector2D AreaSize = InAllottedGeometry.GetLocalSize();
-		const FVector2D ProgressSize = InBrush->GetImageSize();
+		const FVector2f AreaSize = InAllottedGeometry.GetLocalSize();
+		const FVector2f ProgressSize = InBrush->GetImageSize();
 		const float FitScale = FMath::Min(FMath::Min(AreaSize.X / ProgressSize.X, AreaSize.Y / ProgressSize.Y), 1.0f);
-		const FVector2D FinalSize = FitScale * ProgressSize;
+		const FVector2f FinalSize = FitScale * ProgressSize;
 
-		const FVector2D Offset = (InAllottedGeometry.GetLocalSize() * 0.5f) - (FinalSize * 0.5f) + InOffset;
+		const FVector2f Offset = (InAllottedGeometry.GetLocalSize() * 0.5f) - (FinalSize * 0.5f) + FVector2f(InOffset);
 
 		FSlateDrawElement::MakeBox
 		(
@@ -88,7 +88,7 @@ FVector2D FMeasuredText::UpdateTextSize(const FSlateFontInfo &InFontInfo, float 
 	if (bTextDirty)
 	{
 		bTextDirty = false;
-		CachedTextSize = FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(CachedText, InFontInfo, FontScale);
+		CachedTextSize = FVector2D(FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(CachedText, InFontInfo, FontScale));
 	}
 
 	return CachedTextSize;
@@ -152,7 +152,7 @@ int32 UCommonPlayerInputKey::NativePaint(const FPaintArgs& Args, const FGeometry
 
 	if (bDrawCountdownText)
 	{
-		const FVector2D CountdownTextOffset = (AllottedGeometry.GetLocalSize() - CountdownText.GetTextSize()) * 0.5f;
+		const FVector2f CountdownTextOffset = (AllottedGeometry.GetLocalSize() - FVector2f(CountdownText.GetTextSize())) * 0.5f;
 
 		FSlateDrawElement::MakeText
 		(
@@ -189,19 +189,19 @@ int32 UCommonPlayerInputKey::NativePaint(const FPaintArgs& Args, const FGeometry
 	}
 	else if (KeybindText.GetTextSize().X > 0)
 	{
-		const FVector2D FrameOffset = (AllottedGeometry.GetLocalSize() - FrameSize) * 0.5f;
+		const FVector2f FrameOffset = (AllottedGeometry.GetLocalSize() - FVector2f(FrameSize)) * 0.5f;
 
 		FSlateDrawElement::MakeBox
 		(
 			OutDrawElements,
 			++MaxLayer,
-			AllottedGeometry.ToPaintGeometry(FrameSize, FSlateLayoutTransform(FrameOffset)),
+			AllottedGeometry.ToPaintGeometry(FVector2f(FrameSize), FSlateLayoutTransform(FrameOffset)),
 			&KeyBindTextBorder,
 			ESlateDrawEffect::None,
 			FLinearColor(InWidgetStyle.GetColorAndOpacityTint() * KeyBindTextBorder.GetTint(InWidgetStyle))
 		);
 
-		const FVector2D ActionTextOffset = (AllottedGeometry.GetLocalSize() - KeybindText.GetTextSize()) * 0.5f;
+		const FVector2f ActionTextOffset = (AllottedGeometry.GetLocalSize() - FVector2f(KeybindText.GetTextSize())) * 0.5f;
 
 		FSlateDrawElement::MakeText
 		(
@@ -453,7 +453,7 @@ void UCommonPlayerInputKey::ShowHoldBackPlate()
 			DesiredBoxSize += 14.0f;
 		}
 
-		const FVector2D NewDesiredBrushSize(DesiredBoxSize, DesiredBoxSize);
+		const FVector2f NewDesiredBrushSize(DesiredBoxSize, DesiredBoxSize);
 		if (HoldProgressBrush.GetImageSize() != NewDesiredBrushSize)
 		{
 			HoldProgressBrush.SetImageSize(NewDesiredBrushSize);
@@ -506,7 +506,7 @@ void UCommonPlayerInputKey::RecalculateDesiredSize()
 
 	if (bDrawProgress)
 	{
-		MaximumDesiredSize = FVector2D::Max(MaximumDesiredSize, HoldProgressBrush.GetImageSize());
+		MaximumDesiredSize = FVector2D::Max(MaximumDesiredSize, FVector2D(HoldProgressBrush.GetImageSize()));
 	}
 
 	if (bDrawCountdownText)
@@ -515,12 +515,12 @@ void UCommonPlayerInputKey::RecalculateDesiredSize()
 	}
 	else if (bDrawBrushForKey)
 	{
-		MaximumDesiredSize = FVector2D::Max(MaximumDesiredSize, CachedKeyBrush.GetImageSize());
+		MaximumDesiredSize = FVector2D::Max(MaximumDesiredSize, FVector2D(CachedKeyBrush.GetImageSize()));
 	}
 	else
 	{
 		const FVector2D KeybindTextSize = KeybindText.UpdateTextSize(KeyBindTextFont, LayoutScale);
-		FrameSize = FVector2D::Max(KeybindTextSize, KeybindFrameMinimumSize) + KeybindTextPadding.GetDesiredSize();
+		FrameSize = FVector2D::Max(KeybindTextSize, KeybindFrameMinimumSize) + FVector2D(KeybindTextPadding.GetDesiredSize());
 		MaximumDesiredSize = FVector2D::Max(MaximumDesiredSize, FrameSize);
 	}
 

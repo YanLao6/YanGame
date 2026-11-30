@@ -31,8 +31,7 @@ public class ModularGameplayAbilities : ModuleRules
 				"ModalCamera",
 				"ModularGameplay",
 				"ModularGameplayExperiences",
-				"CommonGame",
-				"AngelscriptGAS" // 仅修改 UModularAbilitySystemComponent, UModularGameplayAbility 父类,不需要时可以改回去
+				"CommonGame"
 			}
 		);
 

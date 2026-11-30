@@ -28,9 +28,9 @@ public class MonolithUI : ModuleRules
 			{
 				foreach (PluginReferenceDescriptor Ref in Project.Plugins)
 				{
-					if (string.Equals(Ref.Name, PluginName, System.StringComparison.OrdinalIgnoreCase) && !Ref.bOptional)
+					if (string.Equals(Ref.Name, PluginName, System.StringComparison.OrdinalIgnoreCase) && !Ref.Optional)
 					{
-						return Ref.bEnabled
+						return Ref.Enabled
 							&& Ref.IsEnabledForPlatform(Target.Platform)
 							&& Ref.IsEnabledForTargetConfiguration(Target.Configuration)
 							&& Ref.IsEnabledForTarget(Target.Type);
@@ -67,7 +67,7 @@ public class MonolithUI : ModuleRules
         {
             "MonolithCore", "UnrealEd", "UMG", "UMGEditor",
             "Slate", "SlateCore", "Json", "JsonUtilities",
-            "KismetCompiler", "MovieScene", "MovieSceneTracks",
+            "MovieScene", "MovieSceneTracks",
             // Hoisted action requirements (Phase D — texture/font ingest, gradient MID factory):
             //   ImageWrapper / ImageCore        -- import_texture_from_bytes (PNG/JPG/etc decode)
             //   AssetTools                      -- CreateUniqueAssetName for new assets on disk

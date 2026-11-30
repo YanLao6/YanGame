@@ -24,8 +24,6 @@ public class YanGameplay : ModuleRules
 				"GameplayAbilities",
 				// UYanGameplayAbility 与 UYanImpulseSet 作为公开头中的基类与属性源
 				"YanGameAbility",
-				// UAngelscriptGASAbility 在技能基类链上，其虚函数实现须由本模块直接链接
-				"AngelscriptGAS",
 				"ModularTeams",
 				// FGenericTeamId 与 IGenericTeamAgentInterface
 				"AIModule"
@@ -48,6 +46,8 @@ public class YanGameplay : ModuleRules
 				"ModularGameplayData",
 				"HeroAssignmentSystem",
 				"YanGameUI",
+				"CommonUI",
+				"Niagara",
 				"YanGameMover"
 			}
 		);

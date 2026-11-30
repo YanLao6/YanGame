@@ -1,8 +1,8 @@
 #include "MoverMode/WallGrind/WallGrindAuthorityComponent.h"
 
 #include "AbilitySystemComponent.h"
-#include "ChaosMover/Backends/ChaosMoverBackend.h"
 #include "ChaosMover/ChaosMoverActionTypes.h"
+#include "YanChaosMoverBackend.h"
 #include "ChaosMover/ChaosMoverSimulation.h"
 #include "Clinch/YanClinchAuthorityComponent.h"
 #include "Components/CapsuleComponent.h"
@@ -141,7 +141,7 @@ namespace
 
 	UChaosMoverSimulation* FindSimulation(const AActor* Owner)
 	{
-		auto* Backend = Owner ? Owner->FindComponentByClass<UChaosMoverBackendComponent>() : nullptr;
+		auto* Backend = Owner ? Owner->FindComponentByClass<UYanChaosMoverBackendComponent>() : nullptr;
 		return IsValid(Backend) ? Backend->GetSimulation() : nullptr;
 	}
 

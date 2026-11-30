@@ -7,7 +7,7 @@
 #define UE_API YANGAMEMOVER_API
 
 class USoundBase;
-class UParticleSystem;
+class UNiagaraSystem;
 
 /**
  * 击飞命中 GameplayCue（播放逻辑驻留 C++）。
@@ -36,7 +36,7 @@ protected:
 
 	/** 命中击飞特效（可选） */
 	UPROPERTY(EditDefaultsOnly, Category = "LaunchHit")
-	TObjectPtr<UParticleSystem> HitEffect;
+	TObjectPtr<UNiagaraSystem> HitEffect;
 };
 
 #undef UE_API

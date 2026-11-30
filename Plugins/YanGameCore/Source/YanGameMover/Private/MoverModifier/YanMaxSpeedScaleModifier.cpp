@@ -38,8 +38,8 @@ void FYanMaxSpeedScaleModifier::OnStart_Async(const FMovementModifierParams_Asyn
 	}
 
 	const FName ModeName = Params.SyncState->MovementMode;
-	if (IChaosCharacterMovementModeInterface* CharacterMode =
-			Cast<IChaosCharacterMovementModeInterface>(Simulation->FindMovementModeByName_Mutable(ModeName).Get()))
+	if (IChaosMotionParametersInterface* CharacterMode =
+			Cast<IChaosMotionParametersInterface>(Simulation->FindMovementModeByName_Mutable(ModeName).Get()))
 	{
 		// 读取当前模式速度再折算：无条件重应用，override 存放在 Mode 对象上而非 SyncState，回滚不会将其还原
 		CharacterMode->OverrideMaxSpeed(CharacterMode->GetMaxSpeed() * SpeedScale);
@@ -60,8 +60,8 @@ void FYanMaxSpeedScaleModifier::OnEnd_Async(const FMovementModifierParams_Async&
 		return;
 	}
 
-	if (IChaosCharacterMovementModeInterface* CharacterMode =
-			Cast<IChaosCharacterMovementModeInterface>(Simulation->FindMovementModeByName_Mutable(AppliedModeName).Get()))
+	if (IChaosMotionParametersInterface* CharacterMode =
+			Cast<IChaosMotionParametersInterface>(Simulation->FindMovementModeByName_Mutable(AppliedModeName).Get()))
 	{
 		CharacterMode->ClearMaxSpeedOverride();
 	}

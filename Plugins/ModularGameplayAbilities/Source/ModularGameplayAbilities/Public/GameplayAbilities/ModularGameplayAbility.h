@@ -1,5 +1,4 @@
 #pragma once
-#include "AngelscriptGASAbility.h"
 #include "ModalCameraMode.h"
 #include "ModularAbilityCost.h"
 #include "ModularAbilitySourceInterface.h"
@@ -75,7 +74,7 @@ public:
  * 在 UGameplayAbility 上扩展 ActivationPolicy / ActivationGroup、失败反馈与 CameraMode 覆盖。
  */
 UCLASS(MinimalAPI, Abstract, HideCategories=("Input"), Meta=(ShortTooltip="扩展 UGameplayAbility：ActivationGroup / ActivationPolicy、失败反馈与工具函数。"))
-class UModularGameplayAbility : public UAngelscriptGASAbility
+class UModularGameplayAbility : public UGameplayAbility
 {
 	GENERATED_BODY()
 

@@ -24,7 +24,6 @@ public class ShinjukuShowdownRuntime : ModuleRules
 				"YanGameMover",
 				"Mover",
 				"GameplayTags",
-				"AngelscriptGAS",           // UModularGameplayAbility 的基类 UAngelscriptGASAbility
 				"ModularGameplayAbilities", // UModularGameplayAbility 作为公开头中的基类
 				"EquipManager",             // UGameplayAbility_RangedWeapon 作为公开头中的基类
 				"ContextualAnimation"       // UMoverContextualAnimSceneActorComponent 的基类 UContextualAnimSceneActorComponent
@@ -43,6 +42,7 @@ public class ShinjukuShowdownRuntime : ModuleRules
 				"GameplayCameras",
 				"TargetingSystem",
 				"MotionWarping",
+				"Niagara",
 				"ModularTeams" // 领域目标选择与友伤判断
 			}
 		);

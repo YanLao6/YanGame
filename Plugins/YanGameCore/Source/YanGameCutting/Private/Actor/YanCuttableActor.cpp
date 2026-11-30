@@ -1,5 +1,7 @@
 #include "Actor/YanCuttableActor.h"
 
+#include "Engine/StaticMesh.h"
+#include "TimerManager.h"
 #include "GeometryCollection/GeometryCollectionComponent.h"
 #include "GeometryCollection/GeometryCollectionObject.h"
 #include "GeometryCollection/GeometryCollectionEngineConversion.h"
@@ -33,7 +35,7 @@ void AYanCuttableActor::InitializeFromStaticMesh(UStaticMesh* StaticMesh)
 		return;
 	}
 
-	RuntimeCollection = NewObject<UGeometryCollection>(this, NAME_None, RF_Transient);
+	UGeometryCollection* NewCollection = NewObject<UGeometryCollection>(this, NAME_None, RF_Transient);
 
 	// Collect source materials; no internal duplicates — we add our own cut-face slot below
 	TArray<UMaterialInterface*> SrcMaterials;
@@ -42,15 +44,14 @@ void AYanCuttableActor::InitializeFromStaticMesh(UStaticMesh* StaticMesh)
 		SrcMaterials.Add(Mat.MaterialInterface);
 	}
 
-	FGeometryCollectionEngineConversion::AppendStaticMesh(
-		StaticMesh,
-		SrcMaterials,
-		FTransform::Identity,
-		RuntimeCollection,
-		/*bReindexMaterials=*/
-		true,
-		/*bAddInternalMaterials=*/
-		false);
+	if (!FGeometryCollectionEngineConversion::AppendStaticMesh(StaticMesh, SrcMaterials, FTransform::Identity,
+		NewCollection, /*bReindexMaterials=*/true, /*bAddInternalMaterials=*/false))
+	{
+		UE_LOG(LogTemp, Warning, TEXT("%s：无法从静态网格 %s 构建切割用 Geometry Collection。"), *GetName(), *StaticMesh->GetName());
+		return;
+	}
+
+	RuntimeCollection = NewCollection;
 
 	// Append the cut-surface material as the last slot.
 	// FInternalSurfaceMaterials::GlobalMaterialID will index into this array.

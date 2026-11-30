@@ -29,7 +29,7 @@ private:
 	FDelegateHandle PostSlateModalHandle;
 
 #if WITH_EDITOR
-#if ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION >= 8
+#if ENGINE_MAJOR_VERSION > 5 || (ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION >= 8)
 	// bIsSlowTaskWindow is only supplied on the PRE broadcast — cache it (plus the
 	// harvested title and open time) per WindowIdentifier so the CLOSE record can
 	// echo them. Keyed map handles nested modals. Game-thread only; no locking.

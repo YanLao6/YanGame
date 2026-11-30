@@ -511,13 +511,13 @@ FMonolithActionResult MonolithUI::FShadowActions::HandleApplyBoxShadow(const TSh
         const float Expansion = Spec.Blur + FMath::Max(0.0f, Spec.Spread);
         if (bTargetOnCanvas)
         {
-            Brush.ImageSize = FVector2D(
-                FMath::Max(1.0, (double)TargetSize.X + 2.0 * (double)Expansion),
-                FMath::Max(1.0, (double)TargetSize.Y + 2.0 * (double)Expansion));
+            Brush.ImageSize = FVector2f(
+                FMath::Max(1.0f, static_cast<float>(TargetSize.X) + 2.0f * Expansion),
+                FMath::Max(1.0f, static_cast<float>(TargetSize.Y) + 2.0f * Expansion));
         }
         else
         {
-            Brush.ImageSize = FVector2D(64.0, 64.0);
+            Brush.ImageSize = FVector2f(64.0f, 64.0f);
         }
         ShadowImg->SetBrush(Brush);
 

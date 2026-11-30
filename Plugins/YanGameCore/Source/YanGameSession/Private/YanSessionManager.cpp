@@ -4,7 +4,6 @@
 #include "GameMode/ModularUserFacingExperienceDefinition.h"
 #include "ModularSystemStatics.h"
 #include "YanGameSessionLogs.h"
-#include "YanLoadingScreenSubsystem.h"
 #include "YanSessionKeys.h"
 #include "YanSessionSettings.h"
 #include "CommonUserTypes.h"
@@ -22,6 +21,12 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(YanSessionManager)
 
 // ── 初始化 / 反初始化 ─────────────────────────────────────────────────────────
+
+FYanExperienceLoadingScreenRequested& UYanSessionManager::GetExperienceLoadingScreenRequestedDelegate()
+{
+	static FYanExperienceLoadingScreenRequested Delegate;
+	return Delegate;
+}
 
 void UYanSessionManager::Initialize(FSubsystemCollectionBase& Collection)
 {
@@ -727,8 +732,8 @@ void UYanSessionManager::HandleUserRequestedSession(const FPlatformUserId& Platf
 
 void UYanSessionManager::PrepareLoadingScreenForSearchResult(UCommonSession_SearchResult* Result) const
 {
-	UYanLoadingScreenSubsystem* LoadingScreenSub = GetGameInstance()->GetSubsystem<UYanLoadingScreenSubsystem>();
-	if (!LoadingScreenSub || !Result)
+	UGameInstance* GameInstance = GetGameInstance();
+	if (!GameInstance || !Result)
 	{
 		return;
 	}
@@ -752,11 +757,11 @@ void UYanSessionManager::PrepareLoadingScreenForSearchResult(UCommonSession_Sear
 
 	UAssetManager::GetStreamableManager().RequestAsyncLoad(
 		SoftExperience.ToSoftObjectPath(),
-		FStreamableDelegate::CreateWeakLambda(LoadingScreenSub, [LoadingScreenSub, SoftExperience]
+		FStreamableDelegate::CreateWeakLambda(GameInstance, [GameInstance, SoftExperience]
 		{
 			if (const UModularUserFacingExperienceDefinition* ExperienceDef = Cast<UModularUserFacingExperienceDefinition>(SoftExperience.Get()))
 			{
-				LoadingScreenSub->PrepareLoadingScreenForExperience(ExperienceDef->LoadingScreenWidget);
+				GetExperienceLoadingScreenRequestedDelegate().Broadcast(GameInstance, ExperienceDef->LoadingScreenWidget);
 			}
 		}));
 }

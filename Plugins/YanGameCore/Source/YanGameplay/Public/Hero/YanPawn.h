@@ -143,10 +143,10 @@ protected:
 	UFUNCTION(BlueprintImplementableEvent, Category = "Yan|Pawn", meta = (DisplayName = "On Death Finished"))
 	UE_API void K2_OnDeathFinished();
 
-private:
-	// 在拥有端接管 GameplayCamera 取景；组件由派生类创建，故按类型查找
-	void ActivateGameplayCamera();
+	/** 在拥有端接管相机；默认使用第一个 GameplayCamera 组件。 */
+	UE_API virtual void ActivateGameplayCamera();
 
+private:
 	UFUNCTION()
 	void OnDeathFinished(AActor* OwningActor);
 

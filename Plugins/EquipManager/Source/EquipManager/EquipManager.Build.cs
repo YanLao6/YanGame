@@ -32,7 +32,6 @@ public class EquipManager : ModuleRules
 				"ModularGameplayAbilities", // UModularGameplayAbility 基类与 FModularAbilitySet 出现在公开头中
 				"GameplayAbilities",
 				"GameplayTasks",  // UGameplayTask/UAbilityTask 基类符号（AbilityTask_* 交互任务直接继承并重写）
-				"AngelscriptGAS", // UAngelscriptGASAbility 基类 vtable 符号（GameplayAbility_Interact 继承链的根，K2_*GameplayCue_* 实现在此模块）
 				"GameFeatures",
 				"DataRegistry",   // FDataRegistryId 出现在 ItemDisplayTypes.h 的 UPROPERTY 上，下游模块需能解析
 				"DeveloperSettings", // UDeveloperSettings 作为 UEquipManagerSettings 的基类出现在公开头中

@@ -9,6 +9,26 @@
 
 class UThrowComponent;
 
+/** 投技玩法内部后端，绑定 UThrowMoverSimulation 并向 UThrowComponent 转发仿真结算。 */
+UCLASS(MinimalAPI)
+class UThrowMoverInnerBackend : public UYanChaosMoverBackend
+{
+	GENERATED_BODY()
+
+public:
+	UE_API UThrowMoverInnerBackend();
+
+	//~Begin UChaosMoverBackend Interface
+	UE_API virtual void ConsumeOutputData(const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationOutputData& OutputData) override;
+
+protected:
+	UE_API virtual void InitSimulation() override;
+	//~End UChaosMoverBackend Interface
+
+private:
+	TWeakObjectPtr<UThrowComponent> ThrowComponent;
+};
+
 /** 将玩法仿真接入现有 Mover 后端，不修改通用模块的默认后端。 */
 UCLASS(MinimalAPI, Within = MoverComponent)
 class UThrowMoverBackend : public UYanChaosMoverBackendComponent
@@ -17,18 +37,6 @@ class UThrowMoverBackend : public UYanChaosMoverBackendComponent
 
 public:
 	UE_API UThrowMoverBackend();
-
-	//~Begin UChaosMoverBackendComponent Interface
-	UE_API virtual void ConsumeOutputData(const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationOutputData& OutputData) override;
-	//~End UChaosMoverBackendComponent Interface
-
-protected:
-	//~Begin UChaosMoverBackendComponent Interface
-	UE_API virtual void InitSimulation() override;
-	//~End UChaosMoverBackendComponent Interface
-
-private:
-	TWeakObjectPtr<UThrowComponent> ThrowComponent;
 };
 
 /**
@@ -49,9 +57,9 @@ protected:
 	//~Begin UChaosMoverSimulation Interface
 	UE_API virtual void OnInit() override;
 	UE_API virtual void OnDeinit() override;
-	UE_API virtual void OnPreSimulationTick(const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationInputData& InputData) override;
-	UE_API virtual void OnSimulationTick(const FMoverSimContext& SimContext, const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationInputData& InputData, UE::ChaosMover::FSimulationOutputData& OutputData) override;
-	UE_API virtual void OnPostSimulationTick(const FMoverTimeStep& TimeStep, UE::ChaosMover::FSimulationOutputData& OutputData) override;
+	UE_API virtual void OnPreSimulationTick(FChaosMoverPreSimContext& Context) override;
+	UE_API virtual void OnSimulationTick(const FMoverSimContext& SimContext, const FMoverTimeStep& TimeStep, const FMoverTickStartData& StartData, FMoverTickEndData& EndData) override;
+	UE_API virtual void OnPostSimulationTick(FChaosMoverPostSimContext& Context) override;
 	UE_API virtual void OnModifyContacts(const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationInputData& InputData, const UE::ChaosMover::FSimulationOutputData& OutputData, Chaos::FCollisionContactModifier& Modifier) override;
 	//~End UChaosMoverSimulation Interface
 

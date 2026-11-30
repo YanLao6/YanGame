@@ -23,7 +23,6 @@ public class BP2AI : ModuleRules
             "Kismet",
             "ToolMenus",
             "EditorFramework",
-            "KismetCompiler",
             "Projects",
             "UMG",
             "ToolWidgets",

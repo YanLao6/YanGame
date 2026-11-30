@@ -496,7 +496,7 @@ FMonolithActionResult FMonolithAnimationPhysicsAssetActions::HandleAddPhysicsBod
 	USkeletalBodySetup* BodySetup = PhysAsset->SkeletalBodySetups[NewBodyIndex];
 	BodySetup->Modify();
 
-#if ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION >= 8
+#if ENGINE_MAJOR_VERSION > 5 || (ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION >= 8)
 	const bool bShapeOk = FPhysicsAssetUtils::CreateCollisionFromBone(BodySetup, Mesh, BoneIndex, CreateParams, Infos[BoneIndex], PhysAsset);
 #else
 	const bool bShapeOk = FPhysicsAssetUtils::CreateCollisionFromBone(BodySetup, Mesh, BoneIndex, CreateParams, Infos[BoneIndex]);

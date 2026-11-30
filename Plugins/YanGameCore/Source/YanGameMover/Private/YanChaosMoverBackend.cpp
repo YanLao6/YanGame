@@ -12,29 +12,34 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(YanChaosMoverBackend)
 
-UYanChaosMoverBackendComponent::UYanChaosMoverBackendComponent()
+UYanChaosMoverBackend::UYanChaosMoverBackend()
 {
 	SimulationClass = UYanChaosMoverSimulation::StaticClass();
 }
 
-void UYanChaosMoverBackendComponent::ProduceInputData(const int32 PhysicsStep, const int32 NumSteps, const FMoverTimeStep& TimeStep, UE::ChaosMover::FSimulationInputData& InputData)
+UYanChaosMoverBackendComponent::UYanChaosMoverBackendComponent()
+{
+	InnerBackendClass = UYanChaosMoverBackend::StaticClass();
+}
+
+void UYanChaosMoverBackend::ProduceInputData(const int32 PhysicsStep, const int32 NumSteps, const FMoverTimeStep& TimeStep, UE::ChaosMover::FSimulationInputData& InputData)
 {
 	Super::ProduceInputData(PhysicsStep, NumSteps, TimeStep, InputData);
 
-	if (!NetworkPhysicsComponent || !NetworkPhysicsComponent->HasServerWorld() || NetworkPhysicsComponent->IsLocallyControlled())
+	if (!Simulation || !NetworkPhysicsComponent || !NetworkPhysicsComponent->HasServerWorld() || NetworkPhysicsComponent->IsLocallyControlled())
 	{
 		return;
 	}
 
-	// AuxInputState 只由本机后端产生，不随远端 InputCmd 覆写。
-	FMoverDataCollection& Local = InputData.AuxInputState.AuxStateCollection;
+	// LocalSimInput 只由本机后端在游戏线程产生，不随远端 InputCmd 覆写。
+	FMoverDataCollection& Local = Simulation->GetLocalSimInput_Mutable();
 	Local.RemoveDataByType(FChaosMoverLaunchInputs::StaticStruct());
 	Local.RemoveDataByType(FMoverMotionWarpingInputs::StaticStruct());
 	if (const auto* Launch = InputData.InputCmd.InputCollection.FindDataByType<FChaosMoverLaunchInputs>())
 	{
 		Local.AddDataByCopy(Launch);
 	}
-	const AActor* Owner = GetOwner();
+	const AActor* Owner = MoverComponent.IsValid() ? MoverComponent->GetOwner() : nullptr;
 	if (const auto* Warping = Owner ? Owner->FindComponentByClass<UMotionWarpingComponent>() : nullptr)
 	{
 		auto& WarpInputs = Local.FindOrAddMutableDataByType<FMoverMotionWarpingInputs>();
@@ -49,7 +54,7 @@ void UYanChaosMoverBackendComponent::ProduceInputData(const int32 PhysicsStep, c
 	}
 }
 
-void UYanChaosMoverBackendComponent::InitSimulation()
+void UYanChaosMoverBackend::InitSimulation()
 {
 	if (UYanMoverComponent* Mover = Cast<UYanMoverComponent>(&GetMoverComponent()))
 	{
@@ -61,11 +66,11 @@ void UYanChaosMoverBackendComponent::InitSimulation()
 	Super::InitSimulation();
 }
 
-void UYanChaosMoverBackendComponent::ConsumeOutputData(const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationOutputData& OutputData)
+void UYanChaosMoverBackend::ConsumeOutputData(const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationOutputData& OutputData)
 {
 	Super::ConsumeOutputData(TimeStep, OutputData);
 
-	APawn* Pawn = Cast<APawn>(GetOwner());
+	APawn* Pawn = MoverComponent.IsValid() ? Cast<APawn>(MoverComponent->GetOwner()) : nullptr;
 	if (!Pawn || !Pawn->HasAuthority() || !OutputData.IsValid() || TimeStep.bIsResimulating)
 	{
 		return;
@@ -107,11 +112,11 @@ void UYanChaosMoverBackendComponent::ConsumeOutputData(const FMoverTimeStep& Tim
 	}
 }
 
-void UYanChaosMoverBackendComponent::FinalizeFrame(const double ResultsTimeInMs)
+void UYanChaosMoverBackend::FinalizeFrame(const double ResultsTimeInMs)
 {
 	Super::FinalizeFrame(ResultsTimeInMs);
 
-	APawn* Pawn = Cast<APawn>(GetOwner());
+	APawn* Pawn = MoverComponent.IsValid() ? Cast<APawn>(MoverComponent->GetOwner()) : nullptr;
 	if (!Pawn || Pawn->GetNetMode() == NM_DedicatedServer)
 	{
 		return;

@@ -67,7 +67,7 @@ namespace MonolithUI::TestUtils
         // Direct children only -- nested objects are deliberately skipped. UE 5.8
         // replaced the bIncludeNestedObjects boolean with EGetObjectsFlags, which
         // UE 5.7 does not ship, so this call needs a version gate.
-#if ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION >= 8
+#if ENGINE_MAJOR_VERSION > 5 || (ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION >= 8)
         ForEachObjectWithOuter(Tree, CollectOrphan, EGetObjectsFlags::None);
 #else
         ForEachObjectWithOuter(Tree, CollectOrphan, /*bIncludeNestedObjects=*/ false);

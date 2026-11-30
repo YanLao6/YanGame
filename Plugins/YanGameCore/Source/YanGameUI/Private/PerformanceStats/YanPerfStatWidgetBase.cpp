@@ -26,7 +26,7 @@ int32 SYanStatGraph::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGe
 		FCoreStyle::Get().GetBrush("BlackBrush"),
 		ESlateDrawEffect::NoPixelSnapping,
 		0,
-		TOptional<FVector2D>(),
+		TOptional<FVector2f>(),
 		FSlateDrawElement::RelativeToElement,
 		BackgroundColor);
 
@@ -49,10 +49,10 @@ void SYanStatGraph::DrawGraphLine(const FGeometry& AllottedGeometry, FSlateWindo
 		return;
 	}
 
-	TArray<FVector2D> Points;
+	TArray<FVector2f> Points;
 	Points.Reset(GraphData->GetSampleSize() + 1);
 
-	const FVector2D WidgetSize   = AllottedGeometry.GetLocalSize();
+	const FVector2D WidgetSize(AllottedGeometry.GetLocalSize());
 	const float     LineThickness = 1.0f;
 	const double    XSlice        = WidgetSize.X / static_cast<double>(GraphData->GetSampleSize());
 	const double    Border        = 1.0;
@@ -63,7 +63,7 @@ void SYanStatGraph::DrawGraphLine(const FGeometry& AllottedGeometry, FSlateWindo
 		double Y = WidgetSize.Y - FMath::Clamp(Stat * ScaleFactor, 0.0, MaxYAxisOfGraph) / MaxYAxisOfGraph * WidgetSize.Y;
 		Y        = FMath::Clamp(Y, Border, WidgetSize.Y - Border);
 
-		Points.Emplace(XSlice * static_cast<double>(++i), Y);
+		Points.Emplace(static_cast<float>(XSlice * static_cast<double>(++i)), static_cast<float>(Y));
 	});
 
 	FSlateDrawElement::MakeLines(

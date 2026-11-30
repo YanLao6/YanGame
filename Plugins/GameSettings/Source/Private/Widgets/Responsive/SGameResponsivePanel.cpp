@@ -78,7 +78,7 @@ void SGameResponsivePanel::OnArrangeChildren(const FGeometry& AllottedGeometry, 
 {
 	ArrangedChildren.AddWidget(AllottedGeometry.MakeChild(
 		ChildSlot.GetWidget(),
-		FVector2D(0, 0),
+		FVector2f(0.0f, 0.0f),
 		AllottedGeometry.GetLocalSize() / Scale,
 		Scale
 	));

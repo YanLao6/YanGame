@@ -1,6 +1,6 @@
 {
 	"FileVersion": 3,
-	"EngineAssociation": "{D2FC7ADF-4F33-3A6E-153D-2AB999ED9CCC}",
+	"EngineAssociation": "{830BBCB7-4781-0589-2B68-268D01EEBA27}",
 	"Category": "",
 	"Description": "",
 	"Modules": [
@@ -33,6 +33,7 @@
 		{
 			"Name": "UMGToolSet",
 			"Enabled": true,
+			"Optional": true,
 			"TargetAllowList": [
 				"Editor"
 			]
@@ -162,6 +163,18 @@
 		{
 			"Name": "ContextualAnimation",
 			"Enabled": true
+		},
+		{
+			"Name": "OpenUnrealUtilities",
+			"Enabled": false
+		},
+		{
+			"Name": "OUUTags",
+			"Enabled": false
+		},
+		{
+			"Name": "SubsystemBrowserPlugin",
+			"Enabled": false
 		}
 	]
 }

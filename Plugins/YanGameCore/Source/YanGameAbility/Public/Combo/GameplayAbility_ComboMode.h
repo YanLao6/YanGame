@@ -6,7 +6,7 @@
 #define UE_API YANGAMEABILITY_API
 
 /** 单招能力；动画和伤害由脚本或配置实现，生命周期由连招组件协调。 */
-UCLASS(Abstract, Blueprintable)
+UCLASS(MinimalAPI, Abstract, Blueprintable)
 class UGameplayAbility_ComboMode : public UYanGameplayAbility
 {
 	GENERATED_BODY()

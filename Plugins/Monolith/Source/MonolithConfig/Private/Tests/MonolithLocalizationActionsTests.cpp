@@ -109,7 +109,7 @@ namespace MonolithLocalizationTestDetail
 	// UE 5.8 replaces the 2-arg editor-only setter with a dev-notes overload.
 	static void SetSourceString(const FStringTableRef& Table, const TCHAR* Key, const FString& SourceString)
 	{
-#if ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION >= 8 && WITH_EDITORONLY_DATA
+#if (ENGINE_MAJOR_VERSION > 5 || (ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION >= 8)) && WITH_EDITORONLY_DATA
 		Table->SetSourceString(FTextKey(Key), SourceString, FString());
 #else
 		Table->SetSourceString(FTextKey(Key), SourceString);

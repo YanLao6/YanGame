@@ -150,7 +150,7 @@ FMonolithActionResult FMonolithMirrorTableActions::HandleCreateMirrorDataTable(c
 	// the old entry point forwards to. UE 5.7 ships neither the new method nor
 	// FFindReplaceOptions, so the call needs a version gate.
 #if WITH_EDITOR
-#if ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION >= 8
+#if ENGINE_MAJOR_VERSION > 5 || (ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION >= 8)
 	MDT->UpdateFromFindReplaceExpressions(UMirrorDataTable::FFindReplaceOptions::AddMissingOnly());
 #else
 	MDT->FindReplaceMirroredNames();

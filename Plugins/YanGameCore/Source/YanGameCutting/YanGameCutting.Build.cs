@@ -10,20 +10,21 @@ public class YanGameCutting : ModuleRules
 			new string[]
 			{
 				"Core",
+				"CoreUObject",
+				"Engine",
 				"GameplayAbilities",
 				"ModularGameplayAbilities",
-				"AngelscriptGAS",
-				"PlanarCut",              // FPlanarCells, CutWithPlanarCells, BoxProjectUVs
-				"GeometryCollectionEngine", // UGeometryCollectionComponent, FGeometryCollectionEdit, FGeometryCollectionEngineConversion
+				"GeometryCollectionEngine",
 			}
 		);
 
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
-				"CoreUObject",
-				"Engine",
-				"Chaos", // FGeometryCollection, FTransformCollection group names
+				"Chaos",
+				"ChaosSolverEngine",
+				"FieldSystemEngine",
+				"PlanarCut",
 			}
 		);
 	}

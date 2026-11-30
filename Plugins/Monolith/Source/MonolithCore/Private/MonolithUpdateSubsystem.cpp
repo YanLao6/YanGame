@@ -412,7 +412,7 @@ void UMonolithUpdateSubsystem::ShowUpdateDialog(const FString& NewVersion, const
 	TSharedRef<SWindow> Window = SNew(SWindow)
 		.Title(FText::Format(NSLOCTEXT("Monolith", "UpdateDialogTitle", "Monolith {0} Available"), FText::FromString(NewVersion)))
 		.SizingRule(ESizingRule::UserSized)
-		.ClientSize(FVector2D(600, 500))
+		.ClientSize(FVector2f(600.0f, 500.0f))
 		.SupportsMinimize(false)
 		.SupportsMaximize(false);
 

@@ -3,7 +3,6 @@
 #pragma once
 
 #include "AbilitySystemComponent.h"
-#include "AngelscriptAbilitySystemComponent.h"
 #include "NativeGameplayTags.h"
 #include "GameplayAbilities/ModularAbilityGateProvider.h"
 #include "GameplayAbilities/ModularAbilityTagRelationshipMapping.h"
@@ -22,7 +21,7 @@ MODULARGAMEPLAYABILITIES_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(TAG_Gameplay_Ability
  * 在 GAS 基础上扩展 ActivationGroup、InputTag 驱动激活、TagRelationship 约束等。
  */
 UCLASS(MinimalAPI, ClassGroup=AbilitySystem, hidecategories=(Object,LOD,Lighting,Transform,Sockets,TextureStreaming), editinlinenew, meta=(BlueprintSpawnableComponent))
-class UModularAbilitySystemComponent : public UAngelscriptAbilitySystemComponent
+class UModularAbilitySystemComponent : public UAbilitySystemComponent
 {
 	GENERATED_BODY()
 

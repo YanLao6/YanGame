@@ -49,10 +49,6 @@
 		{
 			"Name": "CommonGame",
 			"Enabled": true
-		},
-		{
-			"Name": "AngelscriptGAS",
-			"Enabled": true
 		}
 	]
 }

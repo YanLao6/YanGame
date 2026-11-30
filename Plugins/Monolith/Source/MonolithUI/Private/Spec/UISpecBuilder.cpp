@@ -1177,7 +1177,7 @@ FUISpecBuilderResult FUISpecBuilder::Build(const FUISpecBuilderInputs& Inputs)
             },
             // Direct children only. UE 5.8 replaced the bIncludeNestedObjects
             // boolean with EGetObjectsFlags, which UE 5.7 does not ship.
-#if ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION >= 8
+#if ENGINE_MAJOR_VERSION > 5 || (ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION >= 8)
             EGetObjectsFlags::None);
 #else
             /*bIncludeNestedObjects=*/false);

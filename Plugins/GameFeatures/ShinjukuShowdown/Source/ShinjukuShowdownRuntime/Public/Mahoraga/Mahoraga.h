@@ -72,9 +72,10 @@ public:
 	UFUNCTION(BlueprintCallable)
 	UE_API void PerformMeleeAttack(TSubclassOf<UGameplayEffect> DamageEffect, float Range, float Radius);
 
-	/** 自主决策由脚本实现；玩家接管及隐藏时不调用。 */
-	UFUNCTION(BlueprintImplementableEvent)
+	/** 玩家接管、隐藏或死亡时不更新自主决策。 */
+	UFUNCTION(BlueprintNativeEvent)
 	UE_API void UpdateAutonomy(float DeltaSeconds);
+	UE_API virtual void UpdateAutonomy_Implementation(float DeltaSeconds);
 
 	//~Begin AActor Interface
 	UE_API virtual void BeginPlay() override;

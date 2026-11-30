@@ -14,7 +14,8 @@ public class YanGameAbility : ModuleRules
                 "GameplayAbilities",
                 // FNativeGameplayTag 与 FGameplayTagContainer 的实现不随 GameplayAbilities 传递
                 "GameplayTags",
-                "AngelscriptGAS",
+                "UIExtension",
+                "UMG",
                 "EquipManager"  // UGameplayAbility_RangedWeapon 作为公开头中的基类，下游模块需能解析
             }
         );

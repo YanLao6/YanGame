@@ -27,9 +27,9 @@ public class MonolithMesh : ModuleRules
 			{
 				foreach (PluginReferenceDescriptor Ref in Project.Plugins)
 				{
-					if (string.Equals(Ref.Name, PluginName, System.StringComparison.OrdinalIgnoreCase) && !Ref.bOptional)
+					if (string.Equals(Ref.Name, PluginName, System.StringComparison.OrdinalIgnoreCase) && !Ref.Optional)
 					{
-						return Ref.bEnabled
+						return Ref.Enabled
 							&& Ref.IsEnabledForPlatform(Target.Platform)
 							&& Ref.IsEnabledForTargetConfiguration(Target.Configuration)
 							&& Ref.IsEnabledForTarget(Target.Type);
@@ -84,8 +84,14 @@ public class MonolithMesh : ModuleRules
 			"MeshReductionInterface",
 			"MeshMergeUtilities",
 			"LevelInstanceEditor",
-			"ImageCore"
+			"ImageCore",
+			"BlueprintGraph"
 		});
+
+		if (Target.Version.MajorVersion >= 6)
+		{
+			PrivateDependencyModuleNames.Add("EditorViewport");
+		}
 
 		// Optional: GeometryScripting (Tier 5 mesh operations only)
 		//

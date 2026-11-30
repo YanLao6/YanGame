@@ -20,7 +20,6 @@ public class PoolManagerEditor : ModuleRules
 			{
 				"CoreUObject", "Engine", "Slate", "SlateCore" // 核心模块
 				, "UnrealEd"
-				, "KismetCompiler"
 				// 本插件自有模块
 				, "PoolManager"
 			}

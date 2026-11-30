@@ -6,7 +6,7 @@
 #include "Components/AimControlComponent.h"
 #include "GameFramework/Pawn.h"
 #include "MoverComponent.h"
-#include "ChaosMover/Backends/ChaosMoverBackend.h"
+#include "ChaosMover/Backends/ChaosMoverBackendComponent.h"
 #include "Engine/World.h"
 #include "MoverLibrary/MoverAuthorityLibrary.h"
 #include "MoverMode/Attraction/YanAttractionState.h"

@@ -1,0 +1,237 @@
+{
+	"folders": [
+		{
+			"name": "CadenceSceneGraph/CadenceSceneGraph",
+			"path": "E:\\UnrealEngine6\\Engine\\Plugins\\Cadence\\CadenceSceneGraph\\Source\\CadenceSceneGraph\\Verse"
+		},
+		{
+			"name": "CadenceSceneGraphTests/CadenceSceneGraphTests",
+			"path": "E:\\UnrealEngine6\\Engine\\Plugins\\Cadence\\CadenceSceneGraphTests\\Source\\CadenceSceneGraphTests\\Verse"
+		},
+		{
+			"name": "EntityFramework/ActorEntity",
+			"path": "E:\\UnrealEngine6\\Engine\\Plugins\\EntityFramework\\Source\\ActorEntity\\Verse"
+		},
+		{
+			"name": "EntityFramework/AgentGroup",
+			"path": "E:\\UnrealEngine6\\Engine\\Plugins\\EntityFramework\\Source\\AgentGroup\\Verse"
+		},
+		{
+			"name": "EntityFramework/Component",
+			"path": "E:\\UnrealEngine6\\Engine\\Plugins\\EntityFramework\\Source\\Component\\Verse"
+		},
+		{
+			"name": "EntityFramework/Entity",
+			"path": "E:\\UnrealEngine6\\Engine\\Plugins\\EntityFramework\\Source\\Entity\\Verse"
+		},
+		{
+			"name": "EntityFramework/EntityLevel",
+			"path": "E:\\UnrealEngine6\\Engine\\Plugins\\EntityFramework\\Source\\EntityLevel\\Verse"
+		},
+		{
+			"name": "EntityFramework/EntityModifiers",
+			"path": "E:\\UnrealEngine6\\Engine\\Plugins\\EntityFramework\\Source\\EntityModifiers\\Verse"
+		},
+		{
+			"name": "EntityFramework/EntityRegistry",
+			"path": "E:\\UnrealEngine6\\Engine\\Plugins\\EntityFramework\\Source\\EntityRegistry\\Verse"
+		},
+		{
+			"name": "EntityFramework/EntitySimulation",
+			"path": "E:\\UnrealEngine6\\Engine\\Plugins\\EntityFramework\\Source\\EntitySimulation\\Verse"
+		},
+		{
+			"name": "EntityFramework/EntitySkeletalAnimation",
+			"path": "E:\\UnrealEngine6\\Engine\\Plugins\\EntityFramework\\Source\\EntitySkeletalAnimation\\Verse"
+		},
+		{
+			"name": "EntityFramework/EntityStreaming",
+			"path": "E:\\UnrealEngine6\\Engine\\Plugins\\EntityFramework\\Source\\EntityStreaming\\Verse"
+		},
+		{
+			"name": "EntityFramework/Execution",
+			"path": "E:\\UnrealEngine6\\Engine\\Plugins\\EntityFramework\\Source\\Execution\\Verse"
+		},
+		{
+			"name": "EntityFramework/PackedMesh",
+			"path": "E:\\UnrealEngine6\\Engine\\Plugins\\EntityFramework\\Source\\PackedMesh\\Verse"
+		},
+		{
+			"name": "EntityFramework/Vehicle",
+			"path": "E:\\UnrealEngine6\\Engine\\Plugins\\EntityFramework\\Source\\Vehicle\\Verse"
+		},
+		{
+			"name": "EntityFrameworkEditorTests/SceneGraphEditorWorkflows",
+			"path": "E:\\UnrealEngine6\\Engine\\Plugins\\EntityFrameworkEditorTests\\Source\\SceneGraphEditorWorkflows\\Verse"
+		},
+		{
+			"name": "EntityFrameworkTests/ComponentTestSuite",
+			"path": "E:\\UnrealEngine6\\Engine\\Plugins\\EntityFrameworkTests\\Source\\ComponentTestSuite\\Verse"
+		},
+		{
+			"name": "EntityFrameworkTests/EntityRegistryTestSuite",
+			"path": "E:\\UnrealEngine6\\Engine\\Plugins\\EntityFrameworkTests\\Source\\EntityRegistryTestSuite\\Verse"
+		},
+		{
+			"name": "EntityFrameworkTests/EntityTestSuite",
+			"path": "E:\\UnrealEngine6\\Engine\\Plugins\\EntityFrameworkTests\\Source\\EntityTestSuite\\Verse"
+		},
+		{
+			"name": "EntityFrameworkTests/ExecutionTestSuite",
+			"path": "E:\\UnrealEngine6\\Engine\\Plugins\\EntityFrameworkTests\\Source\\ExecutionTestSuite\\Verse"
+		},
+		{
+			"name": "EpicGamesEngineRestricted/EpicGamesEngineRestricted",
+			"path": "E:\\UnrealEngine6\\Engine\\Plugins\\Verse\\EpicGamesEngineRestricted\\Source\\EpicGamesEngineRestricted\\Verse"
+		},
+		{
+			"name": "EpicGamesTemporary/EpicGamesTemporary",
+			"path": "E:\\UnrealEngine6\\Engine\\Plugins\\Verse\\EpicGamesTemporary\\Source\\EpicGamesTemporary\\Verse"
+		},
+		{
+			"name": "GridSampleGrass/GridSampleGrassSceneGraph",
+			"path": "E:\\UnrealEngine6\\Engine\\Plugins\\Experimental\\GridSampleGrass\\Source\\GridSampleGrassSceneGraph\\Verse"
+		},
+		{
+			"name": "ModularTestVerse/ModularTestVerse",
+			"path": "E:\\UnrealEngine6\\Engine\\Plugins\\ModularTestVerse\\Source\\ModularTestVerse\\Verse"
+		},
+		{
+			"name": "ModularTestVerseTests",
+			"path": "E:\\UnrealEngine6\\Engine\\Plugins\\Tests\\ModularTestVerseTests\\Content"
+		},
+		{
+			"name": "ModularTestVerseTests/ModularTestVerseTests",
+			"path": "E:\\UnrealEngine6\\Engine\\Plugins\\Tests\\ModularTestVerseTests\\Source\\ModularTestVerseTests\\Verse"
+		},
+		{
+			"name": "Solaris/VerseNative",
+			"path": "E:\\UnrealEngine6\\Engine\\Plugins\\Solaris\\Source\\VerseNative\\Verse"
+		},
+		{
+			"name": "Solaris/VersePredicts",
+			"path": "E:\\UnrealEngine6\\Engine\\Plugins\\Solaris\\Source\\VersePredicts\\Verse"
+		},
+		{
+			"name": "UnrealEngineExperimental/UnrealEngineExperimental",
+			"path": "E:\\UnrealEngine6\\Engine\\Plugins\\Verse\\UnrealEngineExperimental\\Source\\UnrealEngineExperimental\\Verse"
+		},
+		{
+			"name": "Verse/Verse",
+			"path": "E:\\UnrealEngine6\\Engine\\Plugins\\Verse\\Verse\\Source\\Verse\\Verse"
+		},
+		{
+			"name": "VerseAwareness/VerseAwareness",
+			"path": "E:\\UnrealEngine6\\Engine\\Plugins\\AI\\VerseAwareness\\Source\\VerseAwareness\\Verse"
+		},
+		{
+			"name": "VerseColors/VerseColors",
+			"path": "E:\\UnrealEngine6\\Engine\\Plugins\\Verse\\VerseColors\\Source\\VerseColors\\Verse"
+		},
+		{
+			"name": "VerseEngine/VerseAssets",
+			"path": "E:\\UnrealEngine6\\Engine\\Plugins\\Verse\\VerseEngine\\Source\\VerseAssets\\Verse"
+		},
+		{
+			"name": "VerseEngine/VerseEngine",
+			"path": "E:\\UnrealEngine6\\Engine\\Plugins\\Verse\\VerseEngine\\Source\\VerseEngine\\Verse"
+		},
+		{
+			"name": "VerseExperimental/VerseExperimental",
+			"path": "E:\\UnrealEngine6\\Engine\\Plugins\\Verse\\VerseExperimental\\Source\\VerseExperimental\\Verse"
+		},
+		{
+			"name": "VerseExperimental/VerseTestingUtilities",
+			"path": "E:\\UnrealEngine6\\Engine\\Plugins\\Verse\\VerseExperimental\\Source\\VerseTestingUtilities\\Verse"
+		},
+		{
+			"name": "VerseInput/ControlInput_Deprecated",
+			"path": "E:\\UnrealEngine6\\Engine\\Plugins\\Verse\\VerseInput\\Source\\ControlInput_Deprecated\\Verse"
+		},
+		{
+			"name": "VerseInput/VerseInput",
+			"path": "E:\\UnrealEngine6\\Engine\\Plugins\\Verse\\VerseInput\\Source\\VerseInput\\Verse"
+		},
+		{
+			"name": "VerseJSON/VerseJSON",
+			"path": "E:\\UnrealEngine6\\Engine\\Plugins\\Verse\\VerseJSON\\Source\\VerseJSON\\Verse"
+		},
+		{
+			"name": "VerseModifier/VerseModifier",
+			"path": "E:\\UnrealEngine6\\Engine\\Plugins\\Verse\\VerseModifier\\Source\\VerseModifier\\Verse"
+		},
+		{
+			"name": "VerseModuleIndependenceA",
+			"path": "E:\\UnrealEngine6\\Engine\\Plugins\\Tests\\VerseModuleIndependenceA\\Content"
+		},
+		{
+			"name": "VerseModuleIndependenceB",
+			"path": "E:\\UnrealEngine6\\Engine\\Plugins\\Tests\\VerseModuleIndependenceB\\Content"
+		},
+		{
+			"name": "VersePerception/VersePerception",
+			"path": "E:\\UnrealEngine6\\Engine\\Plugins\\AI\\VersePerception\\Source\\VersePerception\\Verse"
+		},
+		{
+			"name": "VersePersonaMetadata/VersePersonaMetadata",
+			"path": "E:\\UnrealEngine6\\Engine\\Plugins\\Verse\\VersePersonaMetadata\\Source\\VersePersonaMetadata\\Verse"
+		},
+		{
+			"name": "VersePrint/VersePrint",
+			"path": "E:\\UnrealEngine6\\Engine\\Plugins\\Verse\\VersePrint\\Source\\VersePrint\\Verse"
+		},
+		{
+			"name": "VerseRestricted/VerseRestricted",
+			"path": "E:\\UnrealEngine6\\Engine\\Plugins\\Verse\\VerseRestricted\\Source\\VerseRestricted\\Verse"
+		},
+		{
+			"name": "VerseSimulation/VerseSimulation",
+			"path": "E:\\UnrealEngine6\\Engine\\Plugins\\Verse\\VerseSimulation\\Source\\VerseSimulation\\Verse"
+		},
+		{
+			"name": "VerseSimulationMetadata/VerseSimulationMetadata",
+			"path": "E:\\UnrealEngine6\\Engine\\Plugins\\Verse\\VerseSimulationMetadata\\Source\\VerseSimulationMetadata\\Verse"
+		},
+		{
+			"name": "VerseSocialSynergy/VerseSocialSynergy",
+			"path": "E:\\UnrealEngine6\\Engine\\Plugins\\Verse\\VerseSocialSynergy\\Source\\VerseSocialSynergy\\Verse"
+		},
+		{
+			"name": "VerseSpatialMath/VerseSpatialMath",
+			"path": "E:\\UnrealEngine6\\Engine\\Plugins\\Verse\\VerseSpatialMath\\Source\\VerseSpatialMath\\Verse"
+		},
+		{
+			"name": "VerseTags/VerseTags",
+			"path": "E:\\UnrealEngine6\\Engine\\Plugins\\Verse\\VerseTags\\Source\\VerseTags\\Verse"
+		},
+		{
+			"name": "VerseTags/VerseTagsTestSuite",
+			"path": "E:\\UnrealEngine6\\Engine\\Plugins\\Verse\\VerseTags\\Source\\VerseTagsTestSuite\\Verse"
+		},
+		{
+			"name": "VerseTelemetry/VerseTelemetry",
+			"path": "E:\\UnrealEngine6\\Engine\\Plugins\\Verse\\VerseTelemetry\\Source\\VerseTelemetry\\Verse"
+		},
+		{
+			"name": "VerseTimer/VerseTimer",
+			"path": "E:\\UnrealEngine6\\Engine\\Plugins\\Verse\\VerseTimer\\Source\\VerseTimer\\Verse"
+		},
+		{
+			"name": "Verse tests",
+			"path": "E:\\UnrealEngine6\\Engine\\Source\\Programs\\VerseTestScriptCmd\\Tests"
+		},
+		{
+			"name": "vproject",
+			"path": "E:\\UnrealEngine\\Projecties\\YanGame\\Intermediate\\ProjectFiles\\Verse\\All"
+		}
+	],
+	"settings": 
+	{
+		"files.exclude": 
+		{
+			"**/*.uasset": "true",
+			"**/*.umap": "true",
+			"**/*.png": "true"
+		}
+	}
+}

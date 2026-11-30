@@ -21,7 +21,6 @@ public class MonolithBlueprint : ModuleRules
 			"BlueprintEditorLibrary",
 			"SubobjectDataInterface",
 			"Kismet",
-			"KismetCompiler",
 			// Slate + GraphEditor: measure_graph_nodes / auto_layout(measured)
 			// build node widgets to read real sizes and pin positions (#161).
 			"Slate",

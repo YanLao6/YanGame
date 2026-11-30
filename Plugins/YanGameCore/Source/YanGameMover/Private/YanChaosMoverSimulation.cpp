@@ -52,15 +52,14 @@ namespace
 		return EffectType == FClinchEndEffect::StaticStruct() || EffectType == FWallGrindEndEffect::StaticStruct();
 	}
 
-	UE::ChaosMover::FSimulationInputData GetSceneInputs(const UE::ChaosMover::FSimulationInputData& Inputs, const bool bRemoteInput)
+	FMoverDataCollection GetSceneInputs(const FMoverDataCollection& RawInputCollection, const FMoverDataCollection& TrustedLocal, const bool bRemoteInput)
 	{
-		UE::ChaosMover::FSimulationInputData Filtered;
-		Filtered.AuxInputState = Inputs.AuxInputState;
-		Filtered.InputCmd.InputCollection.FindOrAddMutableDataByType<FCharacterDefaultInputs>();
-		const FMoverDataCollection& Local = bRemoteInput ? Inputs.AuxInputState.AuxStateCollection : Inputs.InputCmd.InputCollection;
+		FMoverDataCollection Filtered;
+		Filtered.FindOrAddMutableDataByType<FCharacterDefaultInputs>();
+		const FMoverDataCollection& Local = bRemoteInput ? TrustedLocal : RawInputCollection;
 		if (const auto* Warping = Local.FindDataByType<FMoverMotionWarpingInputs>())
 		{
-			Filtered.InputCmd.InputCollection.AddDataByCopy(Warping);
+			Filtered.AddDataByCopy(Warping);
 		}
 		if (bRemoteInput)
 		{
@@ -68,12 +67,12 @@ namespace
 		}
 		if (const auto* Prediction = Local.FindDataByType<FContextualScenePrediction>())
 		{
-			Filtered.InputCmd.InputCollection.AddDataByCopy(Prediction);
+			Filtered.AddDataByCopy(Prediction);
 		}
 		if (const auto* Effects = Local.FindDataByType<FChaosNetInstantMovementEffectsQueue>())
 		{
-			Filtered.InputCmd.InputCollection.AddDataByCopy(Effects);
-			auto* SceneEffects = Filtered.InputCmd.InputCollection.FindMutableDataByType<FChaosNetInstantMovementEffectsQueue>();
+			Filtered.AddDataByCopy(Effects);
+			auto* SceneEffects = Filtered.FindMutableDataByType<FChaosNetInstantMovementEffectsQueue>();
 			SceneEffects->Effects.RemoveAll([](const FChaosNetInstantMovementEffect& Entry)
 			{
 				return Entry.Effect.GetScriptStruct() != FContextualSceneAlignmentEffect::StaticStruct()
@@ -83,9 +82,9 @@ namespace
 		return Filtered;
 	}
 
-	bool ShouldFilterSceneInputs(const FMoverSyncState& State, const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationInputData& Inputs, const bool bRemoteInput)
+	bool ShouldFilterSceneInputs(const FMoverSyncState& State, const FMoverTimeStep& TimeStep, const FMoverDataCollection& InputCollection, const bool bRemoteInput)
 	{
-		const auto* Prediction = bRemoteInput ? nullptr : Inputs.InputCmd.InputCollection.FindDataByType<FContextualScenePrediction>();
+		const auto* Prediction = bRemoteInput ? nullptr : InputCollection.FindDataByType<FContextualScenePrediction>();
 		const auto* Scene = State.SyncStateCollection.FindDataByType<FContextualSceneMovementState>();
 		if (Prediction && Prediction->bAbort && (!Scene || Scene->SceneId == 0))
 		{
@@ -103,34 +102,33 @@ namespace
 		return Network && Network->IsServer() && !Network->IsLocallyControlled();
 	}
 
-	UE::ChaosMover::FSimulationInputData GetServerIntentInputs(const UE::ChaosMover::FSimulationInputData& Inputs, const bool bRemoteInput)
+	FMoverDataCollection GetServerIntentInputs(const FMoverDataCollection& RawInputCollection, const FMoverDataCollection& TrustedLocal, const bool bRemoteInput)
 	{
-		UE::ChaosMover::FSimulationInputData Filtered;
+		FMoverDataCollection Filtered;
 		if (!bRemoteInput)
 		{
 			// 数据集合的拷贝构造共享条目；通过赋值深拷贝，过滤不得改写原始输入或回滚历史。
-			Filtered = Inputs;
+			Filtered = RawInputCollection;
 			return Filtered;
 		}
 
-		Filtered.AuxInputState = Inputs.AuxInputState;
-		UYanChaosMoverSimulation::BuildServerInputCollection(Inputs.InputCmd.InputCollection,
-			Inputs.AuxInputState.AuxStateCollection, Filtered.InputCmd.InputCollection);
+		UYanChaosMoverSimulation::BuildServerInputCollection(RawInputCollection, TrustedLocal, Filtered);
 		return Filtered;
 	}
 
-	UE::ChaosMover::FSimulationInputData GetSanitizedServerInputs(
+	FMoverDataCollection GetSanitizedServerInputs(
 		const FMoverTimeStep& TimeStep,
-		const UE::ChaosMover::FSimulationInputData& Inputs,
+		const FMoverDataCollection& RawInputCollection,
+		const FMoverDataCollection& TrustedLocal,
 		FYanMoverAbilityAuth* Auth,
 		const bool bRemoteInput,
 		const bool bSceneFiltered = false)
 	{
-		UE::ChaosMover::FSimulationInputData Filtered = GetServerIntentInputs(Inputs, bRemoteInput);
+		FMoverDataCollection Filtered = GetServerIntentInputs(RawInputCollection, TrustedLocal, bRemoteInput);
 		if (Auth)
 		{
-			const auto* CharacterInputs = Filtered.InputCmd.InputCollection.FindDataByType<FCharacterDefaultInputs>();
-			auto& YanInputs = Filtered.InputCmd.InputCollection.FindOrAddMutableDataByType<FYanCharacterInputs>();
+			const auto* CharacterInputs = Filtered.FindDataByType<FCharacterDefaultInputs>();
+			auto& YanInputs = Filtered.FindOrAddMutableDataByType<FYanCharacterInputs>();
 			Auth->SanitizeServerInputs(TimeStep.ServerFrame, YanInputs, FPlatformTime::Seconds(), TimeStep.bIsResimulating,
 				CharacterInputs, bRemoteInput, !bSceneFiltered);
 			if (!bSceneFiltered)
@@ -140,7 +138,7 @@ namespace
 		}
 		else
 		{
-			Filtered.InputCmd.InputCollection.RemoveDataByType(FYanCharacterInputs::StaticStruct());
+			Filtered.RemoveDataByType(FYanCharacterInputs::StaticStruct());
 		}
 		return Filtered;
 	}
@@ -228,33 +226,45 @@ void UYanChaosMoverSimulation::OnDeinit()
 	Super::OnDeinit();
 }
 
-void UYanChaosMoverSimulation::OnPreSimulationTick(const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationInputData& InputData)
+void UYanChaosMoverSimulation::DoSimulationTick(const FMoverTimeStep& TimeStep, FMoverTickStartData& StartData, FMoverTickEndData& EndData)
 {
+	StepRawInputs = StartData.InputCmd.InputCollection;
+	ActiveStepEndData = &EndData;
+	Super::DoSimulationTick(TimeStep, StartData, EndData);
+	ActiveStepEndData = nullptr;
+	StepRawInputs.Empty();
+}
+
+void UYanChaosMoverSimulation::OnPreSimulationTick(FChaosMoverPreSimContext& Context)
+{
+	StepRawInputs = Context.InputData;
 	const bool bRemoteInput = IsRemoteServerInput(LocalSimInput);
-	if (bSceneAlignmentQueued || ShouldFilterSceneInputs(CurrentSyncState, TimeStep, InputData, bRemoteInput))
+	if (bSceneAlignmentQueued || ShouldFilterSceneInputs(CurrentState.SyncState, Context.TimeStep, StepRawInputs, bRemoteInput))
 	{
 		StateMachine.ClearQueuedMode();
-		Super::OnPreSimulationTick(TimeStep, GetSceneInputs(InputData, bRemoteInput));
+		Context.InputData = GetSceneInputs(StepRawInputs, LocalSimInput, bRemoteInput);
+		Super::OnPreSimulationTick(Context);
 		return;
 	}
 
 	if (bRemoteInput)
 	{
 		// 基类会读取建议模式及设置覆盖，但此阶段不推进技能授权账本。
-		Super::OnPreSimulationTick(TimeStep, GetServerIntentInputs(InputData, true));
+		Context.InputData = GetServerIntentInputs(StepRawInputs, LocalSimInput, true);
+		Super::OnPreSimulationTick(Context);
 		return;
 	}
 
-	Super::OnPreSimulationTick(TimeStep, InputData);
+	Super::OnPreSimulationTick(Context);
 }
 
 void UYanChaosMoverSimulation::OnSimulationTick(const FMoverSimContext& SimContext, const FMoverTimeStep& TimeStep,
-	const UE::ChaosMover::FSimulationInputData& InputData, UE::ChaosMover::FSimulationOutputData& OutputData)
+	const FMoverTickStartData& StartData, FMoverTickEndData& EndData)
 {
-	// 基类 PreSimulationTick 已读取实际物理位置，此处记录入门后再运行 Transition。
+	// 基类 PrepareStartData 已读取实际物理位置，此处记录入门后再运行 Transition。
 	if (WorldTriggerRegistry)
 	{
-		FMoverDataCollection& SyncStateCollection = CurrentSyncState.SyncStateCollection;
+		FMoverDataCollection& SyncStateCollection = CurrentState.SyncState.SyncStateCollection;
 		if (const auto* DefaultSyncState = SyncStateCollection.FindDataByType<FMoverDefaultSyncState>())
 		{
 			const auto* SimInputs = GetLocalSimInput().FindDataByType<FChaosMoverSimulationDefaultInputs>();
@@ -273,13 +283,13 @@ void UYanChaosMoverSimulation::OnSimulationTick(const FMoverSimContext& SimConte
 	}
 
 	const bool bRemoteInput = IsRemoteServerInput(LocalSimInput);
-	if (bSceneAlignmentQueued || ShouldFilterSceneInputs(CurrentSyncState, TimeStep, InputData, bRemoteInput))
+	if (bSceneAlignmentQueued || ShouldFilterSceneInputs(CurrentState.SyncState, TimeStep, StepRawInputs, bRemoteInput))
 	{
 		StateMachine.ClearQueuedMode();
 		if (AbilityAuth && (bRemoteInput || bEnforceAbilityAuth))
 		{
 			// 场景锁拒绝本帧输入以及尚待授权的脉冲，不把它们带到解锁后。
-			GetSanitizedServerInputs(TimeStep, InputData, AbilityAuth.Get(), bRemoteInput, true);
+			GetSanitizedServerInputs(TimeStep, StepRawInputs, LocalSimInput, AbilityAuth.Get(), bRemoteInput, true);
 		}
 		// 单机或未走网络 Action 的移动请求会进入本地队列，同样在仿真边界处理。
 		if (auto* Effects = LocalSimInput.FindMutableDataByType<FChaosNetInstantMovementEffectsQueue>())
@@ -298,28 +308,32 @@ void UYanChaosMoverSimulation::OnSimulationTick(const FMoverSimContext& SimConte
 			});
 		}
 		LocalSimInput.RemoveDataByType(FChaosNetLayeredMoveInstancesQueue::StaticStruct());
-		if (auto* TriggerState = CurrentSyncState.SyncStateCollection.FindMutableDataByType<FYanWorldTriggerState>())
+		if (auto* TriggerState = CurrentState.SyncState.SyncStateCollection.FindMutableDataByType<FYanWorldTriggerState>())
 		{
 			TriggerState->PendingTeleport = {};
 		}
-		Super::OnSimulationTick(SimContext, TimeStep, GetSceneInputs(InputData, bRemoteInput), OutputData);
+		CurrentState.InputCmd.InputCollection = GetSceneInputs(StepRawInputs, LocalSimInput, bRemoteInput);
+		Super::OnSimulationTick(SimContext, TimeStep, StartData, EndData);
 		bSceneAlignmentQueued = false;
 		return;
 	}
 
-	const auto SimulateWithPortalRequest = [&](const UE::ChaosMover::FSimulationInputData& SimInput)
+	const auto SimulateWithPortalRequest = [&](FMoverDataCollection&& SimInputCollection)
 	{
-		const auto* WorldInputs = SimInput.InputCmd.InputCollection.FindDataByType<FWorldTriggerInputs>();
-		UChaosCharacterTeleporterCheck::UpdatePendingRequest(*this, TimeStep, WorldInputs, CurrentSyncState);
-		Super::OnSimulationTick(SimContext, TimeStep, SimInput, OutputData);
+		CurrentState.InputCmd.InputCollection = MoveTemp(SimInputCollection);
+		const auto* WorldInputs = CurrentState.InputCmd.InputCollection.FindDataByType<FWorldTriggerInputs>();
+		UChaosCharacterTeleporterCheck::UpdatePendingRequest(*this, TimeStep, WorldInputs, CurrentState.SyncState);
+		Super::OnSimulationTick(SimContext, TimeStep, StartData, EndData);
 	};
 	if (bRemoteInput || bEnforceAbilityAuth)
 	{
-		SimulateWithPortalRequest(GetSanitizedServerInputs(TimeStep, InputData, AbilityAuth.Get(), bRemoteInput));
+		SimulateWithPortalRequest(GetSanitizedServerInputs(TimeStep, StepRawInputs, LocalSimInput, AbilityAuth.Get(), bRemoteInput));
 		return;
 	}
 
-	SimulateWithPortalRequest(InputData);
+	FMoverDataCollection UnfilteredCopy;
+	UnfilteredCopy = StepRawInputs;
+	SimulateWithPortalRequest(MoveTemp(UnfilteredCopy));
 }
 
 void UYanChaosMoverSimulation::ApplyAction_Internal(const TInstancedStruct<FNetworkPhysicsActionPayload>& ActionInstance)
@@ -333,12 +347,12 @@ void UYanChaosMoverSimulation::ApplyAction_Internal(const TInstancedStruct<FNetw
 			return;
 		}
 		if (!CanEndControlDuringScene(EffectAction->Effect.GetScriptStruct())
-		    && (bSceneAlignmentQueued || FContextualSceneMovementState::IsInSceneMode(CurrentSyncState)))
+		    && (bSceneAlignmentQueued || FContextualSceneMovementState::IsInSceneMode(CurrentState.SyncState)))
 		{
 			return;
 		}
 	}
-	if (bSceneAlignmentQueued || FContextualSceneMovementState::IsInSceneMode(CurrentSyncState))
+	if (bSceneAlignmentQueued || FContextualSceneMovementState::IsInSceneMode(CurrentState.SyncState))
 	{
 		if (const auto* MoveAction = ActionInstance.GetPtr<FChaosMoverLayeredMoveAction>();
 			MoveAction && (!MoveAction->Move.IsValid() || !MoveAction->Move.Get().HasGameplayTag(Mover_AnimRootMotion_Montage, false)))
@@ -353,14 +367,17 @@ void UYanChaosMoverSimulation::ApplyAction_Internal(const TInstancedStruct<FNetw
 	Super::ApplyAction_Internal(ActionInstance);
 }
 
-void UYanChaosMoverSimulation::OnPostSimulationTick(const FMoverTimeStep& TimeStep, UE::ChaosMover::FSimulationOutputData& OutputData)
+void UYanChaosMoverSimulation::OnPostSimulationTick(FChaosMoverPostSimContext& Context)
 {
-	// 须在 Super 之前改写：基类在此函数内把 OutputData.SyncState 存为下一步的起始状态
-	FMoverDataCollection& SyncStateCollection = OutputData.SyncState.SyncStateCollection;
+	const FMoverTimeStep& TimeStep = Context.TimeStep;
+	FMoverDataCollection& SyncStateCollection = Context.SyncStateData;
+	const FMoverSyncState* EndSyncState = GetActiveStepEndSyncState();
+	const FName EndModeName = EndSyncState ? EndSyncState->MovementMode : StateMachine.GetCurrentModeName();
+
 	if (FYanFatigueState* FatigueState = SyncStateCollection.FindMutableDataByType<FYanFatigueState>())
 	{
 		// 以本步结束时所处模式是否带地面标签判定落地，滑铲等自定义地面模式同样生效
-		const TWeakObjectPtr<const UBaseMovementMode> EndMode = FindMovementModeByName(OutputData.SyncState.MovementMode);
+		const TWeakObjectPtr<const UBaseMovementMode> EndMode = FindMovementModeByName(EndModeName);
 		const bool bOnGround = EndMode.IsValid() && EndMode->HasGameplayTag(Mover_IsOnGround, true);
 
 		FatigueState->Recover(TimeStep.StepMs * 0.001f, bOnGround);
@@ -382,7 +399,7 @@ void UYanChaosMoverSimulation::OnPostSimulationTick(const FMoverTimeStep& TimeSt
 	}
 
 	// 供空中读跳跃脉冲的 Transition 识别上升沿，见 FYanJumpPulseState
-	const FCharacterDefaultInputs* CharacterInputs = OutputData.LastUsedInputCmd.InputCollection.FindDataByType<FCharacterDefaultInputs>();
+	const FCharacterDefaultInputs* CharacterInputs = CurrentState.InputCmd.InputCollection.FindDataByType<FCharacterDefaultInputs>();
 	if (CharacterInputs && CharacterInputs->bIsJumpJustPressed)
 	{
 		SyncStateCollection.FindOrAddMutableDataByType<FYanJumpPulseState>();
@@ -393,7 +410,7 @@ void UYanChaosMoverSimulation::OnPostSimulationTick(const FMoverTimeStep& TimeSt
 	}
 
 	// 供挣脱判定识别按键上升沿并维护钩锁会话寿命/锚点锁定
-	const FYanCharacterInputs* YanInputs = OutputData.LastUsedInputCmd.InputCollection.FindDataByType<FYanCharacterInputs>();
+	const FYanCharacterInputs* YanInputs = CurrentState.InputCmd.InputCollection.FindDataByType<FYanCharacterInputs>();
 	if (YanInputs && YanInputs->bWantsToBreakFree)
 	{
 		SyncStateCollection.FindOrAddMutableDataByType<FYanBreakFreePulseState>();
@@ -405,7 +422,7 @@ void UYanChaosMoverSimulation::OnPostSimulationTick(const FMoverTimeStep& TimeSt
 
 	if (YanInputs && YanInputs->bIsGrapplingActive)
 	{
-		if (OutputData.SyncState.MovementMode == TEXT("Grappling") && SyncStateCollection.FindDataByType<FYanGrappleState>() == nullptr)
+		if (EndModeName == TEXT("Grappling") && SyncStateCollection.FindDataByType<FYanGrappleState>() == nullptr)
 		{
 			FYanGrappleState& GrappleState     = SyncStateCollection.FindOrAddMutableDataByType<FYanGrappleState>();
 			GrappleState.GrappleStartSimTimeMs = TimeStep.BaseSimTimeMs;
@@ -428,16 +445,19 @@ void UYanChaosMoverSimulation::OnPostSimulationTick(const FMoverTimeStep& TimeSt
 	}
 
 	// 只在仍有效的分层移动跨过其仿真结束时间时报告，不用技能激活或请求消费的时间。
-	OutputData.SyncState.LayeredMoves.ForEachActiveMoveOfType<FYanLayeredMove_BlinkTo>([&](const FYanLayeredMove_BlinkTo& Move)
+	if (EndSyncState)
 	{
-		if (Move.BlinkRequestId > 0 && Move.DurationMs > 0.f && !Move.IsFinished(TimeStep.BaseSimTimeMs)
-			&& Move.IsFinished(TimeStep.BaseSimTimeMs + TimeStep.StepMs))
+		EndSyncState->LayeredMoves.ForEachActiveMoveOfType<FYanLayeredMove_BlinkTo>([&](const FYanLayeredMove_BlinkTo& Move)
 		{
-			AddEvent(MakeShared<FMovementRequestResult>(TimeStep, Move.BlinkRequestId));
-		}
-	});
+			if (Move.BlinkRequestId > 0 && Move.DurationMs > 0.f && !Move.IsFinished(TimeStep.BaseSimTimeMs)
+				&& Move.IsFinished(TimeStep.BaseSimTimeMs + TimeStep.StepMs))
+			{
+				AddEvent(MakeShared<FMovementRequestResult>(TimeStep, Move.BlinkRequestId));
+			}
+		});
+	}
 
-	Super::OnPostSimulationTick(TimeStep, OutputData);
+	Super::OnPostSimulationTick(Context);
 }
 
 void UYanChaosMoverSimulation::OnModifyContacts(const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationInputData& InputData, const UE::ChaosMover::FSimulationOutputData& OutputData, Chaos::FCollisionContactModifier& Modifier)

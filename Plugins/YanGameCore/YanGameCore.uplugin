@@ -132,6 +132,10 @@
       "Enabled": true
     },
     {
+      "Name": "GameplayMessageRouter",
+      "Enabled": true
+    },
+    {
       "Name": "GameSettings",
       "Enabled": true
     },

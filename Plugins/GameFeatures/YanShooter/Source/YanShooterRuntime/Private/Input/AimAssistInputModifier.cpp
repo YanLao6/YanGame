@@ -12,6 +12,7 @@
 #include "Player/YanLocalPlayer.h"
 #include "Player/YanPlayerState.h"
 #include "SceneView.h"
+#include "Slate/SceneViewport.h"
 #include "Settings/YanSettingsShared.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AimAssistInputModifier)

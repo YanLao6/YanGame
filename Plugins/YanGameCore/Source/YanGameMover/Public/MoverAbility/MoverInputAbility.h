@@ -36,6 +36,7 @@ public:
 	UE_API virtual void EndAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo, bool bReplicateEndAbility, bool bWasCancelled) override;
 	UE_API virtual void OnGiveAbility(const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilitySpec& Spec) override;
 	UE_API virtual void OnRemoveAbility(const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilitySpec& Spec) override;
+	UE_API virtual void ApplyCooldown(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo) const override;
 	//~End UGameplayAbility Interface
 
 	//~Begin UModularGameplayAbility Interface
@@ -54,6 +55,15 @@ public:
 	UE_API void ProduceMoverInput(UMoverComponent* MoverComp, int32 SimTimeMs, UPARAM(ref) FMoverInputCmdContext& InputCmd);
 
 protected:
+	/** 原生输入技能激活点：已通过 GAS cost 检查，尚未签发本次输入授权。 */
+	virtual void ActivateMoverInput() {}
+
+	/** 原生输入技能在更换 Avatar 或注销输入源时更新组件绑定。 */
+	virtual void OnMoverComponentSetNative(UMoverComponent* OldMoverComp, UMoverComponent* NewMoverComp) {}
+
+	/** 原生输入技能在服务端持续授权窗口打开后启动权威会话。 */
+	virtual void OnServerInputWindowOpenedNative() {}
+
 	/** 为一次待投递的脉冲分配非零序号；在游戏线程的激活回调中调用。 */
 	UFUNCTION(BlueprintCallable, Category = "MoverAbility")
 	UE_API int32 AllocatePulseRequestId(int32& OutActivationId);
@@ -91,6 +101,7 @@ private:
 	void HandleServerAuthTimeout();
 
 	FTimerHandle ServerAuthTimeoutHandle;
+	bool bActivatingMoverInput = false;
 
 protected:
 	/**

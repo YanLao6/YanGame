@@ -3,6 +3,7 @@
 #include "MonolithParamSchema.h"
 
 #include "Editor.h"
+#include "Runtime/Launch/Resources/Version.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "Engine/LocalPlayer.h"
@@ -508,7 +509,11 @@ void FMonolithPieInputActions::RegisterPieEndHook()
 {
 	if (!GPrePieEndedHandle.IsValid())
 	{
+#if ENGINE_MAJOR_VERSION >= 6
+		GPrePieEndedHandle = UE::Editor::PIE::OnPreEnd.AddLambda([](const bool /*bIsSimulating*/) { ClearPieInputState(); });
+#else
 		GPrePieEndedHandle = FEditorDelegates::PrePIEEnded.AddLambda([](const bool /*bIsSimulating*/) { ClearPieInputState(); });
+#endif
 	}
 }
 
@@ -516,7 +521,11 @@ void FMonolithPieInputActions::UnregisterPieEndHook()
 {
 	if (GPrePieEndedHandle.IsValid())
 	{
+#if ENGINE_MAJOR_VERSION >= 6
+		UE::Editor::PIE::OnPreEnd.Remove(GPrePieEndedHandle);
+#else
 		FEditorDelegates::PrePIEEnded.Remove(GPrePieEndedHandle);
+#endif
 		GPrePieEndedHandle.Reset();
 	}
 	ClearPieInputState();

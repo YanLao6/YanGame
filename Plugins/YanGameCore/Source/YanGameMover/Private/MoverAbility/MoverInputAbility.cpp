@@ -18,6 +18,12 @@ void UMoverInputAbility::ActivateAbility(const FGameplayAbilitySpecHandle Handle
 	LocalPulseActivationId = 0;
 	Super::ActivateAbility(Handle, ActorInfo, ActivationInfo, TriggerEventData);
 
+	if (IsActive())
+	{
+		TGuardValue<bool> ActivationGuard(bActivatingMoverInput, true);
+		ActivateMoverInput();
+	}
+
 	if (IsActive() && ActorInfo && ActorInfo->IsNetAuthority())
 	{
 		GrantServerInputAuthorization(ActorInfo, ActivationInfo);
@@ -32,6 +38,15 @@ void UMoverInputAbility::EndAbility(const FGameplayAbilitySpecHandle Handle, con
 	}
 
 	Super::EndAbility(Handle, ActorInfo, ActivationInfo, bReplicateEndAbility, bWasCancelled);
+}
+
+void UMoverInputAbility::ApplyCooldown(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo) const
+{
+	// 原生激活回调内拒绝启动时，与脚本激活回调一样不进入冷却。
+	if (!bActivatingMoverInput)
+	{
+		Super::ApplyCooldown(Handle, ActorInfo, ActivationInfo);
+	}
 }
 
 void UMoverInputAbility::OnGiveAbility(const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilitySpec& Spec)
@@ -109,6 +124,7 @@ void UMoverInputAbility::SetMoverComponent(UMoverComponent* NewMoverComp)
 		CachedMoverComp->InputProducers.AddUnique(this);
 	}
 
+	OnMoverComponentSetNative(OldMoverComp, CachedMoverComp);
 	OnMoverComponentSet(OldMoverComp, CachedMoverComp);
 }
 
@@ -204,6 +220,7 @@ void UMoverInputAbility::GrantServerInputAuthorization(const FGameplayAbilityAct
 			FTimerDelegate::CreateUObject(this, &UMoverInputAbility::HandleServerAuthTimeout),
 			EffectiveMaxDuration,
 			/*bLoop=*/false);
+		OnServerInputWindowOpenedNative();
 		OnServerInputWindowOpened();
 	}
 }

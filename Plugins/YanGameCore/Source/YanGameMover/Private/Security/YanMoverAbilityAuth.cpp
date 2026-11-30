@@ -558,7 +558,7 @@ namespace YanMoverSecurity
 		const FChaosMoverSimulationDefaultInputs& SimInputs,
 		const FVector&                            Start,
 		const FVector&                            DesiredEnd,
-		float                                     SurfaceClearance)
+		float                                     InSurfaceClearance)
 	{
 		Chaos::EnsureIsInPhysicsThreadContext();
 
@@ -594,7 +594,7 @@ namespace YanMoverSecurity
 					return Start;
 				}
 				const FVector Dir = Delta.GetSafeNormal();
-				return BlockingHit.Location - Dir * FMath::Max(SurfaceClearance, 0.0f);
+				return BlockingHit.Location - Dir * FMath::Max(InSurfaceClearance, 0.0f);
 			}
 		}
 
