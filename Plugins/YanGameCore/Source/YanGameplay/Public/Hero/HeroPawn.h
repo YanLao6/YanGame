@@ -7,6 +7,7 @@
 class UAbilitySystemComponent;
 class UCharacterMoverComponent;
 class UModularPawnComponent_CharacterParts;
+class UModalCameraComponent;
 class UNetworkPhysicsSettingsComponent;
 class USpringArmComponent;
 enum class EStanceMode : uint8;
@@ -35,10 +36,7 @@ public:
 	TObjectPtr<USpringArmComponent> CameraBoom;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
-	TObjectPtr<UGameplayCameraComponent> GameplayCamera;
-
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
-	TObjectPtr<UGameplayCameraComponent> FirstPersonCamera;
+	TObjectPtr<UModalCameraComponent> ModalCamera;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Camera|Person")
 	float ThirdPersonArmLength = 380.f;

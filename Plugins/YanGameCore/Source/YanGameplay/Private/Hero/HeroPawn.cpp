@@ -7,6 +7,8 @@
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/SpringArmComponent.h"
 #include "Hero/CharacterAnimationInstance.h"
+#include "Hero/HeroCameraMode.h"
+#include "ModalCameraComponent.h"
 #include "MoverLayeredMove/GrapplingMoveLogic.h"
 #include "Physics/NetworkPhysicsSettingsComponent.h"
 
@@ -47,19 +49,16 @@ AHeroPawn::AHeroPawn(const FObjectInitializer& ObjectInitializer)
 	CameraBoom->bDoCollisionTest = true;
 	CameraBoom->bEnableCameraLag = false;
 
-	GameplayCamera = CreateDefaultSubobject<UGameplayCameraComponent>(TEXT("GameplayCamera"));
-	GameplayCamera->SetupAttachment(CameraBoom, USpringArmComponent::SocketName);
-	GameplayCamera->SetAutoActivate(false);
-
-	FirstPersonCamera = CreateDefaultSubobject<UGameplayCameraComponent>(TEXT("FirstPersonCamera"));
-	FirstPersonCamera->SetupAttachment(FirstPersonMesh, TEXT("FPCamera"));
-	FirstPersonCamera->SetAutoActivate(false);
-	FirstPersonCamera->SetUsingAbsoluteRotation(true);
+	ModalCamera = CreateDefaultSubobject<UModalCameraComponent>(TEXT("ModalCamera"));
+	ModalCamera->SetupAttachment(CameraBoom);
+	ModalCamera->DefaultCameraMode = UHeroCameraMode::StaticClass();
 }
 
 void AHeroPawn::BeginPlay()
 {
 	Super::BeginPlay();
+
+	ModalCamera->DetermineCameraModeDelegate.BindUObject(ModalCamera, &UModalCameraComponent::DetermineCameraMode);
 
 	if (UMoverComponent* Mover = FindComponentByClass<UMoverComponent>())
 	{
@@ -117,10 +116,6 @@ void AHeroPawn::Tick(float DeltaSeconds)
 		RefreshADSTag();
 	}
 
-	if (!bThirdPerson && FirstPersonCamera->IsActive())
-	{
-		FirstPersonCamera->SetWorldRotation(GetControlRotation());
-	}
 }
 
 void AHeroPawn::SetThirdPerson(bool bInThirdPerson)
@@ -147,14 +142,8 @@ void AHeroPawn::ActivateGameplayCamera()
 		return;
 	}
 
-	UGameplayCameraComponent* ActiveCamera = bThirdPerson ? GameplayCamera.Get() : FirstPersonCamera.Get();
-	UGameplayCameraComponent* InactiveCamera = bThirdPerson ? FirstPersonCamera.Get() : GameplayCamera.Get();
-	InactiveCamera->Deactivate();
-	if (!bThirdPerson)
-	{
-		FirstPersonCamera->SetWorldRotation(GetControlRotation());
-	}
-	ActiveCamera->ActivateCameraForPlayerController(PC);
+	ModalCamera->Activate();
+	PC->SetViewTarget(this);
 }
 
 void AHeroPawn::ApplyPerspectiveToCharacterParts()

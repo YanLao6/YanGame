@@ -236,19 +236,22 @@ bool URangedWeaponInstance::UpdateMultipliers(float DeltaSeconds)
 	// 瞄准程度可能来自两处：ModalCamera 的镜头混合权重，或角色身上的瞄准标签。
 	// 前者本身带混合进度，直接取用；后者是二值的，须在此补出过渡。
 	// 两者皆无时视为未瞄准，散布只受速度与姿态影响。
+	float CameraWeight = 0.0f;
+	FGameplayTag CameraTag;
 	if (const UModalCameraComponent* CameraComponent = UModalCameraComponent::FindCameraComponent(Pawn))
 	{
-		float        TopCameraWeight;
-		FGameplayTag TopCameraTag;
-		CameraComponent->GetBlendInfo(/*输出*/ TopCameraWeight, /*输出*/ TopCameraTag);
+		CameraComponent->GetBlendInfo(CameraWeight, CameraTag);
+	}
 
-		AimingAlpha = (TopCameraTag == TAG__Weapon_SteadyAimingCamera) ? TopCameraWeight : 0.0f;
+	if (CameraTag == TAG__Weapon_SteadyAimingCamera)
+	{
+		AimingAlpha = CameraWeight;
 	}
 	else
 	{
-		const UAbilitySystemComponent* ASC        = UAbilitySystemBlueprintLibrary::GetAbilitySystemComponent(Pawn);
-		const float                    AimTarget  = (ASC && ASC->HasMatchingGameplayTag(TAG__Weapon_SteadyAimingCamera)) ? 1.0f : 0.0f;
-		AimingAlpha                               = FMath::FInterpTo(AimingAlpha, AimTarget, DeltaSeconds, TransitionRate_Aiming);
+		const UAbilitySystemComponent* ASC = UAbilitySystemBlueprintLibrary::GetAbilitySystemComponent(Pawn);
+		const float AimTarget = (ASC && ASC->HasMatchingGameplayTag(TAG__Weapon_SteadyAimingCamera)) ? 1.0f : 0.0f;
+		AimingAlpha = FMath::FInterpTo(AimingAlpha, AimTarget, DeltaSeconds, TransitionRate_Aiming);
 	}
 
 	const float AimingMultiplier = FMath::GetMappedRangeValueClamped(/*输入范围=*/ FVector2D(0.0f, 1.0f),

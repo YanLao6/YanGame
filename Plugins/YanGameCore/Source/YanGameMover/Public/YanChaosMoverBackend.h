@@ -42,7 +42,7 @@ private:
  *
  * 通过 InnerBackendClass 指定 UYanChaosMoverBackend，将自定义仿真接入 Actor 上的 MoverComponent。
  */
-UCLASS(MinimalAPI, Within = MoverComponent)
+UCLASS(MinimalAPI)
 class UYanChaosMoverBackendComponent : public UChaosMoverBackendComponent
 {
 	GENERATED_BODY()

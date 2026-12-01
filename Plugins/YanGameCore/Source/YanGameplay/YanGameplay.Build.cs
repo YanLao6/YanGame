@@ -15,6 +15,7 @@ public class YanGameplay : ModuleRules
 				"ModularGameplay",
 				"GameplayTags",
 				"GameplayCameras",
+				"ModalCamera",
 				"CommonGame",
 				// FUIExtensionHandle 作为公开头中的观战界面挂载句柄
 				"UIExtension",

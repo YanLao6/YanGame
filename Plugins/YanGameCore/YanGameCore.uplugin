@@ -112,6 +112,10 @@
       "Enabled": true
     },
     {
+      "Name": "ModalCamera",
+      "Enabled": true
+    },
+    {
       "Name": "Mover",
       "Enabled": true
     },
