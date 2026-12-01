@@ -46,14 +46,14 @@ description: Read when coding and performing gameplay development
 * If the Unreal Editor is running, only perform Live Coding compilation. If the Unreal Editor is not running, incremental builds are permitted: C++ verification must explicitly target `YanGameEditor Win64 Development` and the current `YanGame.uproject`.
 * Prioritize using target-specific `Engine/Build/BatchFiles/Build.bat`.
 
-## Monolith MCP
+## Unreal Engine MCP
 
-> In-editor MCP service (`Plugins/Monolith`, port 9316), connected via `monolith_proxy.exe`, remaining connected across editor restarts.
+> Use the official Unreal Engine MCP via `unreal-mcp-proxy` in this workspace's `.mcp.json`. The proxy connects to the project's editor at `http://127.0.0.1:8010/mcp` and reconnects across editor restarts.
 
-* Namespaces: `blueprint` / `material` / `animation` / `chooser` / `niagara` / `editor` / `localization` / `config` / `project` / `source` / `ui` / `mesh` / `input` / `gas` / `ai` / `audio` / `level_sequence` / `decision` / `risk` / `cppreflect` / `network` / `pipeline` / `reflect`, along with `monolith_discover` / `monolith_status` / `monolith_guide` / `bulk_fill_query` / `describe_query`.
-* Discover before calling: Action names and parameters must strictly rely on live results from `monolith_discover("<namespace>")` and `describe_query("action_schema", ...)`; do not guess from memory.
-* Must read back and verify after writing (using corresponding `get_*` / `inspect_*`); do not rely solely on the `success` return value of write calls.
-* If `monolith_status()` fails, the editor is not running; read-only queries can fall back to `Plugins/Monolith/Binaries/monolith_query.exe`.
+* Follow the `unreal-mcp` skill for connection, project skill discovery, safety, and recovery. Confirm the endpoint identifies the intended project and editor before changing assets.
+* Discover before calling: use `list_toolsets`, `describe_toolsets`, and `describe_tools` to obtain the currently registered tool names and schemas, then dispatch through `call_tool` with the discovered `toolset_name`, `tool_name`, and `arguments`. Follow the live schemas if names or parameters differ between engine builds.
+* After writing, read back and verify the affected assets or properties using the corresponding available read tools; do not rely solely on a successful write response.
+* A connected proxy or cached catalog does not prove that the editor is reachable. Verify with a read-only tool call; if it fails, check the editor, configured endpoint, startup logs, and proxy connection. Do not assume the editor is closed or switch to an unrelated offline query tool.
 
 ## Comment Standards
 

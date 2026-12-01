@@ -12,6 +12,10 @@
 	],
 	"Plugins": [
 		{
+			"Name": "VerseEngine",
+			"Enabled": true
+		},
+		{
 			"Name": "Spatialization",
 			"Enabled": true
 		},
@@ -141,11 +145,11 @@
 		},
 		{
 			"Name": "Monolith",
-			"Enabled": true
+			"Enabled": false
 		},
 		{
 			"Name": "FPSAnimationPack",
-			"Enabled": true
+			"Enabled": false
 		},
 		{
 			"Name": "BP2AI",
@@ -175,6 +179,62 @@
 		{
 			"Name": "SubsystemBrowserPlugin",
 			"Enabled": false
+		},
+		{
+			"Name": "VerseTags",
+			"Enabled": true
+		},
+		{
+			"Name": "VerseExperimental",
+			"Enabled": true
+		},
+		{
+			"Name": "VerseCompileBenchCore",
+			"Enabled": true
+		},
+		{
+			"Name": "VerseJSON",
+			"Enabled": true
+		},
+		{
+			"Name": "VersePersonaMetadata",
+			"Enabled": true
+		},
+		{
+			"Name": "VersePrint",
+			"Enabled": true
+		},
+		{
+			"Name": "VerseSimulation",
+			"Enabled": true
+		},
+		{
+			"Name": "VerseSocialSynergy",
+			"Enabled": true
+		},
+		{
+			"Name": "VerseTelemetry",
+			"Enabled": true
+		},
+		{
+			"Name": "ModularTestVerse",
+			"Enabled": true
+		},
+		{
+			"Name": "VerseModifier",
+			"Enabled": true
+		},
+		{
+			"Name": "VerseModuleIndependenceA",
+			"Enabled": true
+		},
+		{
+			"Name": "VerseTimer",
+			"Enabled": true
+		},
+		{
+			"Name": "VerseModuleIndependenceB",
+			"Enabled": true
 		}
 	]
 }

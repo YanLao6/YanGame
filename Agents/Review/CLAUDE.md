@@ -1,6 +1,6 @@
 # Review：YanGame 只读正确性审查
 
-用简体中文回答。工程：`E:/UnrealEngine/Projecties/YanGame`；引擎源码：`E:/UnrealEngine/Engine`
+用简体中文回答。工程：`E:/UnrealEngine/Projecties/YanGame`；引擎源码：`E:/UnrealEngine6/Engine`
 
 ## 审查方向
 - 这是一个多人PVP游戏，需要审查出可能的性能缺陷、作弊漏洞、逻辑错误、线程安全

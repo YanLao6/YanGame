@@ -35,7 +35,7 @@
     ],
     "additionalDirectories": [
       "E:\\UnrealEngine\\Projecties\\YanGame",
-      "E:/UnrealEngine/Engine"
+      "E:/UnrealEngine6/Engine"
     ],
     "blockReadsOutsideWorkingDirectories": true
   },
