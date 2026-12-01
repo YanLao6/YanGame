@@ -2,8 +2,10 @@
 
 #include "ChaosMover/ChaosMoverSimulation.h"
 #include "ChaosMover/ChaosMoverSimulationTypes.h"
+#include "ChaosMover/Utilities/ChaosMoverQueryUtils.h"
 #include "MoveLibrary/FloorQueryUtils.h"
 #include "MoveLibrary/MoverBlackboard.h"
+#include "MoveLibrary/WaterMovementUtils.h"
 #include "MoverDataModelTypes.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ContextualSceneMovement)
@@ -222,6 +224,34 @@ void UContextualSceneMovementMode::SimulationTick_Implementation(const FSimulati
 	FVector  TargetVelocity        = FVector::ZeroVector;
 	FVector  TargetAngularVelocity = FVector::ZeroVector;
 
+	// 场景模式不运行 Walking 的地面扫描；约束和贴地修正都需要相对当前胶囊位置的距离。
+	FFloorCheckResult FloorResult;
+	FWaterCheckResult WaterResult;
+	if (DefaultSimInputs->World)
+	{
+		const float ExpectedFloorDistance = GetExpectedFloorDistance();
+		const UE::ChaosMover::Utils::FFloorSweepParams SweepParams{
+			.ResponseParams     = DefaultSimInputs->CollisionResponseParams,
+			.QueryParams        = DefaultSimInputs->CollisionQueryParams,
+			.Location           = TargetPosition,
+			.DeltaPos           = FVector::ZeroVector,
+			.UpDir              = DefaultSimInputs->UpDir,
+			.World              = DefaultSimInputs->World,
+			.QueryDistance      = 1.5f * ExpectedFloorDistance,
+			.QueryRadius        = FMath::Min(GetGroundQueryRadius(), FMath::Max(DefaultSimInputs->PawnCollisionRadius - 5.0f, 0.0f)),
+			.MaxWalkSlopeCosine = GetMaxWalkSlopeCosine(),
+			.TargetHeight       = ExpectedFloorDistance,
+			.CollisionChannel   = DefaultSimInputs->CollisionChannel
+		};
+		UE::ChaosMover::Utils::FloorSweep_Internal(SweepParams, FloorResult, WaterResult);
+	}
+	if (UMoverBlackboard* SimBlackboard = Simulation->GetBlackboard_Mutable())
+	{
+		SimBlackboard->Set(CommonBlackboard::LastFloorResult, FloorResult);
+		SimBlackboard->Set(CommonBlackboard::LastWaterResult, WaterResult);
+		SimBlackboard->Set(UE::ChaosMover::Blackboard::GroundDynamicsInfo, UE::ChaosMover::FGroundDynamicsInfo(FloorResult));
+	}
+
 	if (bHasRootMotion)
 	{
 		TargetPosition        += ProposedMove.LinearVelocity * DeltaSeconds;
@@ -235,12 +265,6 @@ void UContextualSceneMovementMode::SimulationTick_Implementation(const FSimulati
 	}
 	else
 	{
-		FFloorCheckResult FloorResult;
-		if (const UMoverBlackboard* SimBlackboard = Simulation->GetBlackboard())
-		{
-			SimBlackboard->TryGet(CommonBlackboard::LastFloorResult, FloorResult);
-		}
-
 		const FVector UpDirection           = DefaultSimInputs->UpDir;
 		const FVector PriorVerticalVelocity = StartingSyncState->GetVelocity_WorldSpace().ProjectOnToNormal(UpDirection);
 		const FVector ProjectedVelocity     = PriorVerticalVelocity + DefaultSimInputs->Gravity * DeltaSeconds;
