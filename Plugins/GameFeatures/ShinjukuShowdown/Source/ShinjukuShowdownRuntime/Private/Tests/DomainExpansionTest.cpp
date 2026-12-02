@@ -23,7 +23,7 @@ bool FDomainPreparationTest::RunTest(const FString& Parameters)
 {
 	const UWorld::InitializationValues Initialization = UWorld::InitializationValues()
 	                                                   .AllowAudioPlayback(false).CreatePhysicsScene(true).CreateNavigation(false).CreateAISystem(false);
-	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false, NAME_None, nullptr, true, ERHIFeatureLevel::Num, &Initialization);
+	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false, NAME_None, nullptr, true, SP_NumPlatforms, &Initialization);
 	GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(World);
 	AActor*                    Host        = World->SpawnActor<AActor>();
 	UDomainExpansionComponent* Coordinator = NewObject<UDomainExpansionComponent>(Host);
@@ -91,7 +91,7 @@ bool FDomainRemovalTest::RunTest(const FString& Parameters)
 {
 	const UWorld::InitializationValues Initialization = UWorld::InitializationValues()
 	                                                   .AllowAudioPlayback(false).CreatePhysicsScene(true).CreateNavigation(false).CreateAISystem(false);
-	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false, NAME_None, nullptr, true, ERHIFeatureLevel::Num, &Initialization);
+	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false, NAME_None, nullptr, true, SP_NumPlatforms, &Initialization);
 	GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(World);
 	AGameStateBase* State = World->SpawnActor<AGameStateBase>();
 	World->SetGameState(State);

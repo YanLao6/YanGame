@@ -74,7 +74,7 @@ namespace
 		}
 		if (Mover.GetWorld()->GetNetMode() == NM_Standalone)
 		{
-			Mover.QueueInstantMovementEffect(MakeShared<FContextualSceneAlignmentEffect>(Effect));
+			Mover.QueueInstantMovementEffect(FQueueInstantMovementEffectParams(MakeShared<FContextualSceneAlignmentEffect>(Effect)));
 			return true;
 		}
 		return false;
@@ -746,7 +746,7 @@ void UMoverContextualAnimSceneActorComponent::QueueMoverRootMotion(UMoverCompone
 	}
 	else
 	{
-		MoverComp.QueueLayeredMove(AnimRootMotionMove);
+		MoverComp.QueueLayeredMove(FQueueLayeredMoveParams(AnimRootMotionMove));
 	}
 
 	bHasQueuedMoverRootMotion = true;

@@ -163,7 +163,7 @@ void UMahoragaSummonComponent::ToggleSummon()
 			Effect->bUseActorRotation = false;
 			Effect->bOverrideVelocityAfterTeleport = true;
 			Effect->VelocityAfterTeleport = FVector::ZeroVector;
-			Mover->QueueInstantMovementEffect(Effect);
+			Mover->QueueInstantMovementEffect(FQueueInstantMovementEffectParams(Effect));
 		}
 	}
 	else

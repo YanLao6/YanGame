@@ -82,7 +82,7 @@ namespace
 			Effect->bUseActorRotation              = false;
 			Effect->bOverrideVelocityAfterTeleport = true;
 			Effect->VelocityAfterTeleport          = FVector::ZeroVector;
-			Mover->QueueInstantMovementEffect(Effect);
+			Mover->QueueInstantMovementEffect(FQueueInstantMovementEffectParams(Effect));
 		}
 		else
 		{
@@ -408,7 +408,7 @@ int32 UDomainExpansionComponent::BeginDomain(APawn* Self, APawn* Target, const F
 	UDomainExpansionClientComponent::GetOrCreate(GetPlayer(Self))->ClientTransitionLock(true);
 	UDomainExpansionClientComponent::GetOrCreate(GetPlayer(Target))->ClientTransitionLock(true);
 	UpdateViewers(Sessions.Last());
-	UE_LOG(LogDomainExpansion, Log, TEXT("Session %d loading: %s / %s"), Id, *GetNameSafe(Self), *GetNameSafe(Target));
+	UE_LOGF(LogDomainExpansion, Log, "Session %d loading: %ls / %ls", Id, *GetNameSafe(Self), *GetNameSafe(Target));
 
 	return Id;
 }
@@ -520,7 +520,7 @@ void UDomainExpansionComponent::ActivateSession(FDomainExpansionSession& Session
 	UDomainExpansionClientComponent::GetOrCreate(GetPlayer(Session.Target))->ClientTransitionLock(false);
 	ApplyEffects(Session.SelfASC.Get(), Session.SelfASC.Get(), Session.Settings.SelfGameplayEffect, Session.SelfEffects);
 	ApplyEffects(Session.SelfASC.Get(), Session.TargetASC.Get(), Session.Settings.TargetGameplayEffect, Session.TargetEffects);
-	UE_LOG(LogDomainExpansion, Log, TEXT("Session %d active"), Session.Id);
+	UE_LOGF(LogDomainExpansion, Log, "Session %d active", Session.Id);
 }
 
 void UDomainExpansionComponent::StartReturn(FDomainExpansionSession& Session)
@@ -538,7 +538,7 @@ void UDomainExpansionComponent::StartReturn(FDomainExpansionSession& Session)
 	Session.Phase             = EDomainSessionPhase::Returning;
 	Session.NextReturnAttempt = 0;
 	Session.ReturnNotBefore   = GetWorld()->GetTimeSeconds() + 1.f;
-	UE_LOG(LogDomainExpansion, Log, TEXT("Session %d returning"), Session.Id);
+	UE_LOGF(LogDomainExpansion, Log, "Session %d returning", Session.Id);
 	for (APawn* Pawn : {Session.Self.Get(), Session.Target.Get()})
 	{
 		if (APlayerController* Player = GetPlayer(Pawn))
@@ -772,7 +772,7 @@ void UDomainExpansionComponent::TickComponent(float DeltaTime, ELevelTick TickTy
 	}
 	for (int32 Id : Finished)
 	{
-		UE_LOG(LogDomainExpansion, Log, TEXT("Session %d finished"), Id);
+		UE_LOGF(LogDomainExpansion, Log, "Session %d finished", Id);
 		Sessions.RemoveAll([Id](const FDomainExpansionSession& Session) { return Session.Id == Id; });
 		OnSessionFinished.Broadcast(Id);
 	}

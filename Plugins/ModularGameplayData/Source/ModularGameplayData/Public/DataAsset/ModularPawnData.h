@@ -6,6 +6,8 @@
 #include "ModularPawnDataFragmentSet.h"
 #include "PawnDataFragment.h"
 
+#include <type_traits>
+
 #include "ModularPawnData.generated.h"
 
 #define UE_API MODULARGAMEPLAYDATA_API
@@ -79,7 +81,7 @@ public:
 	template <typename FragmentType>
 	const FragmentType* FindFragment() const
 	{
-		static_assert(TIsDerivedFrom<FragmentType, UPawnDataFragment>::IsDerived, "FragmentType must derive from UPawnDataFragment.");
+		static_assert(std::is_base_of_v<UPawnDataFragment, FragmentType>, "FragmentType must derive from UPawnDataFragment.");
 
 		FFragmentView View;
 		BuildFragmentView(View);
@@ -99,7 +101,7 @@ public:
 	template <typename FragmentType>
 	void FindFragments(TArray<const FragmentType*>& OutFragments) const
 	{
-		static_assert(TIsDerivedFrom<FragmentType, UPawnDataFragment>::IsDerived, "FragmentType must derive from UPawnDataFragment.");
+		static_assert(std::is_base_of_v<UPawnDataFragment, FragmentType>, "FragmentType must derive from UPawnDataFragment.");
 
 		FFragmentView View;
 		BuildFragmentView(View);

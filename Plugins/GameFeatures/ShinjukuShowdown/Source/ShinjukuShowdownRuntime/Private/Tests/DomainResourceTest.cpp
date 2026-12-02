@@ -16,7 +16,7 @@ bool FDomainResourceTest::RunTest(const FString& Parameters)
 {
 	const UWorld::InitializationValues Initialization = UWorld::InitializationValues()
 	                                                   .AllowAudioPlayback(false).CreatePhysicsScene(false).CreateNavigation(false).CreateAISystem(false);
-	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false, NAME_None, nullptr, true, ERHIFeatureLevel::Num, &Initialization);
+	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false, NAME_None, nullptr, true, SP_NumPlatforms, &Initialization);
 	GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(World);
 	AActor*                  Owner = World->SpawnActor<AActor>();
 	UAbilitySystemComponent* ASC   = NewObject<UAbilitySystemComponent>(Owner);

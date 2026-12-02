@@ -69,12 +69,12 @@ void UThrowMoverInnerBackend::InitSimulation()
 	UThrowComponent* Throw = Owner ? Owner->FindComponentByClass<UThrowComponent>() : nullptr;
 	if (!Throw || Throw->ThrowPairId <= 0 || Throw->FighterSlot < 0 || Throw->FighterSlot > 1 || !Throw->ThrowRules.IsValid())
 	{
-		UE_LOG(LogThrowSimulation, Error, TEXT("%s: 投技后端需要同 Actor 上的投技组件，以及有效的配对编号、槽位和固定帧配置。"), *GetNameSafe(Owner));
+		UE_LOGF(LogThrowSimulation, Error, UTF8TEXT("%ls: 投技后端需要同 Actor 上的投技组件，以及有效的配对编号、槽位和固定帧配置。"), *GetNameSafe(Owner));
 		return;
 	}
 	if (Owner->GetPhysicsReplicationMode() != EPhysicsReplicationMode::Resimulation)
 	{
-		UE_LOG(LogThrowSimulation, Error, TEXT("%s: 投技双方 Actor 必须使用 Resimulation 物理复制。"), *GetNameSafe(Owner));
+		UE_LOGF(LogThrowSimulation, Error, UTF8TEXT("%ls: 投技双方 Actor 必须使用 Resimulation 物理复制。"), *GetNameSafe(Owner));
 		return;
 	}
 	if (const UNetworkPhysicsSettingsComponent* Settings = Owner->FindComponentByClass<UNetworkPhysicsSettingsComponent>())
@@ -82,7 +82,7 @@ void UThrowMoverInnerBackend::InitSimulation()
 		const FNetworkPhysicsSettings& General = Settings->GetSettings().GeneralSettings;
 		if (General.bOverrideSimProxyRepMode && General.SimProxyRepMode != EPhysicsReplicationMode::Resimulation)
 		{
-			UE_LOG(LogThrowSimulation, Error, TEXT("%s: NetworkPhysicsSettings 不能将对手覆盖为非 Resimulation。"), *GetNameSafe(Owner));
+			UE_LOGF(LogThrowSimulation, Error, UTF8TEXT("%ls: NetworkPhysicsSettings 不能将对手覆盖为非 Resimulation。"), *GetNameSafe(Owner));
 			return;
 		}
 	}
@@ -90,7 +90,7 @@ void UThrowMoverInnerBackend::InitSimulation()
 	if (!ThrowMode || !ThrowMode->Transitions.IsEmpty() || !Mover->Transitions.IsEmpty()
 		|| !Mover->MovementModes.FindRef(DefaultModeNames::Falling))
 	{
-		UE_LOG(LogThrowSimulation, Error, TEXT("%s: 投技 Mover 需要 Throw/Falling 模式，且全局转换和 Throw 模式转换必须为空。"), *GetNameSafe(Owner));
+		UE_LOGF(LogThrowSimulation, Error, UTF8TEXT("%ls: 投技 Mover 需要 Throw/Falling 模式，且全局转换和 Throw 模式转换必须为空。"), *GetNameSafe(Owner));
 		return;
 	}
 
@@ -123,7 +123,7 @@ void UThrowMoverSimulation::OnInit()
 	if (!Throw || !Solver || Throw->ThrowPairId <= 0 || Throw->FighterSlot < 0 || Throw->FighterSlot > 1
 		|| !Throw->ThrowRules.IsValid() || Chaos::ResimConsoleVars::bIsBubbleResimEnabled)
 	{
-		UE_LOG(LogThrowSimulation, Error, TEXT("投技仿真注册失败：需要有效配对、同一 solver 和关闭 bubble resim。"));
+		UE_LOGF(LogThrowSimulation, Error, UTF8TEXT("投技仿真注册失败：需要有效配对、同一 solver 和关闭 bubble resim。"));
 		return;
 	}
 	PairId = Throw->ThrowPairId;
@@ -133,7 +133,7 @@ void UThrowMoverSimulation::OnInit()
 	FThrowPair& Pair = ThrowPairs.FindOrAdd(Solver).FindOrAdd(PairId);
 	if (Pair.bRetired || (Pair.Fighters[FighterSlot] && Pair.Fighters[FighterSlot] != this))
 	{
-		UE_LOG(LogThrowSimulation, Error, TEXT("投技配对 %d 的槽位 %d 已被占用。"), PairId, FighterSlot);
+		UE_LOGF(LogThrowSimulation, Error, UTF8TEXT("投技配对 %d 的槽位 %d 已被占用。"), PairId, FighterSlot);
 		return;
 	}
 	Pair.Fighters[FighterSlot] = this;
