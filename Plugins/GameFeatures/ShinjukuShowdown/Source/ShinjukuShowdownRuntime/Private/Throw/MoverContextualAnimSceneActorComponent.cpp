@@ -3,13 +3,17 @@
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
 #include "ChaosMover/ChaosMoverActionTypes.h"
+#include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "ContextualAnimSceneAsset.h"
 #include "ContextualAnimUtilities.h"
 #include "DefaultMovementSet/CharacterMoverComponent.h"
 #include "DefaultMovementSet/LayeredMoves/AnimRootMotionLayeredMove.h"
+#include "Engine/CollisionProfile.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
+#include "HAL/IConsoleManager.h"
+#include "Misc/ScopeExit.h"
 #include "MotionWarpingComponent.h"
 #include "MoverComponent.h"
 #include "MoverSimulationTypes.h"
@@ -17,13 +21,14 @@
 #include "Physics/NetworkPhysicsComponent.h"
 #include "Physics/NetworkPhysicsSettingsComponent.h"
 #include "PhysicsEngine/PhysicsSettings.h"
-#include "Throw/UGameplayAbility_Throw.h"
 #include "TimerManager.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MoverContextualAnimSceneActorComponent)
 
 namespace
 {
+	constexpr ECollisionChannel ContextualAnimChannel = ECC_GameTraceChannel6;
+
 	// Authority sim action 的调度延迟：联网下须大于最大 RTT，各端才能在同一物理帧生效而不触发回滚。
 	float GetEventSchedulingDelaySeconds(const AActor* Owner)
 	{
@@ -74,17 +79,15 @@ namespace
 
 	bool HasAlignedScene(const UMoverComponent* Mover, uint32 SceneId)
 	{
-		if (!Mover || !FContextualSceneMovementState::IsInSceneMode(Mover->GetSyncState()))
+		if (!Mover || SceneId == 0)
 		{
 			return false;
 		}
-		const auto* Scene = Mover->GetSyncState().SyncStateCollection.FindDataByType<FContextualSceneMovementState>();
-		if (!Scene || Scene->SceneId != SceneId || Scene->ReleaseTimeMs <= 0)
-		{
-			return false;
-		}
-		const FTransform Pose = Mover->GetUpdatedComponentTransform();
-		return Pose.GetLocation().Equals(Scene->AlignedLocation, 1.f) && Pose.Rotator().Equals(Scene->AlignedRotation, 1.f);
+		const FMoverSyncState& SyncState = Mover->GetSyncState();
+		const auto* Scene = SyncState.SyncStateCollection.FindDataByType<FContextualSceneMovementState>();
+		// 对齐 Effect 只有在仿真确认落位后才会写入正的 ReleaseTimeMs。
+		return Scene && Scene->SceneId == SceneId && Scene->ReleaseTimeMs > 0
+		       && FContextualSceneMovementState::IsInSceneMode(SyncState);
 	}
 
 	FTransform GetRootInScene(const FContextualAnimTrack& Track, const USkeletalMeshComponent& Mesh, const AActor& Actor)
@@ -112,39 +115,33 @@ void UMoverContextualAnimSceneActorComponent::UninitializeComponent()
 	{
 		Mover->OnPostFinalize.RemoveDynamic(this, &ThisClass::ApplyAlignmentPresentation);
 	}
+	RestoreAlignedSceneCollision();
 	SceneMover.Reset();
 	Super::UninitializeComponent();
 }
 
 void UMoverContextualAnimSceneActorComponent::ApplyAlignmentPresentation(const FMoverSyncState& SyncState, const FMoverAuxStateContext&)
 {
-	if (!SceneMover.IsValid() || !FContextualSceneMovementState::IsInSceneMode(SyncState))
+	if (FContextualSceneMovementState::IsInSceneMode(SyncState))
 	{
-		if (bHasActiveCollisionIgnore && ReplicatedCollisionIgnoredActor == nullptr && !IsInActiveScene() && !AlignmentPartner.IsValid())
+		return;
+	}
+
+	// Capsule 位姿由 ChaosMover 独占；碰撞恢复等待本地退出场景模式。
+	if (AlignedSceneCapsule.IsValid() && !bReplicatedAlignedSceneCollision && !IsInActiveScene() && !AlignmentPartner.IsValid())
+	{
+		RestoreAlignedSceneCollision();
+	}
+
+	if (bUsesAlignedSceneCollision && bHasQueuedMoverRootMotion && bAsyncSimDrivenMontageActive && OwnerAnimInstance.IsValid())
+	{
+		const FContextualAnimSceneBinding* Binding = Bindings.FindBindingByActor(GetOwner());
+		const UAnimMontage* Montage = Binding && Binding->IsAnimationLoaded() ? Cast<UAnimMontage>(Binding->GetAnimation()) : nullptr;
+		if (FAnimMontageInstance* Instance = Montage ? OwnerAnimInstance->GetActiveInstanceForMontage(Montage) : nullptr;
+		    Instance && FMath::IsNearlyZero(Instance->GetPlayRate()))
 		{
-			ApplyCollisionIgnoredActor(nullptr);
+			Instance->SetPlayRate(1.f);
 		}
-		return;
-	}
-	const auto* Scene = SyncState.SyncStateCollection.FindDataByType<FContextualSceneMovementState>();
-	if (!Scene || Scene->ReleaseTimeMs <= 0)
-	{
-		return;
-	}
-	if (PresentationSceneId != Scene->SceneId)
-	{
-		PresentationSceneId        = Scene->SceneId;
-		bPresentationHasRootMotion = false;
-	}
-	bPresentationHasRootMotion |= SyncState.LayeredMoves.FindActiveMove<FLayeredMove_AnimRootMotion>() != nullptr;
-	if (USceneComponent* Root = SceneMover->GetUpdatedComponent(); Root && !bPresentationHasRootMotion)
-	{
-		// CAS 绑定可先于 Root Motion 应用。此期间保持已确认的起始位姿，不回写物理体。
-		Root->MoveComponent(Scene->AlignedLocation - Root->GetComponentLocation(),
-			Scene->AlignedRotation.Quaternion(),
-			false,
-			nullptr,
-			MOVECOMP_SkipPhysicsMove);
 	}
 }
 
@@ -179,7 +176,7 @@ bool UMoverContextualAnimSceneActorComponent::CanStartAlignedScene(const UContex
 	const FName            TargetModeName = GetMovementModeNameForScene(InSceneAsset, Role);
 	return Mover && Mover->IsBackendAsync() && Mover->MovementModes.Contains(TargetModeName)
 	       && Mover->GetMovementModeName() != TargetModeName && !FContextualSceneMovementState::IsInSceneMode(Mover->GetSyncState())
-	       && !IsBeingDestroyed() && !IsInActiveScene() && !AlignmentPartner.IsValid();
+	       && !IsBeingDestroyed() && !IsInActiveScene() && !AlignmentPartner.IsValid() && !AlignedSceneCapsule.IsValid();
 }
 
 bool UMoverContextualAnimSceneActorComponent::StartAlignedScene(const FContextualAnimSceneBindings& InBindings)
@@ -233,7 +230,21 @@ bool UMoverContextualAnimSceneActorComponent::StartAlignedScene(const FContextua
 	const FTransform SceneToWorld(SceneRotation, VictimActor->GetActorLocation() - SceneRotation.RotateVector(VictimInScene.GetLocation()));
 	const FTransform AttackerTarget = AttackerInScene * SceneToWorld;
 	const FTransform VictimTarget   = VictimInScene * SceneToWorld;
-	if (AttackerTarget.ContainsNaN() || VictimTarget.ContainsNaN()
+	if (AttackerTarget.ContainsNaN() || VictimTarget.ContainsNaN())
+	{
+		return false;
+	}
+
+	bool bAlignmentScheduled = false;
+	ON_SCOPE_EXIT
+	{
+		if (!bAlignmentScheduled)
+		{
+			RestoreAlignedSceneCollision();
+			Partner->RestoreAlignedSceneCollision();
+		}
+	};
+	if (!ApplyAlignedSceneCollision() || !Partner->ApplyAlignedSceneCollision()
 	    || World->EncroachingBlockingGeometry(OwnerActor, AttackerTarget.GetLocation(), AttackerTarget.Rotator())
 	    || World->EncroachingBlockingGeometry(VictimActor, VictimTarget.GetLocation(), VictimTarget.Rotator()))
 	{
@@ -273,6 +284,9 @@ bool UMoverContextualAnimSceneActorComponent::StartAlignedScene(const FContextua
 	AlignmentDeadline = World->GetTimeSeconds() + 1.0;
 	World->GetTimerManager().SetTimer(AlignmentTimer, this, &ThisClass::TryStartAlignedScene, 0.001f, FTimerManagerTimerParameters{.bLoop = true, .bMaxOncePerFrame = true});
 
+	bAlignmentScheduled = true;
+	SetAlignedSceneCollision(true);
+	Partner->SetAlignedSceneCollision(true);
 	return true;
 }
 
@@ -284,7 +298,7 @@ void UMoverContextualAnimSceneActorComponent::TryStartAlignedScene()
 	{
 		FContextualAnimSceneBindings SceneBindings = MoveTemp(PendingSceneBindings);
 		PendingSceneBindings.Reset();
-		ClearPendingAlignment();
+		ClearPendingAlignment(false);
 		if (!IsInActiveScene() && !Partner->IsInActiveScene())
 		{
 			ReplicatedAlignedSceneId = SceneBindings.GetID();
@@ -296,6 +310,8 @@ void UMoverContextualAnimSceneActorComponent::TryStartAlignedScene()
 		}
 		ReleaseSceneMovement(SceneId);
 		Partner->ReleaseSceneMovement(SceneId);
+		SetAlignedSceneCollision(false);
+		Partner->SetAlignedSceneCollision(false);
 		OnAlignmentAborted.Broadcast();
 	}
 	else if (!Partner || GetWorld()->GetTimeSeconds() >= AlignmentDeadline)
@@ -305,82 +321,90 @@ void UMoverContextualAnimSceneActorComponent::TryStartAlignedScene()
 	}
 }
 
-void UMoverContextualAnimSceneActorComponent::SetCollisionIgnoredActor(AActor* OtherActor)
+void UMoverContextualAnimSceneActorComponent::CancelAlignedScene()
 {
-	AActor* NormalizedTarget = IsValid(OtherActor) && OtherActor != GetOwner() ? OtherActor : nullptr;
-	if (AActor* OwnerActor = GetOwner(); OwnerActor && OwnerActor->HasAuthority() && ReplicatedCollisionIgnoredActor != NormalizedTarget)
-	{
-		ReplicatedCollisionIgnoredActor = NormalizedTarget;
-		OwnerActor->ForceNetUpdate();
-	}
-
-	ApplyCollisionIgnoredActor(NormalizedTarget);
-}
-
-void UMoverContextualAnimSceneActorComponent::OnRep_CollisionIgnoredActor()
-{
-	if (const AActor* OwnerActor = GetOwner(); OwnerActor && !OwnerActor->HasAuthority())
-	{
-		if (IsOwnerLocallyControlled() && !ReplicatedCollisionIgnoredActor
-		    && (IsInActiveScene() || (SceneMover.IsValid() && FContextualSceneMovementState::IsInSceneMode(SceneMover->GetSyncState()))))
-		{
-			return;
-		}
-		ApplyCollisionIgnoredActor(ReplicatedCollisionIgnoredActor);
-	}
-}
-
-void UMoverContextualAnimSceneActorComponent::OnCollisionIgnoredActorEndPlay(AActor* Actor, EEndPlayReason::Type)
-{
-	if (Actor == ActiveCollisionIgnoredActor.Get())
-	{
-		ApplyCollisionIgnoredActor(nullptr);
-	}
-}
-
-void UMoverContextualAnimSceneActorComponent::ApplyCollisionIgnoredActor(AActor* NewTarget)
-{
-	AActor* NormalizedTarget = IsValid(NewTarget) && NewTarget != GetOwner() ? NewTarget : nullptr;
-	AActor* OldTarget        = ActiveCollisionIgnoredActor.Get();
-	if (OldTarget == NormalizedTarget && (NormalizedTarget != nullptr || !bHasActiveCollisionIgnore))
+	if (const AActor* OwnerActor = GetOwner(); !OwnerActor || !OwnerActor->HasAuthority())
 	{
 		return;
 	}
 
-	const bool bWasIgnoring = bHasActiveCollisionIgnore;
-	if (bHasActiveCollisionIgnore)
+	if (PendingSceneBindings.IsValid() || AlignmentPartner.IsValid())
 	{
-		if (OldTarget)
-		{
-			OldTarget->OnEndPlay.RemoveDynamic(this, &ThisClass::OnCollisionIgnoredActorEndPlay);
-		}
-		UGameplayAbility_Throw::SetPairCollisionIgnored(GetOwner(), OldTarget, false);
-		bHasActiveCollisionIgnore           = false;
-		LastCollisionIgnoreDeactivatedFrame = GFrameCounter;
-		ActiveCollisionIgnoredActor.Reset();
+		ClearPendingAlignment();
+	}
+	else if (bUsesAlignedSceneCollision && IsInActiveScene())
+	{
+		EarlyOutContextualAnimScene(/* bStopEveryone */ true);
+	}
+}
+
+void UMoverContextualAnimSceneActorComponent::SetAlignedSceneCollision(const bool bEnabled)
+{
+	if (AActor* OwnerActor = GetOwner(); OwnerActor && OwnerActor->HasAuthority() && bReplicatedAlignedSceneCollision != bEnabled)
+	{
+		bReplicatedAlignedSceneCollision = bEnabled;
+		OwnerActor->ForceNetUpdate();
 	}
 
-	if (NormalizedTarget)
+	if (!bEnabled && !SceneMover.IsValid())
 	{
-		if ((bWasIgnoring || LastCollisionIgnoreDeactivatedFrame == GFrameCounter) && GetWorld())
-		{
-			// 同一物理帧同时入队 PendingDeactivations 与 PendingActivations 会被 Chaos 抵消，同帧重启或跨目标切换顺延一帧激活。
-			TWeakObjectPtr<ThisClass> WeakThis(this);
-			TWeakObjectPtr<AActor>    WeakTarget(NormalizedTarget);
-			GetWorld()->GetTimerManager().SetTimerForNextTick([WeakThis, WeakTarget]
-				{
-					if (ThisClass* Self = WeakThis.Get())
-					{
-						Self->ApplyCollisionIgnoredActor(WeakTarget.Get());
-					}
-				});
-			return;
-		}
+		RestoreAlignedSceneCollision();
+	}
+}
 
-		NormalizedTarget->OnEndPlay.AddUniqueDynamic(this, &ThisClass::OnCollisionIgnoredActorEndPlay);
-		UGameplayAbility_Throw::SetPairCollisionIgnored(GetOwner(), NormalizedTarget, true);
-		ActiveCollisionIgnoredActor = NormalizedTarget;
-		bHasActiveCollisionIgnore   = true;
+void UMoverContextualAnimSceneActorComponent::OnRep_AlignedSceneCollision()
+{
+	if (bReplicatedAlignedSceneCollision)
+	{
+		ApplyAlignedSceneCollision();
+	}
+	else
+	{
+		SetAlignedSceneCollision(false);
+	}
+}
+
+bool UMoverContextualAnimSceneActorComponent::ApplyAlignedSceneCollision()
+{
+	if (AlignedSceneCapsule.IsValid())
+	{
+		return true;
+	}
+
+	const AActor*      OwnerActor = GetOwner();
+	UCapsuleComponent* Capsule    = OwnerActor ? Cast<UCapsuleComponent>(OwnerActor->GetRootComponent()) : nullptr;
+	if (!IsValid(Capsule) || !ensure(UCollisionProfile::Get()->ReturnChannelNameFromContainerIndex(ContextualAnimChannel) == FName(TEXT("ContextualAnimChannel"))))
+	{
+		return false;
+	}
+
+	AlignedSceneCapsule            = Capsule;
+	PreviousCapsuleProfile         = Capsule->GetCollisionProfileName();
+	PreviousCapsuleObjectType      = Capsule->GetCollisionObjectType();
+	PreviousCapsuleChannelResponse = Capsule->GetCollisionResponseToChannel(ContextualAnimChannel);
+	Capsule->SetCollisionObjectType(ContextualAnimChannel);
+	Capsule->SetCollisionResponseToChannel(ContextualAnimChannel, ECR_Ignore);
+	return true;
+}
+
+void UMoverContextualAnimSceneActorComponent::RestoreAlignedSceneCollision()
+{
+	UCapsuleComponent* Capsule = AlignedSceneCapsule.Get();
+	AlignedSceneCapsule.Reset();
+	if (!Capsule || Capsule->GetCollisionObjectType() != ContextualAnimChannel)
+	{
+		return;
+	}
+
+	Capsule->SetCollisionObjectType(PreviousCapsuleObjectType);
+	Capsule->SetCollisionResponseToChannel(ContextualAnimChannel, PreviousCapsuleChannelResponse);
+
+	// 只恢复投技改过的字段；若其他系统更新了碰撞设置，不用旧预设覆盖它们。
+	FCollisionResponseTemplate Profile;
+	if (UCollisionProfile::Get()->GetProfileTemplate(PreviousCapsuleProfile, Profile)
+	    && Profile.IsEqual(Capsule->GetCollisionEnabled(), Capsule->GetCollisionObjectType(), Capsule->GetCollisionResponseToChannels()))
+	{
+		Capsule->SetCollisionProfileName(PreviousCapsuleProfile);
 	}
 }
 
@@ -388,7 +412,7 @@ void UMoverContextualAnimSceneActorComponent::GetLifetimeReplicatedProps(TArray<
 {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	DOREPLIFETIME(UMoverContextualAnimSceneActorComponent, ReplicatedAlignedSceneId);
-	DOREPLIFETIME(UMoverContextualAnimSceneActorComponent, ReplicatedCollisionIgnoredActor);
+	DOREPLIFETIME(UMoverContextualAnimSceneActorComponent, bReplicatedAlignedSceneCollision);
 }
 
 void UMoverContextualAnimSceneActorComponent::OnRep_Bindings()
@@ -410,7 +434,8 @@ void UMoverContextualAnimSceneActorComponent::TryPlayReplicatedScene()
 	for (const FContextualAnimSceneBinding& Binding : RepBindings.Bindings.GetBindings())
 	{
 		const auto* Component = Cast<ThisClass>(Binding.GetSceneActorComponent());
-		bReady                &= Component && HasAlignedScene(Component->SceneMover.Get(), SceneId);
+		bReady                &= Component && Component->bReplicatedAlignedSceneCollision && Component->AlignedSceneCapsule.IsValid()
+		                         && HasAlignedScene(Component->SceneMover.Get(), SceneId);
 	}
 	if (bReady || GetWorld()->GetTimeSeconds() >= AlignmentDeadline)
 	{
@@ -432,40 +457,42 @@ void UMoverContextualAnimSceneActorComponent::ReleaseSceneMovement(uint32 SceneI
 	}
 }
 
-void UMoverContextualAnimSceneActorComponent::ClearPendingAlignment()
+void UMoverContextualAnimSceneActorComponent::ClearPendingAlignment(const bool bRestoreCollision)
 {
 	UMoverContextualAnimSceneActorComponent* Partner = AlignmentPartner.Get();
 	AlignmentPartner.Reset();
-	const uint32 SceneId = PendingSceneBindings.IsValid() || !Partner
-	? PendingSceneBindings.GetID()
-	: Partner->PendingSceneBindings.GetID();
+	const uint32 SceneId = PendingSceneBindings.IsValid() || !Partner ? PendingSceneBindings.GetID() : Partner->PendingSceneBindings.GetID();
 	if (const UWorld* World = GetWorld())
 	{
 		World->GetTimerManager().ClearTimer(AlignmentTimer);
 	}
 	PendingSceneBindings.Reset();
 	ReleaseSceneMovement(SceneId);
+	if (bRestoreCollision)
+	{
+		SetAlignedSceneCollision(false);
+	}
 	if (Partner && Partner->AlignmentPartner.Get() == this)
 	{
 		Partner->AlignmentPartner.Reset();
 		Partner->PendingSceneBindings.Reset();
 		Partner->ReleaseSceneMovement(SceneId);
-		Partner->ClearPendingAlignment();
+		Partner->ClearPendingAlignment(bRestoreCollision);
 	}
 }
 
 void UMoverContextualAnimSceneActorComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
-	const bool bHadPendingAlignment = PendingSceneBindings.IsValid() || AlignmentPartner.IsValid();
+	UMoverContextualAnimSceneActorComponent* Initiator = PendingSceneBindings.IsValid() ? this : AlignmentPartner.Get();
 	ClearPendingAlignment();
-	if (bHadPendingAlignment)
+	if (IsValid(Initiator))
 	{
-		OnAlignmentAborted.Broadcast();
+		Initiator->OnAlignmentAborted.Broadcast();
 	}
-	SetCollisionIgnoredActor(nullptr);
 	ReleaseSceneMovement(Bindings.GetID());
 	CancelMoverRootMotion();
 	Super::EndPlay(EndPlayReason);
+	RestoreAlignedSceneCollision();
 }
 
 void UMoverContextualAnimSceneActorComponent::SetupMoverRootMotionForCurrentBinding()
@@ -481,12 +508,10 @@ void UMoverContextualAnimSceneActorComponent::SetupMoverRootMotionForCurrentBind
 
 	CancelMoverRootMotion();
 
-	const FContextualAnimSceneBinding* Binding   = Bindings.FindBindingByActor(OwnerActor);
-	UAnimSequenceBase*                 Animation = (Binding && Binding->IsAnimationLoaded()) ? Binding->GetAnimation() : nullptr;
-	UAnimMontage*                      AnimMontage = Cast<UAnimMontage>(Animation);
-	const bool                         bUseMoverRootMotion = AnimMontage
-	                                                         && AnimMontage->HasRootMotion()
-	                                                         && !FMath::IsNearlyZero(AnimMontage->RateScale);
+	const FContextualAnimSceneBinding* Binding             = Bindings.FindBindingByActor(OwnerActor);
+	UAnimSequenceBase*                 Animation           = (Binding && Binding->IsAnimationLoaded()) ? Binding->GetAnimation() : nullptr;
+	UAnimMontage*                      AnimMontage         = Cast<UAnimMontage>(Animation);
+	const bool                         bUseMoverRootMotion = AnimMontage && AnimMontage->HasRootMotion() && !FMath::IsNearlyZero(AnimMontage->RateScale);
 
 	if (!bUseMoverRootMotion || !OwnerAnimInstance.IsValid())
 	{
@@ -602,9 +627,32 @@ void UMoverContextualAnimSceneActorComponent::OnLeaveScene(const FContextualAnim
 {
 	CancelMoverRootMotion();
 	ReleaseSceneMovement(Bindings.GetID());
-	SetCollisionIgnoredActor(nullptr);
+	if (const AActor* OwnerActor = GetOwner(); OwnerActor && OwnerActor->HasAuthority())
+	{
+		SetAlignedSceneCollision(false);
+	}
 
 	Super::OnLeaveScene(Binding);
+}
+
+void UMoverContextualAnimSceneActorComponent::SetCollisionState(const FContextualAnimSceneBinding& Binding)
+{
+	const FContextualAnimSceneBinding* Primary   = Bindings.GetPrimaryBinding();
+	const auto*                        Initiator = Primary ? Cast<ThisClass>(Primary->GetSceneActorComponent()) : nullptr;
+	bUsesAlignedSceneCollision                   = Initiator && Initiator->ReplicatedAlignedSceneId != 0 && Initiator->ReplicatedAlignedSceneId == Bindings.GetID();
+	if (!bUsesAlignedSceneCollision)
+	{
+		Super::SetCollisionState(Binding);
+	}
+}
+
+void UMoverContextualAnimSceneActorComponent::RestoreCollisionState(const FContextualAnimSceneBinding& Binding)
+{
+	if (!bUsesAlignedSceneCollision)
+	{
+		Super::RestoreCollisionState(Binding);
+	}
+	bUsesAlignedSceneCollision = false;
 }
 
 void UMoverContextualAnimSceneActorComponent::QueueMoverRootMotion(UMoverComponent& MoverComp, UAnimMontage& AnimMontage, float StartingMontagePosition)
@@ -625,13 +673,13 @@ void UMoverContextualAnimSceneActorComponent::QueueMoverRootMotion(UMoverCompone
 			AnimRootMotionMove = TSharedPtr<FLayeredMove_AnimRootMotion>(
 				static_cast<FLayeredMove_AnimRootMotion*>(RawMemory),
 				[SimDrivenStruct](FLayeredMove_AnimRootMotion* Ptr)
+				{
+					if (Ptr)
 					{
-						if (Ptr)
-						{
-							SimDrivenStruct->DestroyStruct(Ptr);
-							FMemory::Free(Ptr);
-						}
-					});
+						SimDrivenStruct->DestroyStruct(Ptr);
+						FMemory::Free(Ptr);
+					}
+				});
 			MoveStruct = SimDrivenStruct;
 		}
 	}
@@ -669,6 +717,18 @@ void UMoverContextualAnimSceneActorComponent::QueueMoverRootMotion(UMoverCompone
 
 		const float DelaySeconds = GetEventSchedulingDelaySeconds(OwnerActor);
 		NetPhysics->EnqueueScheduledAction_External(Action, /* SourceId = */ 0u, DelaySeconds, /* bReliable = */ true);
+
+		static const IConsoleVariable* AsyncMontageSimMaster = IConsoleManager::Get().FindConsoleVariable(TEXT("mover.anim.AsyncMontageSimMaster"));
+		if (DelaySeconds > 0.f && MoveStruct != FLayeredMove_AnimRootMotion::StaticStruct()
+		    && AsyncMontageSimMaster && AsyncMontageSimMaster->GetBool() && HasAlignedScene(&MoverComp, Bindings.GetID())
+		    && OwnerAnimInstance.IsValid())
+		{
+			if (FAnimMontageInstance* Instance = OwnerAnimInstance->GetActiveInstanceForMontage(&AnimMontage))
+			{
+				// 保持提交时的动画位姿，直到物理帧开始推进同一时间轴。
+				Instance->SetPlayRate(0.f);
+			}
+		}
 	}
 	else
 	{

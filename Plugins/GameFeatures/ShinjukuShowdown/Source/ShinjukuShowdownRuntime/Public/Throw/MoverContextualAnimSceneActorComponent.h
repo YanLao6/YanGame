@@ -11,6 +11,7 @@
 
 #define UE_API SHINJUKUSHOWDOWNRUNTIME_API
 
+class UCapsuleComponent;
 class UContextualAnimSceneAsset;
 class UMoverComponent;
 
@@ -82,8 +83,8 @@ public:
 	/** 仅权威端发起双人落位，并在双方完成对齐后启动场景。 */
 	UE_API bool StartAlignedScene(const FContextualAnimSceneBindings& InBindings);
 
-	/** 同步技能侧开启/关闭的双人碰撞忽略至非主控远端客户端（如被投者客户端）。 */
-	UE_API void SetCollisionIgnoredActor(AActor* OtherActor);
+	/** 在权威端取消尚未完成的落位，或让正在播放的双方退出场景。 */
+	UE_API void CancelAlignedScene();
 
 	/** 对齐阶段尚未进场即失败或超时中断时触发。 */
 	FSimpleMulticastDelegate OnAlignmentAborted;
@@ -98,6 +99,8 @@ protected:
 	UE_API virtual void AddOrUpdateWarpTargets(int32 SectionIdx, int32 AnimSetIdx, const TArray<FContextualAnimWarpPoint>& WarpPoints, const TArray<FContextualAnimWarpTarget>& ExternalWarpTargets) override;
 	UE_API virtual void OnRep_Bindings() override;
 	UE_API virtual void OnLeaveScene(const FContextualAnimSceneBinding& Binding) override;
+	UE_API virtual void SetCollisionState(const FContextualAnimSceneBinding& Binding) override;
+	UE_API virtual void RestoreCollisionState(const FContextualAnimSceneBinding& Binding) override;
 	//~End UContextualAnimSceneActorComponent Interface
 
 private:
@@ -105,12 +108,11 @@ private:
 	void ApplyAlignmentPresentation(const FMoverSyncState& SyncState, const FMoverAuxStateContext& AuxState);
 
 	UFUNCTION()
-	void OnRep_CollisionIgnoredActor();
+	void OnRep_AlignedSceneCollision();
 
-	UFUNCTION()
-	void OnCollisionIgnoredActorEndPlay(AActor* Actor, EEndPlayReason::Type EndPlayReason);
-
-	void ApplyCollisionIgnoredActor(AActor* NewTarget);
+	void SetAlignedSceneCollision(bool bEnabled);
+	bool ApplyAlignedSceneCollision();
+	void RestoreAlignedSceneCollision();
 	void SetupMoverRootMotionForCurrentBinding();
 	void QueueMoverRootMotion(UMoverComponent& MoverComp, UAnimMontage& AnimMontage, float StartingMontagePosition);
 	void CancelMoverRootMotion();
@@ -118,7 +120,7 @@ private:
 	void TryStartAlignedScene();
 	void TryPlayReplicatedScene();
 	void ReleaseSceneMovement(uint32 SceneId);
-	void ClearPendingAlignment();
+	void ClearPendingAlignment(bool bRestoreCollision = true);
 
 	UPROPERTY(Transient)
 	FContextualAnimSceneBindings PendingSceneBindings;
@@ -126,12 +128,14 @@ private:
 	UPROPERTY(Transient, Replicated)
 	uint8 ReplicatedAlignedSceneId = 0;
 
-	UPROPERTY(Transient, ReplicatedUsing = OnRep_CollisionIgnoredActor)
-	TObjectPtr<AActor> ReplicatedCollisionIgnoredActor = nullptr;
+	UPROPERTY(Transient, ReplicatedUsing = OnRep_AlignedSceneCollision)
+	bool bReplicatedAlignedSceneCollision = false;
 
-	TWeakObjectPtr<AActor> ActiveCollisionIgnoredActor;
-	bool bHasActiveCollisionIgnore = false;
-	uint64 LastCollisionIgnoreDeactivatedFrame = 0;
+	TWeakObjectPtr<UCapsuleComponent> AlignedSceneCapsule;
+	FName PreviousCapsuleProfile;
+	ECollisionChannel PreviousCapsuleObjectType = ECC_Pawn;
+	ECollisionResponse PreviousCapsuleChannelResponse = ECR_Block;
+	bool bUsesAlignedSceneCollision = false;
 
 	TWeakObjectPtr<UMoverContextualAnimSceneActorComponent> AlignmentPartner;
 	TWeakObjectPtr<UMoverComponent> SceneMover;

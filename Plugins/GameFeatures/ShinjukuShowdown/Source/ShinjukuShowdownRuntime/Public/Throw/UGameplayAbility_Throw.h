@@ -24,9 +24,6 @@ class UGameplayAbility_Throw : public UYanGameplayAbility
 public:
 	UE_API explicit UGameplayAbility_Throw(const FObjectInitializer& ObjectInitializer);
 
-	/** 开启或恢复双人胶囊体之间的移动 Sweep 与 Chaos 刚体碰撞忽略。 */
-	static UE_API void SetPairCollisionIgnored(AActor* PrimaryActor, AActor* SecondaryActor, bool bIgnore);
-
 	//~Begin UGameplayAbility Interface
 	UE_API virtual void ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData) override;
 	UE_API virtual void EndAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo, bool bReplicateEndAbility, bool bWasCancelled) override;
@@ -51,7 +48,6 @@ private:
 
 	void OnSceneAlignmentAborted();
 	void UnbindSceneCallbacks();
-	void ClearIgnoredCollision();
 	void OnTargetingCompleted(FTargetingRequestHandle RequestHandle, uint32 RequestSerial);
 	APawn* FindThrowTarget(const APawn& Primary, const TArray<AActor*>& Candidates) const;
 	bool TryStartThrow(APawn& Primary, APawn& Secondary);
@@ -60,10 +56,7 @@ private:
 	TObjectPtr<UTargetingPreset> TargetingPreset;
 
 	TWeakObjectPtr<UMoverContextualAnimSceneActorComponent> ActiveSceneComponent;
-	TWeakObjectPtr<APawn>                                   IgnoredPrimaryPawn;
-	TWeakObjectPtr<APawn>                                   IgnoredSecondaryPawn;
-	FDelegateHandle                                         AlignmentAbortedHandle;
-	bool                                                    bHasIgnoredPairCollision = false;
+	FDelegateHandle AlignmentAbortedHandle;
 
 	// 即时请求也可能被子系统排队；旧回调不能结束新一轮激活。
 	uint32 TargetingRequestSerial = 0;
