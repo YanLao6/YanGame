@@ -1,6 +1,6 @@
 ---
 name: navigating-code
-description: Prioritize using this skill to locate source code files. Use when you need know a symbol location in project and engie file or where a symbol is used or implemented.
+description: When you need to use rider mcp. Prioritize using this skill to locate source code files. Use when you need know a symbol location in project and engie file or where a symbol is used or implemented.
 allowed-tools: execute_tool
 metadata:
   author: JetBrains

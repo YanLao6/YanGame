@@ -17,6 +17,7 @@ description: Read when coding and performing gameplay development
 * Minimizes the number of entities such as classes, methods, functions, and the like.
 * Meaningful names, no extra project prefix or suffix such as "Yan", "Lyra". But need "Server" "Client".
 * Early building of simple abstractions.
+* Add ample `UE_LOGF` logging at key gameplay state changes, important inputs, and failure paths to make testing and diagnosis easier.
 
 ## Prohibited Items
 
@@ -36,15 +37,16 @@ description: Read when coding and performing gameplay development
 1. Understand the requirements.
 2. Determine which logic can be written in scripts (AngelScript), which in C++, and which should be configured as Blueprint assets.
 3. Write C++ code and AngelScript (AS) scripts.
-4. Check whether the Unreal Editor is closed; if not, request the user to close it.
-5. Use Rider MCP: call `rider.xdebug_start_debugger_session` with `configurationName="ProjectName"` to start debugging, building and running the Unreal Editor in debug mode. If the build fails, inspect and filter errors in `Engine/Programs/UnrealBuildTool/Log.txt`, fix them, terminate the UE process, and restart debugging. If AngelScript errors are returned, modify the AS scripts and save them for hot reloading; the editor will return to normal. If an AngelScript error requires C++ modifications to resolve, terminate the UE process and restart debugging (AngelScript errors are reported by two hooks: `PreToolUse`: `Record UE startup log boundary` and `PostToolUse`: `Wait for UE startup or AngelScript errors`).
+4. When C++ compilation is needed and Unreal Editor is running, preferably save any needed editor work and close the editor before building.
+5. Normally use Rider MCP's `get_run_configurations` and `execute_run_configuration` to run the project's editor configuration (usually `YanGame`) in Run mode, so Rider builds and starts Unreal Editor together. Do not use Debug mode for the normal workflow. Ensure the configuration builds `YanGameEditor Win64 Development` for the current `YanGame.uproject`. If the build fails, inspect and filter errors in `Engine/Programs/UnrealBuildTool/Log.txt`, fix them, and run the configuration again. If AngelScript errors occur, fix and save the scripts for hot reloading. If a fix requires C++ changes, preferably close the editor and run the Rider configuration again.
 6. Use MCP to edit Blueprint assets; for complex gameplay mechanics, configure them into an isolated ExperienceDefinition (`Experiences/ExperienceDefinitions/NewExperienceName/`) for testing convenience.
+7. After implementing the changes, run the relevant tests and verify the behavior in the editor.
 
 ## UE Compilation and Verification Scope
 
 * For pure AngelScript modifications, prioritize script reloading and runtime invocation checks; do not trigger C++ builds.
-* If the Unreal Editor is running, only perform Live Coding compilation. If the Unreal Editor is not running, incremental builds are permitted: C++ verification must explicitly target `YanGameEditor Win64 Development` and the current `YanGame.uproject`.
-* Prioritize using target-specific `Engine/Build/BatchFiles/Build.bat`.
+* For C++ changes, preferably close the Unreal Editor and use Rider's Run configuration to build and restart it. If closing the editor is impractical, Live Coding may be used when appropriate.
+* C++ verification must target `YanGameEditor Win64 Development` and the current `YanGame.uproject`. Use a target-specific `Engine/Build/BatchFiles/Build.bat` as a fallback when Rider Run is unavailable or unsuitable.
 
 ## Unreal Engine MCP
 
