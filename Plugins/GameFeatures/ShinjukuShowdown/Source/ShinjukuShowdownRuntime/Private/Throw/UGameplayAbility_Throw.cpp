@@ -129,25 +129,23 @@ void UGameplayAbility_Throw::OnTargetingCompleted(const FTargetingRequestHandle 
 		return;
 	}
 
-	const FGameplayAbilityActorInfo* ActorInfo = GetCurrentActorInfo();
-	APawn*                           Primary   = ActorInfo ? Cast<APawn>(ActorInfo->AvatarActor.Get()) : nullptr;
-	if (const FTargetingSourceContext* SourceContext = FTargetingSourceContext::Find(RequestHandle);
-		IsValid(Primary) && SourceContext && SourceContext->SourceActor == Primary)
+	const FGameplayAbilityActorInfo* ActorInfo      = GetCurrentActorInfo();
+	APawn*                           Primary        = ActorInfo ? Cast<APawn>(ActorInfo->AvatarActor.Get()) : nullptr;
+	const FTargetingSourceContext*   SourceContext  = FTargetingSourceContext::Find(RequestHandle);
+	const bool                       bMatchesAvatar = IsValid(Primary) && SourceContext && SourceContext->SourceActor == Primary;
+	if (const UTargetingSubsystem* Targeting = bMatchesAvatar ? UTargetingSubsystem::GetTargetingSubsystem(Primary) : nullptr)
 	{
-		if (const UTargetingSubsystem* Targeting = UTargetingSubsystem::GetTargetingSubsystem(Primary))
+		TArray<AActor*> Candidates;
+		Targeting->GetTargetingResultsActors(RequestHandle, Candidates);
+		// 客户端只检查是否有可用目标；服务器用自己的查询结果发起场景。
+		if (APawn* Secondary = FindThrowTarget(*Primary, Candidates);
+			Secondary && (!Primary->HasAuthority() || TryStartThrow(*Primary, *Secondary)))
 		{
-			TArray<AActor*> Candidates;
-			Targeting->GetTargetingResultsActors(RequestHandle, Candidates);
-			if (APawn* Secondary = FindThrowTarget(*Primary, Candidates))
-			{
-				if (!Primary->HasAuthority() || TryStartThrow(*Primary, *Secondary))
-				{
-					return;
-				}
-			}
+			return;
 		}
 	}
 
+	// 启动场景可能间接触发能力回调，失败时只结束原来的激活。
 	if (IsActive() && TargetingRequestSerial == RequestSerial)
 	{
 		const FGameplayAbilityActivationInfo ActivationInfo = GetCurrentActivationInfo();
@@ -189,7 +187,13 @@ APawn* UGameplayAbility_Throw::FindThrowTarget(const APawn& Primary, const TArra
 	for (AActor* Candidate : Candidates)
 	{
 		APawn* Player = Cast<APawn>(Candidate);
-		if (!IsValid(Player) || Player == &Primary || (!Player->IsPlayerControlled() && (Primary.HasAuthority() || !Player->GetPlayerState())))
+		if (!IsValid(Player) || Player == &Primary)
+		{
+			continue;
+		}
+
+		// 客户端可能看不到远端玩家的 Controller，此时用 PlayerState 识别候选玩家。
+		if (!Player->IsPlayerControlled() && (Primary.HasAuthority() || !Player->GetPlayerState()))
 		{
 			continue;
 		}
@@ -238,5 +242,6 @@ bool UGameplayAbility_Throw::TryStartThrow(APawn& Primary, APawn& Secondary)
 	ActiveSceneComponent = PrimaryComponent;
 	PrimaryComponent->OnLeftSceneDelegate.AddUniqueDynamic(this, &ThisClass::OnPrimaryLeftScene);
 	AlignmentAbortedHandle = PrimaryComponent->OnAlignmentAborted.AddUObject(this, &ThisClass::OnSceneAlignmentAborted);
+
 	return true;
 }

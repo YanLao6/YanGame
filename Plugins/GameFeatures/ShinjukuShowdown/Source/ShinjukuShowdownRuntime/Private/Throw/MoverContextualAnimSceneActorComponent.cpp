@@ -27,7 +27,10 @@
 
 namespace
 {
-	constexpr ECollisionChannel ContextualAnimChannel = ECC_GameTraceChannel6;
+	constexpr ECollisionChannel            ContextualAnimChannel        = ECC_GameTraceChannel6;
+	constexpr double                       AlignmentTimeoutSeconds      = 1.0;
+	constexpr float                        AlignmentPollIntervalSeconds = 0.001f;
+	constexpr FTimerManagerTimerParameters AlignmentTimerParameters{.bLoop = true, .bMaxOncePerFrame = true};
 
 	// Authority sim action 的调度延迟：联网下须大于最大 RTT，各端才能在同一物理帧生效而不触发回滚。
 	float GetEventSchedulingDelaySeconds(const AActor* Owner)
@@ -84,7 +87,7 @@ namespace
 			return false;
 		}
 		const FMoverSyncState& SyncState = Mover->GetSyncState();
-		const auto* Scene = SyncState.SyncStateCollection.FindDataByType<FContextualSceneMovementState>();
+		const auto*            Scene     = SyncState.SyncStateCollection.FindDataByType<FContextualSceneMovementState>();
 		// 对齐 Effect 只有在仿真确认落位后才会写入正的 ReleaseTimeMs。
 		return Scene && Scene->SceneId == SceneId && Scene->ReleaseTimeMs > 0
 		       && FContextualSceneMovementState::IsInSceneMode(SyncState);
@@ -94,6 +97,28 @@ namespace
 	{
 		const FTransform MeshToRoot = Mesh.GetComponentTransform().GetRelativeTransform(Actor.GetActorTransform());
 		return MeshToRoot.Inverse() * Track.GetRootTransformAtTime(0.f);
+	}
+
+	// 以受投者的当前位置为锚点，仅旋转场景的水平朝向，使动画中的双人连线与实际连线一致。
+	bool TryCalculateAlignmentTargets(const FTransform& AttackerInScene,
+	                                  const FTransform& VictimInScene,
+	                                  const FVector&    AttackerLocation,
+	                                  const FVector&    VictimLocation,
+	                                  FTransform&       OutAttackerTarget,
+	                                  FTransform&       OutVictimTarget)
+	{
+		const FVector AuthoredDirection = (VictimInScene.GetLocation() - AttackerInScene.GetLocation()).GetSafeNormal2D();
+		const FVector ActualDirection   = (VictimLocation - AttackerLocation).GetSafeNormal2D();
+		if (AuthoredDirection.IsNearlyZero() || ActualDirection.IsNearlyZero())
+		{
+			return false;
+		}
+
+		const FQuat      SceneRotation = FRotator(0, ActualDirection.Rotation().Yaw - AuthoredDirection.Rotation().Yaw, 0).Quaternion();
+		const FTransform SceneToWorld(SceneRotation, VictimLocation - SceneRotation.RotateVector(VictimInScene.GetLocation()));
+		OutAttackerTarget = AttackerInScene * SceneToWorld;
+		OutVictimTarget   = VictimInScene * SceneToWorld;
+		return !OutAttackerTarget.ContainsNaN() && !OutVictimTarget.ContainsNaN();
 	}
 }
 
@@ -136,9 +161,9 @@ void UMoverContextualAnimSceneActorComponent::ApplyAlignmentPresentation(const F
 	if (bUsesAlignedSceneCollision && bHasQueuedMoverRootMotion && bAsyncSimDrivenMontageActive && OwnerAnimInstance.IsValid())
 	{
 		const FContextualAnimSceneBinding* Binding = Bindings.FindBindingByActor(GetOwner());
-		const UAnimMontage* Montage = Binding && Binding->IsAnimationLoaded() ? Cast<UAnimMontage>(Binding->GetAnimation()) : nullptr;
+		const UAnimMontage*                Montage = Binding && Binding->IsAnimationLoaded() ? Cast<UAnimMontage>(Binding->GetAnimation()) : nullptr;
 		if (FAnimMontageInstance* Instance = Montage ? OwnerAnimInstance->GetActiveInstanceForMontage(Montage) : nullptr;
-		    Instance && FMath::IsNearlyZero(Instance->GetPlayRate()))
+			Instance && FMath::IsNearlyZero(Instance->GetPlayRate()))
 		{
 			Instance->SetPlayRate(1.f);
 		}
@@ -220,17 +245,8 @@ bool UMoverContextualAnimSceneActorComponent::StartAlignedScene(const FContextua
 
 	const FTransform AttackerInScene = GetRootInScene(AttackerTrack, *AttackerMesh, *OwnerActor);
 	const FTransform VictimInScene   = GetRootInScene(VictimTrack, *VictimMesh, *VictimActor);
-	const FVector    AuthoredPair    = FVector(VictimInScene.GetLocation() - AttackerInScene.GetLocation()).GetSafeNormal2D();
-	const FVector    ActualPair      = FVector(VictimActor->GetActorLocation() - OwnerActor->GetActorLocation()).GetSafeNormal2D();
-	if (AuthoredPair.IsNearlyZero() || ActualPair.IsNearlyZero())
-	{
-		return false;
-	}
-	const FQuat      SceneRotation = FRotator(0, ActualPair.Rotation().Yaw - AuthoredPair.Rotation().Yaw, 0).Quaternion();
-	const FTransform SceneToWorld(SceneRotation, VictimActor->GetActorLocation() - SceneRotation.RotateVector(VictimInScene.GetLocation()));
-	const FTransform AttackerTarget = AttackerInScene * SceneToWorld;
-	const FTransform VictimTarget   = VictimInScene * SceneToWorld;
-	if (AttackerTarget.ContainsNaN() || VictimTarget.ContainsNaN())
+	FTransform       AttackerTarget, VictimTarget;
+	if (!TryCalculateAlignmentTargets(AttackerInScene, VictimInScene, OwnerActor->GetActorLocation(), VictimActor->GetActorLocation(), AttackerTarget, VictimTarget))
 	{
 		return false;
 	}
@@ -281,8 +297,9 @@ bool UMoverContextualAnimSceneActorComponent::StartAlignedScene(const FContextua
 	PendingSceneBindings      = InBindings;
 	PendingSceneBindings.FindBindingByActor(OwnerActor)->GetContext().SetExternalTransform(AlignmentOffset * AttackerTarget);
 	PendingSceneBindings.FindBindingByActor(VictimActor)->GetContext().SetExternalTransform(Partner->AlignmentOffset * VictimTarget);
-	AlignmentDeadline = World->GetTimeSeconds() + 1.0;
-	World->GetTimerManager().SetTimer(AlignmentTimer, this, &ThisClass::TryStartAlignedScene, 0.001f, FTimerManagerTimerParameters{.bLoop = true, .bMaxOncePerFrame = true});
+	// 物理动作只是入队；等双方仿真确认落位后再启动 CAS。
+	AlignmentDeadline = World->GetTimeSeconds() + AlignmentTimeoutSeconds;
+	World->GetTimerManager().SetTimer(AlignmentTimer, this, &ThisClass::TryStartAlignedScene, AlignmentPollIntervalSeconds, AlignmentTimerParameters);
 
 	bAlignmentScheduled = true;
 	SetAlignedSceneCollision(true);
@@ -422,29 +439,32 @@ void UMoverContextualAnimSceneActorComponent::OnRep_Bindings()
 		Super::OnRep_Bindings();
 		return;
 	}
-	AlignmentDeadline = GetWorld()->GetTimeSeconds() + 1.0;
-	GetWorld()->GetTimerManager().SetTimer(AlignmentTimer, this, &ThisClass::TryPlayReplicatedScene, 0.001f, FTimerManagerTimerParameters{.bLoop = true, .bMaxOncePerFrame = true});
+	// CAS 绑定可能先于本地物理落位或碰撞复制到达，等三者一致再播放。
+	AlignmentDeadline = GetWorld()->GetTimeSeconds() + AlignmentTimeoutSeconds;
+	GetWorld()->GetTimerManager().SetTimer(AlignmentTimer, this, &ThisClass::TryPlayReplicatedScene, AlignmentPollIntervalSeconds, AlignmentTimerParameters);
 	TryPlayReplicatedScene();
 }
 
 void UMoverContextualAnimSceneActorComponent::TryPlayReplicatedScene()
 {
 	const uint32 SceneId = RepBindings.Bindings.GetID();
-	bool         bReady  = true;
 	for (const FContextualAnimSceneBinding& Binding : RepBindings.Bindings.GetBindings())
 	{
 		const auto* Component = Cast<ThisClass>(Binding.GetSceneActorComponent());
-		bReady                &= Component && Component->bReplicatedAlignedSceneCollision && Component->AlignedSceneCapsule.IsValid()
-		                         && HasAlignedScene(Component->SceneMover.Get(), SceneId);
+		if (!Component || !Component->bReplicatedAlignedSceneCollision || !Component->AlignedSceneCapsule.IsValid()
+		    || !HasAlignedScene(Component->SceneMover.Get(), SceneId))
+		{
+			if (GetWorld()->GetTimeSeconds() >= AlignmentDeadline)
+			{
+				GetWorld()->GetTimerManager().ClearTimer(AlignmentTimer);
+			}
+			return;
+		}
 	}
-	if (bReady || GetWorld()->GetTimeSeconds() >= AlignmentDeadline)
-	{
-		GetWorld()->GetTimerManager().ClearTimer(AlignmentTimer);
-	}
-	if (bReady)
-	{
-		Super::OnRep_Bindings();
-	}
+
+	// 先停轮询，再交给 CAS 播放，避免播放回调重入时继续处理同一份绑定。
+	GetWorld()->GetTimerManager().ClearTimer(AlignmentTimer);
+	Super::OnRep_Bindings();
 }
 
 void UMoverContextualAnimSceneActorComponent::ReleaseSceneMovement(uint32 SceneId)
@@ -565,11 +585,7 @@ void UMoverContextualAnimSceneActorComponent::OnTickPose(USkinnedMeshComponent* 
 	}
 }
 
-void UMoverContextualAnimSceneActorComponent::AddOrUpdateWarpTargets(
-	int32                                    SectionIdx,
-	int32                                    AnimSetIdx,
-	const TArray<FContextualAnimWarpPoint>&  WarpPoints,
-	const TArray<FContextualAnimWarpTarget>& ExternalWarpTargets)
+void UMoverContextualAnimSceneActorComponent::AddOrUpdateWarpTargets(int32 SectionIdx, int32 AnimSetIdx, const TArray<FContextualAnimWarpPoint>& WarpPoints, const TArray<FContextualAnimWarpTarget>& ExternalWarpTargets)
 {
 	SetupMoverRootMotionForCurrentBinding();
 
@@ -588,28 +604,26 @@ void UMoverContextualAnimSceneActorComponent::AddOrUpdateWarpTargets(
 		return;
 	}
 
-	if (WarpPoints.Num() > 0)
+	const UContextualAnimSceneAsset* Asset = Bindings.GetSceneAsset();
+	if (const UAnimSequenceBase* Animation = WarpPoints.IsEmpty() ? nullptr : Binding->GetAnimation(); Asset && Animation)
 	{
-		const UContextualAnimSceneAsset* Asset             = Bindings.GetSceneAsset();
-		UAnimSequenceBase*               AnimationSequence = Binding->GetAnimation();
-		if (Asset && AnimationSequence)
+		for (const FContextualAnimWarpPoint& WarpPoint : WarpPoints)
 		{
-			for (const FContextualAnimWarpPoint& WarpPoint : WarpPoints)
+			if (WarpPoint.Name.IsNone())
 			{
-				if (WarpPoint.Name != NAME_None)
-				{
-					float StartTime = 0.f;
-					float EndTime   = 0.f;
-					UContextualAnimUtilities::GetStartAndEndTimeForWarpSection(AnimationSequence, WarpPoint.Name, StartTime, EndTime);
-					const FTransform TransformRelativeToWarpPoint = Asset->GetAlignmentTransform(*Binding, Bindings, WarpPoint.Name, EndTime);
-					const FTransform WarpTargetTransform          = TransformRelativeToWarpPoint * WarpPoint.Transform;
-					MotionWarpComp->AddOrUpdateWarpTargetFromTransform(WarpPoint.Name, WarpTargetTransform);
-					WarpTargetNamesCache.AddUnique(WarpPoint.Name);
-				}
+				continue;
 			}
+
+			float StartTime = 0.f;
+			float EndTime   = 0.f;
+			UContextualAnimUtilities::GetStartAndEndTimeForWarpSection(Animation, WarpPoint.Name, StartTime, EndTime);
+			const FTransform RelativeToWarpPoint = Asset->GetAlignmentTransform(*Binding, Bindings, WarpPoint.Name, EndTime);
+			MotionWarpComp->AddOrUpdateWarpTargetFromTransform(WarpPoint.Name, RelativeToWarpPoint * WarpPoint.Transform);
+			WarpTargetNamesCache.AddUnique(WarpPoint.Name);
 		}
 	}
 
+	// 外部目标最后写入，允许覆盖当前角色的同名资产目标。
 	const FName Role = Bindings.GetRoleFromBinding(*Binding);
 	for (const FContextualAnimWarpTarget& WarpTarget : ExternalWarpTargets)
 	{
