@@ -18,6 +18,7 @@
 #include "Core/CameraRigAsset.h"
 #include "Core/CameraShakeAsset.h"
 #include "Engine/Engine.h"
+#include "Engine/GameInstance.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
 #include "GameFramework/GameplayCameraComponent.h"
@@ -37,14 +38,21 @@ namespace CameraSystemTest
 	{
 		UWorld* World = nullptr;
 		FWorldContext* WorldContext = nullptr;
+		UGameInstance* GameInstance = nullptr;
 
 		FScopedTestWorld()
 		{
 			World = UWorld::CreateWorld(EWorldType::Game, /*bInformEngineOfWorld=*/false);
 			if (World && GEngine)
 			{
+				GameInstance = NewObject<UGameInstance>(GEngine);
+				GameInstance->Init();
+
 				WorldContext = &GEngine->CreateNewWorldContext(EWorldType::Game);
 				WorldContext->SetCurrentWorld(World);
+				WorldContext->OwningGameInstance = GameInstance;
+				World->SetGameInstance(GameInstance);
+
 				World->InitializeActorsForPlay(FURL());
 				AYanGameState* GameState = World->SpawnActor<AYanGameState>();
 				World->SetGameState(GameState);
@@ -67,6 +75,11 @@ namespace CameraSystemTest
 					GEngine->DestroyWorldContext(World);
 				}
 				World = nullptr;
+			}
+			if (GameInstance)
+			{
+				GameInstance->Shutdown();
+				GameInstance = nullptr;
 			}
 		}
 	};
