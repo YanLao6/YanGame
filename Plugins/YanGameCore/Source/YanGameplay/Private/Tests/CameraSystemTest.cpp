@@ -20,10 +20,14 @@
 #include "Engine/Engine.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
+#include "GameFramework/GameplayCameraComponent.h"
+#include "GameMode/YanGameMode.h"
 #include "Hero/HeroPawn.h"
 #include "Hero/YanHeroInputComponent.h"
 #include "Player/YanPlayerController.h"
 #include "Player/YanPlayerState.h"
+#include "Player/YanSpectatorPawn.h"
+#include "Spectate/SpectateStatusSource.h"
 
 namespace CameraSystemTest
 {
@@ -399,6 +403,106 @@ bool FCameraCueViewedFilterTest::RunTest(const FString& Parameters)
 		0.1f);
 	TestTrue(TEXT("正被本地观看的角色成功触发冲击修饰器"), bViewedTriggered);
 
+	ViewerPC->Player = nullptr;
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpectateControllerModesAndStatusTest, "YanGame.Camera.Spectate.ModesAndStatusSource", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FSpectateControllerModesAndStatusTest::RunTest(const FString& Parameters)
+{
+	CameraSystemTest::FScopedTestWorld TestWorld;
+	if (!TestNotNull(TEXT("测试世界创建成功"), TestWorld.World))
+	{
+		return false;
+	}
+
+	AYanPlayerController* ViewerPC = TestWorld.World->SpawnActor<AYanPlayerController>();
+	AGameplayCameraManager* CameraManager = TestWorld.World->SpawnActor<AGameplayCameraManager>();
+	AYanPlayerController* TargetPC = TestWorld.World->SpawnActor<AYanPlayerController>();
+	AYanPlayerState* TargetPS = TestWorld.World->SpawnActor<AYanPlayerState>();
+	AYanPlayerState* KillerPS = TestWorld.World->SpawnActor<AYanPlayerState>();
+	AHeroPawn* TargetPawn = TestWorld.World->SpawnActor<AHeroPawn>();
+	AYanSpectatorPawn* SpectatorPawn = TestWorld.World->SpawnActor<AYanSpectatorPawn>();
+
+	if (!TestNotNull(TEXT("观战控制器创建成功"), ViewerPC)
+		|| !TestNotNull(TEXT("相机管理器创建成功"), CameraManager)
+		|| !TestNotNull(TEXT("目标控制器创建成功"), TargetPC)
+		|| !TestNotNull(TEXT("目标 PlayerState 创建成功"), TargetPS)
+		|| !TestNotNull(TEXT("击杀者 PlayerState 创建成功"), KillerPS)
+		|| !TestNotNull(TEXT("目标 Pawn 创建成功"), TargetPawn)
+		|| !TestNotNull(TEXT("观战 Pawn 创建成功"), SpectatorPawn))
+	{
+		return false;
+	}
+
+	// 验证观战 Pawn 挂载托管 GameplayCamera
+	TestNotNull(TEXT("观战 Pawn 挂载 GameplayCamera 组件"), SpectatorPawn->GameplayCamera.Get());
+	if (SpectatorPawn->GameplayCamera)
+	{
+		TestFalse(TEXT("观战 Pawn 的相机组件关闭独立求值模式"), SpectatorPawn->GameplayCamera->bRunStandaloneCameraSystem);
+	}
+
+	// 验证击杀者记录
+	TargetPS->SetLastKillerPlayerState(KillerPS);
+	TestEqual(TEXT("PlayerState 正确记录击杀者"), TargetPS->GetLastKillerPlayerState(), static_cast<APlayerState*>(KillerPS));
+
+	ULocalPlayer* TestLocalPlayer = NewObject<ULocalPlayer>(GEngine);
+	ViewerPC->Player = TestLocalPlayer;
+	ViewerPC->PlayerCameraManager = CameraManager;
+	CameraManager->InitializeFor(ViewerPC);
+
+	TargetPC->PlayerState = TargetPS;
+	TargetPS->SetOwner(TargetPC);
+	TargetPS->SetPlayerName(TEXT("TargetPlayer"));
+	TargetPC->Possess(TargetPawn);
+
+	// 订阅事件驱动的 ISpectateStatusSource
+	int32 StatusEventCount = 0;
+	FSpectateDisplayStatus LatestStatus;
+	ISpectateStatusSource* StatusSource = Cast<ISpectateStatusSource>(ViewerPC);
+	if (!TestNotNull(TEXT("AYanPlayerController 实现 ISpectateStatusSource"), StatusSource))
+	{
+		ViewerPC->Player = nullptr;
+		return false;
+	}
+
+	const FDelegateHandle Handle = StatusSource->GetOnSpectateDisplayStatusChanged().AddLambda(
+		[&StatusEventCount, &LatestStatus](const FSpectateDisplayStatus& InStatus)
+		{
+			++StatusEventCount;
+			LatestStatus = InStatus;
+		});
+
+	ViewerPC->ChangeState(NAME_Spectating);
+	CameraManager->SetViewTarget(TargetPS);
+	ViewerPC->SetSpectatorViewMode(ESpectatorViewMode::MirrorTarget);
+	TargetPawn->GetCameraStateComponent()->SetPreferredPerspective(ECameraPerspective::FirstPerson);
+
+	const FSpectateDisplayStatus Mirror1PStatus = StatusSource->GetSpectateDisplayStatus();
+	TestEqual(TEXT("镜像 1P 快照目标名正确"), Mirror1PStatus.TargetPlayerName, FString(TEXT("TargetPlayer")));
+	TestTrue(TEXT("状态变更事件已推送而无需轮询"), StatusEventCount > 0);
+
+	// OrbitTarget 下鼠标旋转路由至 SpectatorOrbitRotation
+	ViewerPC->SetSpectatorViewMode(ESpectatorViewMode::OrbitTarget);
+	TestEqual(TEXT("切换自由环绕模式成功"), ViewerPC->GetSpectatorViewMode(), ESpectatorViewMode::OrbitTarget);
+	const FRotator OrbitBefore = CameraManager->GetSpectatorOrbitRotation();
+	ViewerPC->RouteSpectatorLookInput(15.0f, -10.0f);
+	const FRotator OrbitAfter = CameraManager->GetSpectatorOrbitRotation();
+	TestFalse(TEXT("OrbitTarget 下鼠标输入驱动观战环绕旋转"), OrbitAfter.Equals(OrbitBefore, 0.01f));
+
+	// 模式循环 OrbitTarget -> FreeCamera -> MirrorTarget
+	ViewerPC->CycleSpectatorViewMode();
+	TestEqual(TEXT("CycleSpectatorViewMode 从 OrbitTarget 切到 FreeCamera"), ViewerPC->GetSpectatorViewMode(), ESpectatorViewMode::FreeCamera);
+	ViewerPC->CycleSpectatorViewMode();
+	TestEqual(TEXT("CycleSpectatorViewMode 从 FreeCamera 回到 MirrorTarget"), ViewerPC->GetSpectatorViewMode(), ESpectatorViewMode::MirrorTarget);
+
+	// MirrorTarget 下鼠标输入不篡改环绕旋转
+	const FRotator OrbitLocked = CameraManager->GetSpectatorOrbitRotation();
+	ViewerPC->RouteSpectatorLookInput(25.0f, 10.0f);
+	TestTrue(TEXT("MirrorTarget 下观战鼠标输入不篡改环绕角"), CameraManager->GetSpectatorOrbitRotation().Equals(OrbitLocked, 0.01f));
+
+	StatusSource->GetOnSpectateDisplayStatusChanged().Remove(Handle);
 	ViewerPC->Player = nullptr;
 	return true;
 }

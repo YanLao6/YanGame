@@ -39,6 +39,7 @@ void AYanPlayerState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutL
 
 	DOREPLIFETIME_WITH_PARAMS_FAST(ThisClass, MyTeamID, SharedParams);
 	DOREPLIFETIME_WITH_PARAMS_FAST(ThisClass, PreferredPerspective, SharedParams);
+	DOREPLIFETIME_WITH_PARAMS_FAST(ThisClass, LastKillerPlayerState, SharedParams);
 }
 
 void AYanPlayerState::SetPreferredPerspective(ECameraPerspective NewPerspective)
@@ -56,6 +57,20 @@ void AYanPlayerState::SetPreferredPerspective(ECameraPerspective NewPerspective)
 
 	UE_LOGF(LogYanCamera, Log, "PlayerState [%ls] 偏好视角切换为 [%d]", *GetNameSafe(this), static_cast<int32>(NewPerspective));
 	OnPreferredPerspectiveChanged.Broadcast(PreferredPerspective);
+}
+
+void AYanPlayerState::SetLastKillerPlayerState(APlayerState* KillerPlayerState)
+{
+	if (LastKillerPlayerState == KillerPlayerState)
+	{
+		return;
+	}
+
+	LastKillerPlayerState = KillerPlayerState;
+	if (HasAuthority())
+	{
+		MARK_PROPERTY_DIRTY_FROM_NAME(ThisClass, LastKillerPlayerState, this);
+	}
 }
 
 void AYanPlayerState::OnRep_PreferredPerspective(ECameraPerspective OldPerspective)

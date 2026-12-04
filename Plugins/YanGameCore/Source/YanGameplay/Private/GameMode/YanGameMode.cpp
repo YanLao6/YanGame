@@ -33,6 +33,23 @@ AYanGameMode::AYanGameMode(const FObjectInitializer& ObjectInitializer)
 	}
 }
 
+bool AYanGameMode::CanSpectatorUseViewMode_Implementation(const APlayerController* Viewer, ESpectatorViewMode Mode) const
+{
+	// MirrorTarget 仅呈现被观战玩家自身视野，始终放行
+	if (Mode == ESpectatorViewMode::MirrorTarget)
+	{
+		return true;
+	}
+
+	if (bAllowNonRefereeFreeSpectateModes)
+	{
+		return true;
+	}
+
+	// 严格竞技模式下，仅纯观战者/导播（IsOnlyASpectator）可使用自由环绕与自由飞行
+	return Viewer != nullptr && Viewer->PlayerState != nullptr && Viewer->PlayerState->IsOnlyASpectator();
+}
+
 bool AYanGameMode::CanSpectate_Implementation(APlayerController* Viewer, APlayerState* ViewTarget)
 {
 	// 观战对象须是参战者：纯观战者与已离场的玩家不该出现在切换序列里

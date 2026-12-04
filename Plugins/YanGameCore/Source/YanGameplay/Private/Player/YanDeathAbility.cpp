@@ -2,14 +2,18 @@
 
 #include "ActorComponent/ModularAbilitySystemComponent.h"
 #include "AttributeSets/YanImpulseSet.h"
+#include "Camera/CameraGameplayTags.h"
+#include "Camera/CameraStateComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/Controller.h"
+#include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerState.h"
 #include "GameFramework/GameStateBase.h"
 #include "GameMode/ModularExperienceGameMode.h"
 #include "GameMode/YanDuelRoundComponent.h"
 #include "Hero/YanHealthComponent.h"
 #include "ModularAbilityTags.h"
+#include "Player/YanPlayerState.h"
 #include "TimerManager.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(YanDeathAbility)
@@ -52,6 +56,31 @@ void UYanDeathAbility::ActivateAbility(const FGameplayAbilitySpecHandle Handle, 
 	ResetLoad();
 	NotifyRoundComponent();
 
+	AActor* KillerActor = TriggerEventData ? const_cast<AActor*>(TriggerEventData->Instigator.Get()) : nullptr;
+	if (AYanPlayerState* OwningPS = Cast<AYanPlayerState>(ActorInfo->OwnerActor.Get()))
+	{
+		APlayerState* KillerPS = nullptr;
+		if (const APawn* KillerPawn = Cast<APawn>(KillerActor))
+		{
+			KillerPS = KillerPawn->GetPlayerState();
+		}
+		else if (const AController* KillerController = Cast<AController>(KillerActor))
+		{
+			KillerPS = KillerController->PlayerState;
+		}
+		else if (APlayerState* DirectKillerPS = Cast<APlayerState>(KillerActor))
+		{
+			KillerPS = DirectKillerPS;
+		}
+
+		if (KillerPS != OwningPS)
+		{
+			OwningPS->SetLastKillerPlayerState(KillerPS);
+		}
+	}
+
+	StartDeathCameraEffects(KillerActor);
+
 	if (bAutoRequestRespawn)
 	{
 		if (UWorld* World = GetWorld())
@@ -65,6 +94,8 @@ void UYanDeathAbility::ActivateAbility(const FGameplayAbilitySpecHandle Handle, 
 
 void UYanDeathAbility::EndAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo, bool bReplicateEndAbility, bool bWasCancelled)
 {
+	StopDeathCameraEffects();
+
 	// 无论技能因何结束都收束死亡阶段，避免 Pawn 停在 DeathStarted 上永不解绑
 	FinishDeath();
 
@@ -165,4 +196,42 @@ void UYanDeathAbility::RequestRespawn()
 			GameMode->RequestPlayerRestartNextFrame(OwningController, /*bForceReset=*/true);
 		}
 	}
+}
+
+void UYanDeathAbility::StartDeathCameraEffects(AActor* KillerActor)
+{
+	UCameraStateComponent* CameraState = UCameraStateComponent::FindCameraStateComponent(GetAvatarActorFromActorInfo());
+	if (!CameraState)
+	{
+		return;
+	}
+
+	FCameraShotRequest Request;
+	Request.ShotTag = CameraGameplayTags::Camera_Shot_Death;
+	Request.FocusTarget = KillerActor;
+	Request.SourceObject = this;
+	DeathCameraShotHandle = CameraState->PushCameraShot(Request);
+
+	if (IsValid(KillerActor))
+	{
+		DeathCameraActionID = CameraState->PlayCameraActionByTag(CameraGameplayTags::Camera_Action_AimAtKiller, KillerActor);
+	}
+}
+
+void UYanDeathAbility::StopDeathCameraEffects()
+{
+	if (UCameraStateComponent* CameraState = UCameraStateComponent::FindCameraStateComponent(GetAvatarActorFromActorInfo()))
+	{
+		if (DeathCameraActionID.IsValid())
+		{
+			CameraState->StopCameraAction(DeathCameraActionID);
+		}
+		if (DeathCameraShotHandle.IsValid())
+		{
+			CameraState->PopCameraShot(DeathCameraShotHandle);
+		}
+	}
+
+	DeathCameraActionID = FCameraActionInstanceID();
+	DeathCameraShotHandle.Reset();
 }

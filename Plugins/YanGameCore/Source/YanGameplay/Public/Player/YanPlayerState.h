@@ -57,6 +57,17 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Yan|Camera")
 	UE_API void SetPreferredPerspective(ECameraPerspective NewPerspective);
 
+	/** 返回最近一次击杀该玩家的击杀者 PlayerState（若有）。 */
+	UFUNCTION(BlueprintPure, Category = "Yan|Spectate")
+	APlayerState* GetLastKillerPlayerState() const
+	{
+		return LastKillerPlayerState;
+	}
+
+	/** 服务端记录最近一次击杀该玩家的击杀者 PlayerState，供死亡后观战切换使用。 */
+	UFUNCTION(BlueprintCallable, Category = "Yan|Spectate")
+	UE_API void SetLastKillerPlayerState(APlayerState* KillerPlayerState);
+
 	/** 玩家偏好视角发生变化时广播。 */
 	UPROPERTY(BlueprintAssignable, Category = "Yan|Camera")
 	FOnPreferredPerspectiveChanged OnPreferredPerspectiveChanged;
@@ -86,6 +97,9 @@ private:
 
 	UPROPERTY(ReplicatedUsing = OnRep_PreferredPerspective)
 	ECameraPerspective PreferredPerspective = ECameraPerspective::ThirdPerson;
+
+	UPROPERTY(Replicated)
+	TObjectPtr<APlayerState> LastKillerPlayerState;
 };
 
 #undef UE_API

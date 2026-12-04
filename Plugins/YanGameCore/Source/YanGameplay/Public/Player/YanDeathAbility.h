@@ -1,7 +1,9 @@
 #pragma once
 
 #include "Abilities/YanGameplayAbility.h"
+#include "Camera/GameplayCameraTypes.h"
 #include "NativeGameplayTags.h"
+#include "Services/CameraActionInstanceID.h"
 
 #include "YanDeathAbility.generated.h"
 
@@ -63,7 +65,13 @@ private:
 	// 延时结束后请求 GameMode 重生本控制器
 	UE_API void RequestRespawn();
 
+	// 激活与回收死亡运镜及转向击杀者动作
+	void StartDeathCameraEffects(AActor* KillerActor);
+	void StopDeathCameraEffects();
+
 	FTimerHandle RespawnTimerHandle;
+	FCameraShotHandle DeathCameraShotHandle;
+	FCameraActionInstanceID DeathCameraActionID;
 };
 
 #undef UE_API
