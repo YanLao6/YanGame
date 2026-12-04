@@ -39,7 +39,7 @@
 
 共享设置使用的模式名称：`DefaultModeNames::Walking`、`DefaultModeNames::Falling`、`DefaultModeNames::Flying`、`DefaultModeNames::Swimming`（在`MoverSimulationTypes.h`中声明）。 `UNullMovementMode` (`UNullMovementMode::NullModeName`) 是在没有活动模式时使用的不执行任何操作的占位符。
 
-异步模式仅在后端异步运行时才有用。检查`UMoverComponent::IsBackendAsync()`，仅当`GenerateMove`和`SimulationTick`不接触任何场景组件时，标记您自己的模式`bSupportsAsync = true`。
+异步模式仅在后端异步运行时才有用。检查`UMoverComponent::IsBackendAsync()`，[Code] 仅当`GenerateMove`和`SimulationTick`不接触任何场景组件时，标记您自己的模式`bSupportsAsync = true`。
 
 <a id="shared-settings"></a>
 ## 共享设置
@@ -100,7 +100,7 @@ virtual void Decay(float DecayAmount);
 
 `FMoverDefaultSyncState` 访问器：`GetLocation_WorldSpace()` / `_BaseSpace()`、`GetIntent_*`、`GetVelocity_*`、`GetOrientation_*`、`GetTransform_*`、`GetAngularVelocityDegrees_*`、 `GetMovementBase()`、`GetMovementBaseBoneName()`、`GetCapturedMovementBasePos()`、`GetCapturedMovementBaseQuat()`、`IsNearlyEqual()`。作者：`SetTransforms_WorldSpace(...)`、`SetMovementBase(UPrimitiveComponent*, FName)`、`UpdateCurrentMovementBase()`。 `UMoverDataModelBlueprintLibrary` 暴露`SetDirectionalInput`、`SetVelocityInput`、`GetMoveDirectionIntentFromInputs`、`GetLocationFromSyncState`、`GetVelocityFromSyncState`、`GetAngularVelocityDegreesFromSyncState`、`GetOrientationFromSyncState`、 `GetMoveDirectionIntentFromSyncState`。
 
-`FProposedMove`混合由`EMoveMixMode`驱动：`AdditiveVelocity`（默认）、`OverrideVelocity`、`OverrideAll`、`OverrideAllExceptVerticalVelocity`。 `UMovementMixer::MixProposedMoves(const FProposedMove& MoveToMix, FVector UpDirection, FProposedMove& OutCumulativeMove)` 执行组合；为`UMoverComponent::MovementMixer`分配一个子类来更改规则。
+`FProposedMove`混合由`EMoveMixMode`驱动：`AdditiveVelocity`（默认）、`OverrideVelocity`、`OverrideAll`、`OverrideAllExceptVerticalVelocity`。 `UMovementMixer::MixProposedMoves(const FProposedMove& MoveToMix, FVector UpDirection, FProposedMove& OutCumulativeMove)` 执行组合；[DataAsset] 为`UMoverComponent::MovementMixer`分配一个子类来更改规则。
 
 `FMovementModeTickEndState`携带模式的退出决策：`RemainingMs`（时间退还，产生另一个子步骤），`NextModeName`，`bEndedWithNoChanges`（让后端跳过终结工作）。
 
@@ -232,7 +232,7 @@ MoverComponent->SetPlanarConstraint(FPlanarConstraint());
 - 具有可变渲染速率的固定速率模拟需要`bEnableFixedTickSmoothing`加上`EMoverSmoothingMode::VisualComponentOffset`，否则运动看起来很粗糙。
 - 前瞻性预测其他玩家的Pawn会错误预测方向变化和跳跃； `ENetworkLOD::Interpolated` 是模拟代理更安全的默认值。
 - Blueprint覆盖不完整；有些工作仍然需要 C++。
-- 在水平放置的实例上替换`MovementModes`的条目可能会使Actor无法移动——更喜欢运行时注册或不受影响的默认值。
+- [DataAsset] 在水平放置的实例上替换`MovementModes`的条目可能会使Actor无法移动——更喜欢运行时注册或不受影响的默认值。
 - 默认运动集假定胶囊状、水平对称的根部形状，尽管 `UMoverComponent` 本身并非如此。
 - 每种类型仅支持一个移动修饰符，除非您覆盖 `Matches`。
 - Mover不解决游戏能力系统同步问题； GAS 独立复制。

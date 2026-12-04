@@ -9,18 +9,18 @@
 
 | 机制|发货于 |寻址|线程 |有效负载|
 |---|---|---|---|---|
-| 子系统上的多播委托 |核心引擎|直接——听众持有子系统|游戏线程，同步|委托参数|
+| [Code] 子系统上的多播委托 |核心引擎|直接——听众持有子系统|游戏线程，同步|委托参数|
 | `AsyncMessageSystem`插件（5.8中实验）| `Engine/Plugins/Experimental/AsyncMessageSystem` | `FAsyncMessageId`，一个带有父扇出的游戏标签 | Tick组，命名线程或任务优先级；延期| `FInstancedStruct` |
 | GAS 游戏活动 | `GameplayAbilities` 插件 | `FGameplayTag` 关于能力系统组件 |游戏线程| `FGameplayEventData` |
 
-从代表开始。当您需要标签层次结构、线程外时，移至`AsyncMessageSystem`
+[Code] 从代表开始。当您需要标签层次结构、线程外时，移至`AsyncMessageSystem`
 侦听器或发送者不想公开的有效负载类型。当双方都结束时使用GAS事件
 有一个 `UAbilitySystemComponent` — 该路径属于 `ue-gameplay-abilities`
 (`UAbilitySystemBlueprintLibrary::SendGameplayEventToActor`,
 `UAbilitySystemComponent::RegisterGameplayTagEvent`、`UAbilityTask_WaitGameplayEvent`）。
 
 <a id="option-1-a-delegate-on-a-subsystem"></a>
-## 选项 1 — 子系统上的委托
+## [Code] 选项 1 — 子系统上的委托
 
 对于大多数游戏来说足够了，不需要任何费用，并且Blueprint一方免费获得一个红色事件节点。
 
@@ -260,7 +260,7 @@ struct UE_API FMyScorePayload
 #undef UE_API
 ```
 
-监听器——在`BeginPlay`中绑定，在`EndPlay`中解除绑定：
+[Code] 监听器——在`BeginPlay`中绑定，在`EndPlay`中解除绑定：
 
 ```cpp
 // MyScoreWidgetActor.h
@@ -394,7 +394,7 @@ void UMyScoreComponent::BroadcastScore(AActor* Scorer, int32 NewScore)
   `InitializeComponent`并在`UninitializeComponent`中将其破坏，并通过
   `IAsyncMessageBindingEndpointInterface::GetEndpoint()`。库存组件永远不会设置
   `bWantsInitializeComponent` 和 `AActor::InitializeComponents` 会跳过没有它的组件
-  (`Actor.cpp:6404`)，因此交付时其端点保持为空：对其进行子类化并设置
+  (`Actor.cpp:6404`)，因此交付时其端点保持为空：[Code] 对其进行子类化并设置
   构造函数中的`bWantsInitializeComponent = true`。省略端点（或传递一个空端点）并且
   使用世界默认的。
 - **生命周期。** `UAsyncMessageWorldSubsystem::OnShutdownMessageSystem` 在世界系统运行时触发

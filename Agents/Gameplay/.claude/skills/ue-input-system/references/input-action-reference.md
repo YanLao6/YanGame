@@ -13,7 +13,7 @@
 ---
 
 <a id="uinputaction-properties"></a>
-## UInputAction 属性
+## [DataAsset] UInputAction 属性
 
 ```cpp
 class UInputAction : public UDataAsset
@@ -21,14 +21,14 @@ class UInputAction : public UDataAsset
 
 | 物业 |类型 |默认 |描述 |
 |---|---|---|---|
-| `ValueType` | `EInputActionValueType` | `Boolean` |值的形状：`Boolean`、`Axis1D`（浮点）、`Axis2D` (FVector2D)、`Axis3D` (FVector) |
-| `AccumulationBehavior` | `EInputActionAccumulationBehavior` | `TakeHighestAbsoluteValue` |如何组合到同一操作的多个映射 |
-| `bConsumeInput` | `bool` | `true` |如果为 true，则将阻止映射到相同键的较低优先级增强输入 |
-| `bConsumesActionAndAxisMappings` | `bool` | `false` |如果为 true，则旧版操作/轴映射到同一键也会被阻止 |
-| `bReserveAllMappings` | `bool` | `false` |映射不会自动被更高优先级的上下文覆盖 |
-| `bTriggerWhenPaused` | `bool` | `false` |即使游戏暂停时也会触发动作 |
-| `Triggers` | `TArray<UInputTrigger*>` |空 |行动级触发器；在每个映射触发器之后应用 |
-| `Modifiers` | `TArray<UInputModifier*>` |空 |动作级别修饰符；在每个映射修饰符之后应用 |
+| [DataAsset] `ValueType` | `EInputActionValueType` | `Boolean` |值的形状：`Boolean`、`Axis1D`（浮点）、`Axis2D` (FVector2D)、`Axis3D` (FVector) |
+| [DataAsset] `AccumulationBehavior` | `EInputActionAccumulationBehavior` | `TakeHighestAbsoluteValue` |如何组合到同一操作的多个映射 |
+| [DataAsset] `bConsumeInput` | `bool` | `true` |如果为 true，则将阻止映射到相同键的较低优先级增强输入 |
+| [DataAsset] `bConsumesActionAndAxisMappings` | `bool` | `false` |如果为 true，则旧版操作/轴映射到同一键也会被阻止 |
+| [DataAsset] `bReserveAllMappings` | `bool` | `false` |映射不会自动被更高优先级的上下文覆盖 |
+| [DataAsset] `bTriggerWhenPaused` | `bool` | `false` |即使游戏暂停时也会触发动作 |
+| [DataAsset] `Triggers` | `TArray<UInputTrigger*>` |空 |行动级触发器；在每个映射触发器之后应用 |
+| [DataAsset] `Modifiers` | `TArray<UInputModifier*>` |空 |动作级别修饰符；在每个映射修饰符之后应用 |
 
 <a id="einputactionaccumulationbehavior"></a>
 ### EInputActionAccumulationBehavior
@@ -36,7 +36,7 @@ class UInputAction : public UDataAsset
 | 价值|行为 |
 |---|---|
 | `TakeHighestAbsoluteValue` |绝对值最高的映射获胜。按 W (-0.3) 和 D (0.5) 给出 0.5。 |
-| `Cumulative` |添加所有映射值。按 W (1.0) 和 S (-1.0) 可取消为 0.0。对于 WASD 对很有用。 |
+| [DataAsset] `Cumulative` |添加所有映射值。按 W (1.0) 和 S (-1.0) 可取消为 0.0。对于 WASD 对很有用。 |
 
 ---
 
@@ -256,8 +256,8 @@ SupportedEvents: Instant
 | `bAffectedByTimeDilation` | `bool` | `false` |使用Actor时间膨胀 |
 | `ActuationThreshold` | `float` | `0.5` |最小震级|
 
-**用途：** 点击即可快速冲刺（而不是按住持续冲刺）。与单独的组合
-`UInputTriggerHold` 在同一键的第二次绑定上区分点击与按住。
+[DataAsset] **用途：** 点击即可快速冲刺（而不是按住持续冲刺）。与单独的组合
+[DataAsset] `UInputTriggerHold` 在同一键的第二次绑定上区分点击与按住。
 
 ---
 
@@ -284,7 +284,7 @@ SupportedEvents: Ongoing (inherited from UInputTriggerTimedBase)
 | `TapReleaseTimeThreshold` | `float` | `0.2` |每次点击的最长持续时间 |
 | `bAffectedByTimeDilation` | `bool` | `false` |使用Actor时间膨胀 |
 
-**用途：** 双击闪避翻滚 (`NumberOfTapsWhichTriggerRepeat=2`)，三次点击终结者。
+[DataAsset] **用途：** 双击闪避翻滚 (`NumberOfTapsWhichTriggerRepeat=2`)，三次点击终结者。
 
 ---
 
@@ -340,11 +340,11 @@ NotInputConfigurable: true (not exposed in per-mapping settings)
 | `ChordAction` | `const UInputAction*` | `nullptr` |必须同时激活的动作 |
 | `ActuationThreshold` | `float` | `0.5` |最小震级|
 
-**设置模式 - Shift+E 用于特殊交互：**
+[DataAsset] **设置模式 - Shift+E 用于特殊交互：**
 
-1. 创建 `IA_Sprint` (Bool) 绑定到 IMC 中的 Shift
-2. 创建绑定到 E 的 `IA_SpecialInteract` (Bool)，并且在稍后（较低优先级）映射中也将 `IA_Interact` (Bool) 绑定到 E
-3. 在 `IA_SpecialInteract` 上，添加 `UInputTriggerChordAction` 和 `ChordAction = IA_Sprint`
+1. [DataAsset] 创建 `IA_Sprint` (Bool) 绑定到 IMC 中的 Shift
+2. [DataAsset] 创建绑定到 E 的 `IA_SpecialInteract` (Bool)，并且在稍后（较低优先级）映射中也将 `IA_Interact` (Bool) 绑定到 E
+3. [DataAsset] 在 `IA_SpecialInteract` 上，添加 `UInputTriggerChordAction` 和 `ChordAction = IA_Sprint`
 4. 结果：E 开火`IA_Interact`； Shift+E 触发 `IA_SpecialInteract`；按住 Shift 时 E 不会触发 `IA_Interact`
 
 ---
@@ -377,10 +377,10 @@ Class: UInputModifierDeadZone : public UInputModifier
 | 价值|描述 |
 |---|---|
 | `Axial` |每个轴独立应用死区。在 2D 棒上产生倒角；在 1D 轴上，它的行为与 `Radial` 完全相同。 |
-| `Radial` |显示名称“平滑径向”。死区应用于组合幅度，并进行平滑。推荐用于大多数棍子。 |
+| [DataAsset] `Radial` |显示名称“平滑径向”。死区应用于组合幅度，并进行平滑。推荐用于大多数棍子。 |
 | `UnscaledRadial` |没有值平滑的径向死区。在阈值边界处会感到“跳跃”。 |
 
-**用于：** 所有游戏手柄模拟摇杆映射。在 IMC 中添加每棒映射，而不是在动作资产上。
+[DataAsset] **用于：** 所有游戏手柄模拟摇杆映射。在 IMC 中添加每棒映射，而不是在动作资产上。
 
 ---
 
@@ -401,8 +401,8 @@ Class: UInputModifierScalar : public UInputModifier
 |---|---|---|---|
 | `Scalar` | `FVector` | `(1, 1, 1)` |每轴乘法器 |
 
-**用于：** 鼠标灵敏度缩放 (`Scalar=(0.4, 0.4, 1.0)`)，轴反转，无需
-使用`Negate`（将组件设置为-1.0），调整控制器摇杆灵敏度。
+[DataAsset] **用于：** 鼠标灵敏度缩放 (`Scalar=(0.4, 0.4, 1.0)`)，轴反转，无需
+[DataAsset] 使用`Negate`（将组件设置为-1.0），调整控制器摇杆灵敏度。
 
 ---
 
@@ -444,8 +444,8 @@ Class: UInputModifierNegate : public UInputModifier
 **用于：** Y 轴反转用于“反转外观”选项，否定 S 和 A 键
 WASD 到 2D 合成。
 
-**通用设置 - 仅反转 Y：**
-设置`bX=false`、`bY=true`、`bZ=false`。
+[DataAsset] **通用设置 - 仅反转 Y：**
+[DataAsset] 设置`bX=false`、`bY=true`、`bZ=false`。
 
 ---
 
@@ -469,14 +469,14 @@ Class: UInputModifierSwizzleAxis : public UInputModifier
 
 | 价值|结果 |描述 |
 |---|---|---|
-| `YXZ` |输出=(Y,X,Z) |交换 X 和 Y。将 1D W/S 键映射到 Axis2D 动作的 Y 组件。 |
+| [DataAsset] `YXZ` |输出=(Y,X,Z) |交换 X 和 Y。将 1D W/S 键映射到 Axis2D 动作的 Y 组件。 |
 | `ZYX` |输出=（Z，Y，X）|交换 X 和 Z |
 | `XZY` |输出=(X,Z,Y) |交换 Y 和 Z |
 | `YZX` |输出=（Y，Z，X）| Y 轴优先 | 旋转所有轴
 | `ZXY` |输出=(Z,X,Y) | Z 轴优先 | 旋转所有轴
 
-**用途：** 规范的 WASD 到 Axis2D 映射。 W 在 X 上产生 1.0 的一维值。
-添加 `SwizzleAxis(YXZ)` 将其转换为 Y=1.0，在 Axis2D 移动操作中向前移动。
+[DataAsset] **用途：** 规范的 WASD 到 Axis2D 映射。 W 在 X 上产生 1.0 的一维值。
+[DataAsset] 添加 `SwizzleAxis(YXZ)` 将其转换为 Y=1.0，在 Axis2D 移动操作中向前移动。
 
 ---
 
@@ -495,8 +495,8 @@ Class: UInputModifierSmooth : public UInputModifier
 没有可配置的属性：`TotalSampleTime`是受保护的成员，没有`UPROPERTY`，
 因此它在资产上不可编辑，并且无法从 Blueprint 访问。
 
-**用途：** 平滑外观控制的原始鼠标增量输入。添加到`Scalar`旁边
-在鼠标外观映射上。
+[DataAsset] **用途：** 平滑外观控制的原始鼠标增量输入。添加到`Scalar`旁边
+[DataAsset] 在鼠标外观映射上。
 
 ---
 
@@ -547,8 +547,8 @@ Class: UInputModifierResponseCurveExponential : public UInputModifier
 |---|---|---|---|
 | `CurveExponent` | `FVector` | `(1, 1, 1)` |每个轴的指数。 1.0 = 线性。 2.0 = 平方。 |
 
-**用于：** 模拟摇杆外观灵敏度曲线 - 平方或立方响应给出
-中心附近的精细控制和边缘的快速移动。
+[DataAsset] **用于：** 模拟摇杆外观灵敏度曲线 - 平方或立方响应给出
+[DataAsset] 中心附近的精细控制和边缘的快速移动。
 
 ---
 
@@ -571,9 +571,9 @@ Class: UInputModifierResponseCurveUser : public UInputModifier
 | `ResponseY` | `UCurveFloat*` | `nullptr` | Y 轴曲线 |
 | `ResponseZ` | `UCurveFloat*` | `nullptr` | Z 轴曲线 |
 
-**用途：** 使用可见曲线资源进行精确的感觉调整。优先于
-`ResponseCurveExponential` 当确切的形状很重要并且需要迭代时
-曲线编辑器。
+[DataAsset] **用途：** 使用可见曲线资源进行精确的感觉调整。优先于
+[DataAsset] `ResponseCurveExponential` 当确切的形状很重要并且需要迭代时
+[DataAsset] 曲线编辑器。
 
 ---
 
@@ -624,39 +624,39 @@ Class: UInputModifierToWorldSpace : public UInputModifier
 
 修饰符按以下顺序应用：
 
-1. 每个映射修饰符（在IMC中的每个`FEnhancedActionKeyMapping`上定义）
-2. 操作级修饰符（在`UInputAction`资产`Modifiers`数组上定义）
+1. [DataAsset] 每个映射修饰符（在IMC中的每个`FEnhancedActionKeyMapping`上定义）
+2. [DataAsset] 操作级修饰符（在`UInputAction`资产`Modifiers`数组上定义）
 
 在每个组中，修饰符按数组顺序执行。修改器 N 的输出是
 输入到修改器 N+1。
 
-**用于查看操作的典型键盘+鼠标堆栈**（每个映射，按顺序）：
+[DataAsset] **用于查看操作的典型键盘+鼠标堆栈**（每个映射，按顺序）：
 ```
 Scalar (0.4, 0.4, 1.0)  ->  Smooth  ->  FOV Scaling
 ```
 
-**典型的游戏手柄摇杆移动动作**（每个映射，按顺序）：
+[DataAsset] **典型的游戏手柄摇杆移动动作**（每个映射，按顺序）：
 ```
 Y stick axis mapping: Dead Zone (Radial, 0.2, 1.0)  ->  Swizzle Input Axis Values (YXZ)
 X stick axis mapping: Dead Zone (Radial, 0.2, 1.0)
 ```
-在这两种情况下都不需要操作级别修饰符。
+[DataAsset] 在这两种情况下都不需要操作级别修饰符。
 
 ---
 
 <a id="custom-trigger-interface"></a>
-## 自定义触发接口
+## [Code] 自定义触发接口
 
-在 `UInputTrigger` 子类中重写：
+[Code] 在 `UInputTrigger` 子类中重写：
 
 | 虚拟方法|签名|描述 |
 |---|---|---|
-| `UpdateState_Implementation` | `ETriggerState(const UEnhancedPlayerInput*, FInputActionValue, float DeltaTime)` |核心每笔交易评估；返回无/持续/触发 |
-| `GetTriggerType_Implementation` | `ETriggerType()` |返回显式、隐式或阻止程序 |
-| `GetSupportedTriggerEvents` | `ETriggerEventsSupported() const` |声明此触发器可以生成哪些`ETriggerEvent`类型 |
-| `IsBlocking` | `bool(const ETriggerState State) const` |返回 true 以阻止所有其他触发器（由 `UInputTriggerChordBlocker` 使用）|
-| `GetDebugState` | `FString() const` | `ShowDebug EnhancedInput` HUD 中显示的文本 |
-| `ReceiveTriggerReinstanced_Implementation` | `void(const UInputTrigger* OldTrigger)` |当映射重建替换此触发器实例时传输运行时状态；致电`Super` |
+| [Code] `UpdateState_Implementation` | `ETriggerState(const UEnhancedPlayerInput*, FInputActionValue, float DeltaTime)` |核心每笔交易评估；返回无/持续/触发 |
+| [Code] `GetTriggerType_Implementation` | `ETriggerType()` |返回显式、隐式或阻止程序 |
+| [Code] `GetSupportedTriggerEvents` | `ETriggerEventsSupported() const` |声明此触发器可以生成哪些`ETriggerEvent`类型 |
+| [Code] `IsBlocking` | `bool(const ETriggerState State) const` |返回 true 以阻止所有其他触发器（由 `UInputTriggerChordBlocker` 使用）|
+| [Code] `GetDebugState` | `FString() const` | `ShowDebug EnhancedInput` HUD 中显示的文本 |
+| [Code] `ReceiveTriggerReinstanced_Implementation` | `void(const UInputTrigger* OldTrigger)` |当映射重建替换此触发器实例时传输运行时状态；致电`Super` |
 
 `UInputTrigger::IsActuated(const FInputActionValue&)` 助手：
 如果`Value.GetMagnitudeSq() >= ActuationThreshold * ActuationThreshold`，则返回`true`。
@@ -669,19 +669,19 @@ X stick axis mapping: Dead Zone (Radial, 0.2, 1.0)
 ---
 
 <a id="custom-modifier-interface"></a>
-## 自定义修改器界面
+## [Code] 自定义修改器界面
 
-在 `UInputModifier` 子类中重写：
+[Code] 在 `UInputModifier` 子类中重写：
 
 | 虚拟方法|签名|描述 |
 |---|---|---|
-| `ModifyRaw_Implementation` | `FInputActionValue(const UEnhancedPlayerInput* PlayerInput, FInputActionValue CurrentValue, float DeltaTime)` |转换并返回修改后的值 |
-| `GetVisualizationColor_Implementation` | `FLinearColor(FInputActionValue SampleValue, FInputActionValue FinalValue) const` |调试可视化叠加中使用的颜色 |
+| [Code] `ModifyRaw_Implementation` | `FInputActionValue(const UEnhancedPlayerInput* PlayerInput, FInputActionValue CurrentValue, float DeltaTime)` |转换并返回修改后的值 |
+| [Code] `GetVisualizationColor_Implementation` | `FLinearColor(FInputActionValue SampleValue, FInputActionValue FinalValue) const` |调试可视化叠加中使用的颜色 |
 
 返回的`FInputActionValue`将被投射回之前动作的`ValueType`
 进一步处理，以便您可以在内部返回任何类型。
 
-**工作示例：**
+[Code] **工作示例：**
 
 ```cpp
 // MyClampMagnitudeModifier.h
@@ -720,7 +720,7 @@ protected:
 ---
 
 <a id="uinputmappingcontext-properties"></a>
-## UInputMappingContext 属性
+## [DataAsset] UInputMappingContext 属性
 
 ```cpp
 class UInputMappingContext : public UDataAsset
@@ -728,12 +728,12 @@ class UInputMappingContext : public UDataAsset
 
 | 属性/方法|类型 |描述 |
 |---|---|---|
-| `DefaultKeyMappings` | `FInputMappingContextMappingData` |默认的按键到操作绑定；使用 `GetMappings()` | 读取数组
-| `MappingProfileOverrides` | `TMap<FString, FInputMappingContextMappingData>` |每个关键配置文件覆盖，由配置文件 ID 字符串输入 |
-| `RegistrationTrackingMode` | `EMappingContextRegistrationTrackingMode` | `Untracked` 或 `CountRegistrations` |
-| `InputModeFilterOptions` | `EMappingContextInputModeFilterOptions` | `UseProjectDefaultQuery`、`UseCustomQuery`、`DoNotFilter` |
-| `InputModeQueryOverride` | `FGameplayTagQuery` |当 `InputModeFilterOptions` 为 `UseCustomQuery` 时使用 |
-| `ContextDescription` | `FText` |编辑器中显示的本地化描述 |
+| [DataAsset] `DefaultKeyMappings` | `FInputMappingContextMappingData` |默认的按键到操作绑定；使用 `GetMappings()` | 读取数组
+| [DataAsset] `MappingProfileOverrides` | `TMap<FString, FInputMappingContextMappingData>` |每个关键配置文件覆盖，由配置文件 ID 字符串输入 |
+| [DataAsset] `RegistrationTrackingMode` | `EMappingContextRegistrationTrackingMode` | `Untracked` 或 `CountRegistrations` |
+| [DataAsset] `InputModeFilterOptions` | `EMappingContextInputModeFilterOptions` | `UseProjectDefaultQuery`、`UseCustomQuery`、`DoNotFilter` |
+| [DataAsset] `InputModeQueryOverride` | `FGameplayTagQuery` |当 `InputModeFilterOptions` 为 `UseCustomQuery` 时使用 |
+| [DataAsset] `ContextDescription` | `FText` |编辑器中显示的本地化描述 |
 | `GetMappings()` | `const TArray<FEnhancedActionKeyMapping>&` |默认映射的访问器 |
 | `GetMappingsForProfile(ProfileId)` | `const TArray<FEnhancedActionKeyMapping>&` |覆盖配置文件的映射，回退到默认值 |
 | `ForEachKeyMapping(Func)` | `void` |访问每个默认和覆盖映射 |
@@ -751,24 +751,24 @@ class UInputMappingContext : public UDataAsset
 
 | 会员|类型 |描述 |
 |---|---|---|
-| `Action` | `TObjectPtr<const UInputAction>` |此键提供的操作 |
-| `Key` | `FKey` |物理按键|
-| `Triggers` / `Modifiers` | `TArray<TObjectPtr<UInputTrigger>>` / `TArray<TObjectPtr<UInputModifier>>` |每个映射，在操作级数组之前评估 |
-| `SettingBehavior` | `EPlayerMappableKeySettingBehaviors` | `InheritSettingsFromAction`、`OverrideSettings`、`IgnoreSettings` |
-| `PlayerMappableKeySettings` | `TObjectPtr<UPlayerMappableKeySettings>` |当 `SettingBehavior` 为 `OverrideSettings` 时使用 |
+| [DataAsset] `Action` | `TObjectPtr<const UInputAction>` |此键提供的操作 |
+| [DataAsset] `Key` | `FKey` |物理按键|
+| [DataAsset] `Triggers` / `Modifiers` | `TArray<TObjectPtr<UInputTrigger>>` / `TArray<TObjectPtr<UInputModifier>>` |每个映射，在操作级数组之前评估 |
+| [DataAsset] `SettingBehavior` | `EPlayerMappableKeySettingBehaviors` | `InheritSettingsFromAction`、`OverrideSettings`、`IgnoreSettings` |
+| [DataAsset] `PlayerMappableKeySettings` | `TObjectPtr<UPlayerMappableKeySettings>` |当 `SettingBehavior` 为 `OverrideSettings` 时使用 |
 | `GetPlayerMappableKeySettings()` | `UPlayerMappableKeySettings*` |解决每个`SettingBehavior`的设置；模板表单强制转换为子类 |
 | `GetMappingName()` | `FName` |用户设置使用的玩家映射行名称 |
 
 <a id="uplayermappablekeysettings"></a>
-### UPlayerMappableKeySettings
+### [DataAsset] UPlayerMappableKeySettings
 
 | 物业 |类型 |描述 |
 |---|---|---|
-| `Name` | `FName` |用作用户设置行键的映射名称 |
-| `DisplayName` | `FText` |重新绑定标签UI |
-| `DisplayCategory` | `FText` |分组重新绑定UI |
-| `Metadata` | `TObjectPtr<UObject>` |自由形式的有效负载（图标、能力资产等）|
-| `SupportedKeyProfileIds` | `TArray<FString>` |将映射限制为特定的关键配置文件 |
+| [DataAsset] `Name` | `FName` |用作用户设置行键的映射名称 |
+| [DataAsset] `DisplayName` | `FText` |重新绑定标签UI |
+| [DataAsset] `DisplayCategory` | `FText` |分组重新绑定UI |
+| [DataAsset] `Metadata` | `TObjectPtr<UObject>` |自由形式的有效负载（图标、能力资产等）|
+| [DataAsset] `SupportedKeyProfileIds` | `TArray<FString>` |将映射限制为特定的关键配置文件 |
 
 `UPlayerMappableKeySettings::GetKnownMappingNames()` 返回每个已注册的映射名称，并且是
 `GetOptions` `UPROPERTY(meta=(GetOptions="EnhancedInput.PlayerMappableKeySettings.GetKnownMappingNames"))` 的来源。
@@ -779,7 +779,7 @@ class UInputMappingContext : public UDataAsset
 | 价值|行为 |
 |---|---|
 | `Untracked` |第一次 `RemoveMappingContext` 调用会删除 IMC，无论添加了多少次 |
-| `CountRegistrations` | IMC 保持活动状态，直到 `RemoveMappingContext` 被调用次数与 `AddMappingContext` 相同。当多个子系统共享 IMC 时很有用。 |
+| [DataAsset] `CountRegistrations` | IMC 保持活动状态，直到 `RemoveMappingContext` 被调用次数与 `AddMappingContext` 相同。当多个子系统共享 IMC 时很有用。 |
 
 ---
 
@@ -969,7 +969,7 @@ UEnhancedInputPlatformSettings* PlatformSettings = UEnhancedInputPlatformSetting
 | `ForEachInputData(Predicate)` | `void(TFunctionRef<void(const UEnhancedInputPlatformData&)>)` |访问各加载平台数据|
 | `GetAllMappingContextRedirects(OutRedirects)` | `void(TMap<TObjectPtr<const UInputMappingContext>, TObjectPtr<const UInputMappingContext>>&)` |收集每个重定向 |
 
-`UEnhancedInputPlatformData` 是一个抽象的、可蓝图打印的`UObject`。每个平台对其进行子类化并填充
+`UEnhancedInputPlatformData` 是一个抽象的、可蓝图打印的`UObject`。[DataAsset] 每个平台对其进行子类化并填充
 `MappingContextRedirects` 将一个 `UInputMappingContext` 交换为另一个； `GetContextRedirect(InContext)` 返回
 替代品，或者当没有时`InContext`本身。
 

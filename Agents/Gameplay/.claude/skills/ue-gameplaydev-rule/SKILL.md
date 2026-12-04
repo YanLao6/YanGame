@@ -9,7 +9,7 @@ description: Read when coding and performing gameplay development
 
 * consult relevant UE classes to ensure loose coupling.
 * Build abstractions before writing code; clearly explain the responsibilities of each relevant class and struct, and only write code after obtaining user approval.
-* Do not write logic using Blueprint nodes. However, use Blueprints whenever configuring assets or referencing assets (e.g., `InputAction`, `GameplayEffect`).
+* Do not write logic using Blueprint nodes. [DataAsset] However, use Blueprints whenever configuring assets or referencing assets (e.g., `InputAction`, `GameplayEffect`).
 * Prioritize using concepts, modules, responsibilities, and symbol names to locate code rather than relying entirely on line numbers that easily shift.
 * Runs all the tests.
 * Contains no duplication.
@@ -26,7 +26,7 @@ description: Read when coding and performing gameplay development
 ## C++ Module Export Constraints
 
 * In header files, uniformly define an export alias after `*.generated.h` using `#define UE_API <CURRENT_MODULE>_API`, use `UE_API` in declarations, and `#undef UE_API` at the end of the file; for example, `#define UE_API Yan_API`. Do not repeat module export macros directly across individual declarations.
-* In `MinimalAPI` classes, methods requiring cross-module linkage must be explicitly exported. Also check the generated `_Implementation` virtual functions for Server/Client/NetMulticast RPCs; do not omit exports simply because the RPC declaration is private.
+* [Code] In `MinimalAPI` classes, methods requiring cross-module linkage must be explicitly exported. Also check the generated `_Implementation` virtual functions for Server/Client/NetMulticast RPCs; do not omit exports simply because the RPC declaration is private.
 
 ## GameplayTag Constraints
 
@@ -35,11 +35,11 @@ description: Read when coding and performing gameplay development
 ## Gameplay Workflow
 
 1. Understand the requirements.
-2. Determine which logic can be written in scripts (AngelScript), which in C++, and which should be configured as Blueprint assets.
+2. Determine [Code] which logic can be written in scripts (AngelScript), which in C++, and [DataAsset] which should be configured as Blueprint assets.
 3. Write C++ code and AngelScript (AS) scripts.
 4. When C++ compilation is needed and Unreal Editor is running, preferably save any needed editor work and close the editor before building.
 5. Normally use Rider MCP's `get_run_configurations` and `execute_run_configuration` to run the project's editor configuration (usually `YanGame`) in Run mode, so Rider builds and starts Unreal Editor together. Do not use Debug mode for the normal workflow. Ensure the configuration builds `YanGameEditor Win64 Development` for the current `YanGame.uproject`. If the build fails, inspect and filter errors in `Engine/Programs/UnrealBuildTool/Log.txt`, fix them, and run the configuration again. If AngelScript errors occur, fix and save the scripts for hot reloading. If a fix requires C++ changes, preferably close the editor and run the Rider configuration again.
-6. Use MCP to edit Blueprint assets; for complex gameplay mechanics, configure them into an isolated ExperienceDefinition (`Experiences/ExperienceDefinitions/NewExperienceName/`) for testing convenience.
+6. [DataAsset] Use MCP to edit Blueprint assets; for complex gameplay mechanics, configure them into an isolated ExperienceDefinition (`Experiences/ExperienceDefinitions/NewExperienceName/`) for testing convenience.
 7. After implementing the changes, run the relevant tests and verify the behavior in the editor.
 
 ## UE Compilation and Verification Scope
@@ -62,7 +62,7 @@ description: Read when coding and performing gameplay development
 * Braces `{}` must not be omitted in code.
 * Comments should prioritize accurate function and variable names; provide professional and concise comments for source code according to UE standards, primarily using Chinese with technical terms in English.
 * Publicly exposed methods use `/** */`; methods used only internally within the class use `//`.
-* Use `//~Begin ...Interface` and `//~End ...Interface` to mark functions overridden from a parent class or interface.
+* [Code] Use `//~Begin ...Interface` and `//~End ...Interface` to mark functions overridden from a parent class or interface.
 * If there is no specific categorization requirement, omit `Category = ""`; if used, `Yan|` may be prepended.
 * Do not use development progress words in code comments, such as `FIXED`, `Step`, `Week`, `Section`, `Phase`, `AC-x`.
 * Do not use names of AI tools in code comments, such as Codex, Claude, Grok, Gemini, etc.

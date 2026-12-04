@@ -264,7 +264,7 @@ uint32 GetNetworkGameplayTagNodeIndexHash() const;
 `GetAllowNonRestrictedChildren()`，和（仅限编辑器）`GetDevComment()`，`GetFirstSourceName()`，
 `GetAllSourceNames()`。
 
-`FGameplayTagNativeAdder` 是宏的较旧替代方案：子类化它，覆盖
+`FGameplayTagNativeAdder` 是宏的较旧替代方案：[Code] 子类化它，覆盖
 `virtual void AddTags()` 并在里面调用`AddNativeGameplayTag`。宏是首选——它们
 模块卸载时自动取消注册。
 
@@ -303,7 +303,7 @@ InvalidTagCharacters="\"',"
 - `AddTagIniSearchPath(RootDir)` 注册任何其他目录；游戏功能插件使用这个，所以他们的
   标签仅在活动时出现。 `RemoveTagIniSearchPath` 注销，并且需要
   `AllowEditorTagUnloading` / `AllowGameTagUnloading` 实际删除标签。
-- `GameplayTagTableList` 保存 `FSoftObjectPath` 到 `UDataTable` 资产，其行结构为
+- `GameplayTagTableList` 保存 `FSoftObjectPath` 到 [DataAsset] `UDataTable` 资产，其行结构为
   `FGameplayTagTableRow`（`Tag`、`DevComment`）。 `LoadGameplayTagTables(bAllowAsyncLoad)` 加载它们。
 - 限制标签使用存储在a中的`FRestrictedGameplayTagTableRow`（添加`bAllowNonRestrictedChildren`）
   `URestrictedGameplayTagsList` 文件名为`FRestrictedConfigInfo::RestrictedConfigName`，位于
@@ -342,7 +342,7 @@ virtual bool HasAllMatchingGameplayTags(const FGameplayTagContainer& TagContaine
 virtual bool HasAnyMatchingGameplayTags(const FGameplayTagContainer& TagContainer) const;
 ```
 
-只有`GetOwnedGameplayTags`是纯虚拟的；三个`Has*`函数都有引擎实现
+[Code] 只有`GetOwnedGameplayTags`是纯虚拟的；三个`Has*`函数都有引擎实现
 调用它，因此覆盖它们只是为了添加更快的路径。 `UINTERFACE` 是
 `meta=(CannotImplementInterfaceInBlueprint)` — 仅限 C++。
 

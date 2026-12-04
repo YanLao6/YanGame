@@ -64,9 +64,9 @@ PublicDependencyModuleNames.AddRange(new string[]
 ---
 
 <a id="custom-ugamefeatureaction"></a>
-## 定制UGameFeatureAction
+## [Code] 定制UGameFeatureAction
 
-动作实例在该功能适用的每个世界中共享，因此每个世界的状态必须是
+[Code] 动作实例在该功能适用的每个世界中共享，因此每个世界的状态必须是
 由 `FObjectKey` 键入。 `FGameFeatureStateChangeContext::ShouldApplyToWorldContext` 过滤 PIE
 世界。
 
@@ -192,7 +192,7 @@ void UMyGameFeatureAction_SpawnManagers::HandleGameInstanceStart(UGameInstance* 
 ---
 
 <a id="actor-receiver-setup"></a>
-## Actor 接收器设置
+## [Code] Actor 接收器设置
 
 ```cpp
 // MyModularCharacter.cpp
@@ -214,7 +214,7 @@ void AMyModularCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 }
 ```
 
-在 `Super::EndPlay` 之前调用 `RemoveGameFrameworkComponentReceiver`，以便在
+[Code] 在 `Super::EndPlay` 之前调用 `RemoveGameFrameworkComponentReceiver`，以便在
 Actor仍然完全有效。静态助手转发到`AddReceiver(AActor*接收器，bool
 bAddOnlyInGameWorlds = true)` and `RemoveReceiver(AActor* Receiver)` 在该Actor的管理器上。
 
@@ -313,9 +313,9 @@ void UMyGameFeatureAction_Inject::OnGameFeatureDeactivating(
 ---
 
 <a id="init-state-component"></a>
-## 初始状态组件
+## [Code] 初始状态组件
 
-在 `UPawnComponent` 上完整实现 `IGameFrameworkInitStateInterface`。标签变量
+[Code] 在 `UPawnComponent` 上完整实现 `IGameFrameworkInitStateInterface`。标签变量
 来自项目的原生游戏标签；参见`ue-gameplay-tags-messaging`。
 
 ```cpp
@@ -440,7 +440,7 @@ void UMyModularComponent::OnActorInitStateChanged(const FActorInitStateChangedPa
 }
 ```
 
-在任何 actor 生成之前，按注册顺序注册一次状态本身：
+[Code] 在任何 actor 生成之前，按注册顺序注册一次状态本身：
 
 ```cpp
 void UMyInitStateSubsystem::Initialize(FSubsystemCollectionBase& Collection)
@@ -475,9 +475,9 @@ CompMgr->UnregisterActorInitStateDelegate(MyActor, InitStateHandle);
 ---
 
 <a id="action-with-async-deactivation"></a>
-## 异步停用的操作
+## [Code] 异步停用的操作
 
-`PauseDeactivationUntilComplete(FString InPauserTag)` 返回一个 `FSimpleDelegate`，它必须是
+[Code] `PauseDeactivationUntilComplete(FString InPauserTag)` 返回一个 `FSimpleDelegate`，它必须是
 在游戏线程上、每条路径上执行，或者插件永远不会离开`Deactivating`。
 
 ```cpp
@@ -544,7 +544,7 @@ void UMyGameFeatureAction_SaveProgress::OnGameFeatureDeactivating(
 ---
 
 <a id="project-policies-subclass"></a>
-## 项目策略子类
+## [Code] 项目策略子类
 
 ```cpp
 // MyGameFeaturesProjectPolicies.h
@@ -606,11 +606,11 @@ GameFeaturesManagerClassName=/Script/MyGame.MyGameFeaturesProjectPolicies
 ```
 
 该值是`FSoftClassPath`，因此它使用不带`U`前缀的类名。
-`UDefaultGameFeaturesProjectPolicies`是引擎的后备实现；从中衍生出
+`UDefaultGameFeaturesProjectPolicies`是引擎的后备实现；[Code] 从中衍生出
 除非项目完全取代了启动行为，在这种情况下派生自
 `UGameFeaturesProjectPolicies` 并自行实施`InitGameFeatureManager()`。
 
-其他值得覆盖的虚拟：`ShouldReadPluginDetails(const FString& PluginDescriptorFilename)`
+[Code] 其他值得覆盖的虚拟：`ShouldReadPluginDetails(const FString& PluginDescriptorFilename)`
 快速跳过描述符，`ShouldAllowMissingGameFeatureData(const FString& PluginName)`
 没有 `UGameFeatureData`、`GetPreloadBundleStateForPlugin(const FString& PluginName)` 的插件
 选择资产包，以及`IsLoadingStartupPlugins()`。

@@ -71,9 +71,9 @@
 | `AttributeMagnitudeEvaluatedUpToChannel` |评估停止在选定的通道 |
 
 <a id="customcalculationclass"></a>
-### CustomCalculationClass
+### [Code] CustomCalculationClass
 
-下面的示例从战斗属性集中捕获两个属性，其声明方式与
+[Code] 下面的示例从战斗属性集中捕获两个属性，其声明方式与
 `UMyHealthSet`: `ATTRIBUTE_ACCESSORS_BASIC(UMyCombatSet, AttackPower)` 生成
 `static FGameplayAttribute GetAttackPowerAttribute();` 和 `ATTRIBUTE_ACCESSORS_BASIC(UMyCombatSet, Armor)`
 生成`static FGameplayAttribute GetArmorAttribute();`。
@@ -135,13 +135,13 @@ float UMyDamageMagnitudeCalc::CalculateBaseMagnitude_Implementation(const FGamep
 }
 ```
 
-`RelevantAttributesToCapture` 来自`UGameplayEffectCalculation`，必须填写
+[Code] `RelevantAttributesToCapture` 来自`UGameplayEffectCalculation`，必须填写
 构造函数：捕获在创建规范时解析，而不是在计算运行时解析。
 
 <a id="setbycaller"></a>
 ### SetByCaller
 
-GE 资产申报`DataTag`；呼叫者提供号码：
+[DataAsset] GE 资产申报`DataTag`；[Code] 呼叫者提供号码：
 
 ```cpp
 const FGameplayEffectSpecHandle SpecHandle =
@@ -155,7 +155,7 @@ SpecHandle.Data->SetSetByCallerMagnitude(
 ---
 
 <a id="execution-calculations-ugameplayeffectexecutioncalculation"></a>
-## 执行计算（`UGameplayEffectExecutionCalculation`）
+## [Code] 执行计算（`UGameplayEffectExecutionCalculation`）
 
 每当效果执行时就会运行执行（即时效果和周期性效果的每个周期），并且可以从一个公式写入多个属性。
 
@@ -238,7 +238,7 @@ void UMyDamageExecution::Execute_Implementation(
 ```
 
 `FGameplayModifierEvaluatedData(Attribute, ModOp, Magnitude)` 可选第四个
-`FActiveGameplayEffectHandle`。将执行类添加到GE资产的`Executions`数组中；它
+`FActiveGameplayEffectHandle`。[DataAsset] 将执行类添加到GE资产的`Executions`数组中；它
 替换需要多个输入的任何内容的每个修饰符设置。
 
 ---
@@ -290,7 +290,7 @@ ASC->UpdateActiveGameplayEffectSetByCallerMagnitude(
 <a id="periodic-effects"></a>
 ## 周期性影响
 
-在 GE 资产上设置：`DurationPolicy = HasDuration`、`DurationMagnitude` 为总时间，
+[DataAsset] 在 GE 资产上设置：`DurationPolicy = HasDuration`、`DurationMagnitude` 为总时间，
 `Period` 为间隔，`bExecutePeriodicEffectOnApplication` 为是否第一个刻度
 立即起火。每个周期都会运行效果，就好像它是即时的一样，因此它会达到基值并且
 调用`PostGameplayEffectExecute`。
@@ -308,24 +308,24 @@ ASC->OnPeriodicGameplayEffectExecuteDelegateOnSelf.AddUObject(
 ---
 
 <a id="gameplayeffect-components"></a>
-## GameplayEffect 组件
+## [DataAsset] GameplayEffect 组件
 
-`UGameplayEffect` 行为存在于 `UGameplayEffectComponent` 子类中
+[DataAsset] `UGameplayEffect` 行为存在于 `UGameplayEffectComponent` 子类中
 `GameplayEffectComponents/`，添加到资产的`GEComponents`数组中：
 
 | 组件|拥有 |
 |---|---|
-| `UAbilitiesGameplayEffectComponent` |效果生效时授予的能力 |
-| `UAdditionalEffectsGameplayEffectComponent` |连锁效果：`OnApplicationGameplayEffects`（条件）和`OnComplete*`数组|
-| `UAssetTagsGameplayEffectComponent` |标识效果资产本身的标签 |
-| `UBlockAbilityTagsGameplayEffectComponent` |效果激活时技能标签被阻止 |
-| `UCancelAbilityTagsGameplayEffectComponent` |应用效果时取消技能 |
-| `UChanceToApplyGameplayEffectComponent` |概率门的应用 |
-| `UCustomCanApplyGameplayEffectComponent` |自定义`UGameplayEffectCustomApplicationRequirement`类|
-| `UImmunityGameplayEffectComponent` |阻止传入效果的查询 |
-| `URemoveOtherGameplayEffectComponent` |应用程序中删除的其他影响 |
-| `UTargetTagRequirementsGameplayEffectComponent` |目标上需要应用、保留或删除的标签 |
-| `UTargetTagsGameplayEffectComponent` |活动期间授予目标的标签 |
+| [DataAsset] `UAbilitiesGameplayEffectComponent` |效果生效时授予的能力 |
+| [DataAsset] `UAdditionalEffectsGameplayEffectComponent` |连锁效果：`OnApplicationGameplayEffects`（条件）和`OnComplete*`数组|
+| [DataAsset] `UAssetTagsGameplayEffectComponent` |标识效果资产本身的标签 |
+| [DataAsset] `UBlockAbilityTagsGameplayEffectComponent` |效果激活时技能标签被阻止 |
+| [DataAsset] `UCancelAbilityTagsGameplayEffectComponent` |应用效果时取消技能 |
+| [DataAsset] `UChanceToApplyGameplayEffectComponent` |概率门的应用 |
+| [DataAsset] `UCustomCanApplyGameplayEffectComponent` |自定义`UGameplayEffectCustomApplicationRequirement`类|
+| [DataAsset] `UImmunityGameplayEffectComponent` |阻止传入效果的查询 |
+| [DataAsset] `URemoveOtherGameplayEffectComponent` |应用程序中删除的其他影响 |
+| [DataAsset] `UTargetTagRequirementsGameplayEffectComponent` |目标上需要应用、保留或删除的标签 |
+| [DataAsset] `UTargetTagsGameplayEffectComponent` |活动期间授予目标的标签 |
 
 读取较旧的资产时，遗留的整体属性会映射到以下内容：授予标签
 `UTargetTagsGameplayEffectComponent`，应用标签要求
@@ -338,7 +338,7 @@ ASC->OnPeriodicGameplayEffectExecuteDelegateOnSelf.AddUObject(
 ## 条件效果 (`FConditionalGameplayEffect`)
 
 `FConditionalGameplayEffect`有`EffectClass`和`RequiredSourceTags`；它适用于相同的
-当源标签匹配时，目标作为父效果。配置它通过
+当源标签匹配时，目标作为父效果。[DataAsset] 配置它通过
 GE 资产上的`UAdditionalEffectsGameplayEffectComponent`。
 
 ---
@@ -346,7 +346,7 @@ GE 资产上的`UAdditionalEffectsGameplayEffectComponent`。
 <a id="immunity"></a>
 ## 免疫
 
-将`UImmunityGameplayEffectComponent`添加到GE并配置其标签查询。虽然这种效果是
+[DataAsset] 将`UImmunityGameplayEffectComponent`添加到GE并配置其标签查询。虽然这种效果是
 在ASC上处于活动状态，与查询匹配的传入效果将被拒绝并且ASC广播：
 
 ```cpp

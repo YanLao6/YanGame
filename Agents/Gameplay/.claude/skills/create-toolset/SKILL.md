@@ -84,7 +84,7 @@ Keep what can't be inferred: units, ranges, non-obvious encodings (e.g. "a singl
 
 ### Structure
 
-- Derive from `UToolsetDefinition` (from `ToolsetRegistry/ToolsetDefinition.h`).
+- [Code] Derive from `UToolsetDefinition` (from `ToolsetRegistry/ToolsetDefinition.h`).
 - One toolset class per `.h` / `.cpp` file.
 - All AI-callable tools are **static methods** marked with `UFUNCTION(meta = (AICallable))`. The function's doc comment becomes the AI-visible tool description. Write it clearly.
 - Private helpers are static methods without `UFUNCTION(meta = (AICallable))`. Simply omit the macro and they won't be exposed.
@@ -143,7 +143,7 @@ public:
 
 Most tools are synchronous: they run on the game thread and return a value directly. Use async for long-running operations such as capturing a screenshot or waiting for an editor state change.
 
-Async tools return a subclass of `UToolCallAsyncResult` instead of the value directly. Many result types already exist, and new ones can be created by subclassing `UToolCallAsyncResult` for any value type. Check the existing types before creating a new one.
+[Code] Async tools return a subclass of `UToolCallAsyncResult` instead of the value directly. Many result types already exist, and new ones can be created by subclassing `UToolCallAsyncResult` for any value type. Check the existing types before creating a new one.
 
 The declaration looks like any other tool, just with an async result return type:
 
@@ -179,7 +179,7 @@ The right implementation approach depends on the system being exercised. Look at
 
 ### Registration
 
-Toolsets can be registered and unregistered dynamically at any time. A common pattern is to do it in module startup and shutdown:
+[Code] Toolsets can be registered and unregistered dynamically at any time. A common pattern is to do it in module startup and shutdown:
 
 ```cpp
 class FMyToolsetModule : public IModuleInterface
@@ -210,7 +210,7 @@ Several types already have built-in custom converters. For example:
 - **`FToolsetReferenceConverter`**: converts all UObject\* and UClass\* properties to typed soft path objects rather than the raw strings you'd otherwise get.
 - **`FToolsetTransformConverter`**: exposes `FTransform` location, rotation, and scale as optional fields, which is much more ergonomic than requiring all three components every time.
 
-When you need custom serialization for a type not already covered, subclass `FToolsetJsonConverter` (from `ToolsetRegistry/ToolsetJsonConverter.h`) and register it alongside your toolset. Read one of the existing converters in the ToolsetRegistry plugin source before writing your own. The interface has several moving parts and the existing implementations are the best guide.
+[Code] When you need custom serialization for a type not already covered, subclass `FToolsetJsonConverter` (from `ToolsetRegistry/ToolsetJsonConverter.h`) and register it alongside your toolset. Read one of the existing converters in the ToolsetRegistry plugin source before writing your own. The interface has several moving parts and the existing implementations are the best guide.
 
 ### Error Handling
 
@@ -271,7 +271,7 @@ void FMyToolsetSpec::Define()
 
 ### Structure
 
-- Decorate the class with `@unreal.uclass()` and inherit from `unreal.ToolsetDefinition`.
+- [Code] Decorate the class with `@unreal.uclass()` and inherit from `unreal.ToolsetDefinition`.
 - One toolset class per `.py` file.
 - All AI-callable tools use `@toolset_registry.tool_call` followed by `@staticmethod`. The docstring becomes the AI-visible tool description.
 - Private helpers are `@staticmethod` with a `_`-prefixed name, placed at the end of the class.

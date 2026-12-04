@@ -1,6 +1,6 @@
 ---
 name: ue-input-system
-description: "在具有增强输入功能的虚幻 C++ 中连接玩家输入时使用 - 输入操作、映射上下文、触发器、修改器、绑定处理程序和运行时键重新绑定。当用户提及 'Enhanced Input'、'UInputAction'、'UInputMappingContext'、'AddMappingContext'、'BindAction'、'SetupPlayerInputComponent'、'ETriggerEvent'、'input trigger' 时也可使用， 'input modifier'、'SwizzleAxis'、'dead zone'、'WASD'、'gamepad'、'key rebinding'、'UEnhancedInputUserSettings' 或 'input mapping priority'。 UI 输入模式和CommonUI 路由请参见ue-ui-umg-slate；对于PlayerController/Pawn拥有，请参阅ue-gameplay-framework。"
+description: "[Code] 在具有增强输入功能的虚幻 C++ 中连接玩家输入时使用 - 输入操作、映射上下文、触发器、修改器、绑定处理程序和运行时键重新绑定。当用户提及 'Enhanced Input'、'UInputAction'、'UInputMappingContext'、'AddMappingContext'、'BindAction'、'SetupPlayerInputComponent'、'ETriggerEvent'、'input trigger' 时也可使用， 'input modifier'、'SwizzleAxis'、'dead zone'、'WASD'、'gamepad'、'key rebinding'、'UEnhancedInputUserSettings' 或 'input mapping priority'。 UI 输入模式和CommonUI 路由请参见ue-ui-umg-slate；对于PlayerController/Pawn拥有，请参阅ue-gameplay-framework。"
 metadata:
   version: "2.0.0"
   engine: "5.8"
@@ -23,8 +23,8 @@ metadata:
 | 请求是关于…… |前往 |
 |---|---|
 | 插件、模块、ini 设置 | [设置](#setup) |
-| 创建操作和映射上下文 | [输入资产](#input-assets) |
-| 在 C++ 中绑定处理程序 | [C++ 中的绑定操作](#binding-actions-in-c) |
+| [DataAsset] 创建操作和映射上下文 | [输入资产](#input-assets) |
+| [Code] 在 C++ 中绑定处理程序 | [C++ 中的绑定操作](#binding-actions-in-c) |
 | 绑定哪个事件（`Started` vs `Triggered` vs `Completed`）| [触发事件](#trigger-events) |
 | 按住、敲击、双击、脉冲、和弦 | [内置触发器](#built-in-triggers) |
 | 死区、灵敏度、WASD→2D、反转 Y | [内置修饰符](#built-in-modifiers) |
@@ -32,8 +32,8 @@ metadata:
 | 按游戏状态启用/禁用上下文 | [输入模式过滤](#input-mode-filtering) |
 | 播放器按键重新绑定、设置屏幕、保存 | [运行时按键重绑定](#runtime-key-rebinding) |
 | 没有 PlayerController 的Actor的输入 | [没有 PlayerController 时的输入](#input-without-a-playercontroller) |
-| 每个平台的映射上下文交换 | [每个平台的输入数据](#per-platform-input-data) |
-| 编写新的触发器或修改器 | [自定义触发器](#custom-triggers)、[自定义修饰符](#custom-modifiers) |
+| [DataAsset] 每个平台的映射上下文交换 | [每个平台的输入数据](#per-platform-input-data) |
+| [Code] 编写新的触发器或修改器 | [自定义触发器](#custom-triggers)、[自定义修饰符](#custom-modifiers) |
 | 菜单、光标、CommonUI | [UI 输入模式](#ui-input-mode) |
 | 调试覆盖 | [调试](#debugging) |
 
@@ -57,36 +57,36 @@ DefaultInputComponentClass=/Script/EnhancedInput.EnhancedInputComponent
 增强输入项目设置位于`UEnhancedInputDeveloperSettings`（项目设置→引擎→增强输入），写入`[/Script/EnhancedInput.EnhancedInputDeveloperSettings]`下的`DefaultInput.ini`。更改 C++ 行为的键：`bEnableUserSettings`、`UserSettingsClass`、`DefaultPlayerMappableKeyProfileClass`、`InputSettingsSaveSlotName`、`bEnableWorldSubsystem`、`DefaultWorldInputClass`、`bEnableInputModeFiltering`、`DefaultMappingContextInputModeQuery`、 `DefaultInputMode`、`bEnableDefaultMappingContexts`、`bSendTriggeredEventsWhenInputIsFlushed`。
 
 <a id="input-assets"></a>
-## 输入资源
+## [DataAsset] 输入资源
 
-`UInputAction : UDataAsset` — 每个逻辑玩家动作一个。改变 C++ 行为的属性：
+[DataAsset] `UInputAction : UDataAsset` — 每个逻辑玩家动作一个。改变 C++ 行为的属性：
 
 | 物业 |默认 |意义|
 |---|---|---|
-| `ValueType` | `EInputActionValueType::Boolean` | `Boolean`、`Axis1D`（浮点数）、`Axis2D`（`FVector2D`）、`Axis3D`（`FVector`）|
-| `AccumulationBehavior` | `TakeHighestAbsoluteValue` |或者 `Cumulative` — 所有映射求和，所以 W + S 取消 |
-| `bConsumeInput` | `true` |阻止相同键上的低优先级增强输入映射 |
-| `bConsumesActionAndAxisMappings` | `false` |还阻止这些键上的旧版操作/轴映射 |
-| `bReserveAllMappings` | `false` |映射不会被更高优先级的上下文覆盖 |
-| `bTriggerWhenPaused` | `false` |游戏暂停时动作触发 |
-| `Triggers` / `Modifiers` |空 |操作级别，在每个映射的**之后**应用 |
-| `PlayerMappableKeySettings` | `nullptr` | `UPlayerMappableKeySettings` — 使动作可重新绑定 |
+| [DataAsset] `ValueType` | `EInputActionValueType::Boolean` | `Boolean`、`Axis1D`（浮点数）、`Axis2D`（`FVector2D`）、`Axis3D`（`FVector`）|
+| [DataAsset] `AccumulationBehavior` | `TakeHighestAbsoluteValue` |或者 `Cumulative` — 所有映射求和，所以 W + S 取消 |
+| [DataAsset] `bConsumeInput` | `true` |阻止相同键上的低优先级增强输入映射 |
+| [DataAsset] `bConsumesActionAndAxisMappings` | `false` |还阻止这些键上的旧版操作/轴映射 |
+| [DataAsset] `bReserveAllMappings` | `false` |映射不会被更高优先级的上下文覆盖 |
+| [DataAsset] `bTriggerWhenPaused` | `false` |游戏暂停时动作触发 |
+| [DataAsset] `Triggers` / `Modifiers` |空 |操作级别，在每个映射的**之后**应用 |
+| [DataAsset] `PlayerMappableKeySettings` | `nullptr` | `UPlayerMappableKeySettings` — 使动作可重新绑定 |
 
-`UInputMappingContext : UDataAsset` — 键到操作的绑定，作为一组添加和删除。
+[DataAsset] `UInputMappingContext : UDataAsset` — 键到操作的绑定，作为一组添加和删除。
 
 | 会员|笔记|
 |---|---|
 | `DefaultKeyMappings` | `FInputMappingContextMappingData`；使用 `GetMappings()` | 读取数组
-| `MappingProfileOverrides` | `TMap<FString, FInputMappingContextMappingData>` — 每个关键配置文件覆盖 |
-| `RegistrationTrackingMode` | `Untracked`（默认）或`CountRegistrations` |
-| `InputModeFilterOptions` | `UseProjectDefaultQuery`（默认）、`UseCustomQuery`、`DoNotFilter` |
+| [DataAsset] `MappingProfileOverrides` | `TMap<FString, FInputMappingContextMappingData>` — 每个关键配置文件覆盖 |
+| [DataAsset] `RegistrationTrackingMode` | `Untracked`（默认）或`CountRegistrations` |
+| [DataAsset] `InputModeFilterOptions` | `UseProjectDefaultQuery`（默认）、`UseCustomQuery`、`DoNotFilter` |
 | `MapKey(Action, Key)` / `UnmapKey(Action, Key)` |编辑器/配置屏幕帮助程序，**不是**运行时重新绑定 API |
 | `HasMappingForInputAction(Action)` |搜索默认和配置文件覆盖映射 |
 
-每个`FEnhancedActionKeyMapping`携带`Action`，`Key`，每个映射`Triggers`，`Modifiers`，一个`SettingBehavior`（`EPlayerMappableKeySettingBehaviors`：`InheritSettingsFromAction`， `OverrideSettings`、`IgnoreSettings`）和可选的`PlayerMappableKeySettings`覆盖。通过`GetPlayerMappableKeySettings()`和`GetMappingName()`联系他们。
+[DataAsset] 每个`FEnhancedActionKeyMapping`携带`Action`，`Key`，每个映射`Triggers`，`Modifiers`，一个`SettingBehavior`（`EPlayerMappableKeySettingBehaviors`：`InheritSettingsFromAction`， `OverrideSettings`、`IgnoreSettings`）和可选的`PlayerMappableKeySettings`覆盖。通过`GetPlayerMappableKeySettings()`和`GetMappingName()`联系他们。
 
 <a id="binding-actions-in-c"></a>
-## C++ 中的绑定操作
+## [Code] C++ 中的绑定操作
 
 ```cpp
 // MyCharacter.h
@@ -227,7 +227,7 @@ EIC->ClearBindingsForObject(this);           // every binding owned by this obje
 | `Canceled` | `1 << 3` |进行中→无 |触发条件满足前释放 |
 | `Completed` | `1 << 4` |触发→无|触发后释放；停止连续动作|
 
-当`Started`发生在同一个tick上时，`Started`总是在`Triggered`之前触发。 `Completed` **不会**在操作报告中的任何触发器触发时触发 `Ongoing` — 如果您需要可靠地同时按下和释放，则将按下和释放分为两个操作。
+当`Started`发生在同一个tick上时，`Started`总是在`Triggered`之前触发。 `Completed` **不会**在操作报告中的任何触发器触发时触发 `Ongoing` — 如果您需要可靠地同时按下和释放，则[DataAsset] 将按下和释放分为两个操作。
 
 <a id="built-in-triggers"></a>
 ## 内置触发器
@@ -267,14 +267,14 @@ EIC->ClearBindingsForObject(this);           // every binding owned by this obje
 | `UInputModifierFOVScaling` | FOV 缩放 |通过相机FOV进行缩放，以在变焦过程中保持恒定的角速度|
 | `UInputModifierToWorldSpace` |前往世界太空 | 2D 轴 → 世界空间 |
 
-**WASD → Axis2D**（操作上的`AccumulationBehavior = Cumulative`）：
-- `W`: `Swizzle Input Axis Values (YXZ)` → Y = +1
-- `S`: `Swizzle Input Axis Values (YXZ)` + `Negate (bY)` → Y = −1
-- `D`：无 → X = +1
-- `A`: `Negate (bX)` → X = −1
+[DataAsset] **WASD → Axis2D**（操作上的`AccumulationBehavior = Cumulative`）：
+- [DataAsset] `W`: `Swizzle Input Axis Values (YXZ)` → Y = +1
+- [DataAsset] `S`: `Swizzle Input Axis Values (YXZ)` + `Negate (bY)` → Y = −1
+- [DataAsset] `D`：无 → X = +1
+- [DataAsset] `A`: `Negate (bX)` → X = −1
 
-**游戏手柄摇杆**：每个摇杆映射上都有`Dead Zone (Radial, LowerThreshold = 0.2)`。
-**鼠标查看**：在映射上`Scalar(0.4, 0.4, 1.0)`，然后`Smooth`，然后`FOV Scaling`。
+[DataAsset] **游戏手柄摇杆**：每个摇杆映射上都有`Dead Zone (Radial, LowerThreshold = 0.2)`。
+[DataAsset] **鼠标查看**：在映射上`Scalar(0.4, 0.4, 1.0)`，然后`Smooth`，然后`FOV Scaling`。
 
 <a id="mapping-contexts-and-priority"></a>
 ## 映射上下文和优先级
@@ -298,9 +298,9 @@ const FInputActionValue Current = Subsystem->GetPlayerInput()->GetActionValue(Mo
 
 `FModifyContextOptions` 默认：`bIgnoreAllPressedKeysUntilRelease = true`、`bForceImmediately = false`、`bNotifyUserSettings = false`。第一个已经抑制了跨上下文切换的按键的幽灵输入——不要明确地设置它，认为它是选择加入的；仅当您故意希望将保留的密钥带入新上下文时，才将其设置为`false`。
 
-`UInputAction`（默认）上的`bConsumeInput = true`表示映射相同物理键的较高优先级上下文会阻止该键的每个较低优先级绑定。使用优先级加上 `bConsumeInput` 来保持模式分开 - 消耗车辆上下文的空格键会在驾驶时停止角色的跳跃动作射击。
+`UInputAction`（默认）上的`bConsumeInput = true`表示映射相同物理键的较高优先级上下文会阻止该键的每个较低优先级绑定。[DataAsset] 使用优先级加上 `bConsumeInput` 来保持模式分开 - 消耗车辆上下文的空格键会在驾驶时停止角色的跳跃动作射击。
 
-IMC 上的 `RegistrationTrackingMode`：`Untracked`（无论添加计数如何，第一个 `RemoveMappingContext` 获胜）或 `CountRegistrations`（保持应用状态，直到删除次数与添加次数相同 — 当多个系统共享一个 IMC 时使用它）。
+[DataAsset] IMC 上的 `RegistrationTrackingMode`：`Untracked`（无论添加计数如何，第一个 `RemoveMappingContext` 获胜）或 `CountRegistrations`（保持应用状态，直到删除次数与添加次数相同 — 当多个系统共享一个 IMC 时使用它）。
 
 每个本地玩家都拥有一个单独的`UEnhancedInputLocalPlayerSubsystem`，因此分屏上下文永远不会在玩家之间泄漏。使用 `ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(LocalPlayer)` 或 `ULocalPlayer::GetSubsystemFromController<UEnhancedInputLocalPlayerSubsystem>(PlayerController)` 获取特定玩家的子系统。使用 `InjectInputForAction(Action, RawValue, Modifiers, Triggers)` 或 `InjectInputVectorForAction(Action, Value, Modifiers, Triggers)` 模拟无设备的输入。
 
@@ -310,7 +310,7 @@ IMC 上的 `RegistrationTrackingMode`：`Untracked`（无论添加计数如何�
 在游戏标签状态上控制整个映射上下文，而不是添加和删除它们。需要 `UEnhancedInputDeveloperSettings` 上的 `bEnableInputModeFiltering`。
 
 - 子系统保存当前模式：`GetInputMode()`、`SetInputMode(Tags, Options)`、`AppendTagsToInputMode`、`AddTagToInputMode`、`RemoveTagsFromInputMode`、`RemoveTagFromInputMode` — 全部采用可选的`FModifyContextOptions`。
-- 每个`UInputMappingContext`通过`InputModeFilterOptions`选择如何匹配：`UseProjectDefaultQuery`（项目的`DefaultMappingContextInputModeQuery`），`UseCustomQuery`（IMC自己的`InputModeQueryOverride`），或`DoNotFilter`。
+- [DataAsset] 每个`UInputMappingContext`通过`InputModeFilterOptions`选择如何匹配：`UseProjectDefaultQuery`（项目的`DefaultMappingContextInputModeQuery`），`UseCustomQuery`（IMC自己的`InputModeQueryOverride`），或`DoNotFilter`。
 - `UEnhancedInputDeveloperSettings::DefaultInputMode` 在每个新`UEnhancedPlayerInput` 上播种该模式。
 - 查询失败的上下文保持注册状态，但停止生成输入，因此优先级和注册计数保持不变。
 
@@ -353,10 +353,10 @@ void UMyRebindWidget::RebindKey(FName MappingName, const FKey& NewKey)
 
 使用 `RegisterInputMappingContext(IMC)` 注册任何 IMC 设置 UI 必须列出的设置（即使是从未添加到子系统中的设置）；使用 `bNotifyUserSettings = true` 添加上下文即可为您完成。使用`FindMappingsInRow(MappingName)`和`FindCurrentMappingForSlot(MappingName, Slot)`读回映射，使用`ResetAllPlayerKeysInRow`或`ResetKeyProfileIdToDefault`重置，并使用`SaveSettings()`/`AsyncSaveSettings()`保留。配置文件标识符是 `FString`，而不是 `FGameplayTag` — `ProfileIdString`、`GetProfileIdString()`、`GetActiveKeyProfileId()`、`GetKeyProfileWithId()`、`SetActiveKeyProfile()`。
 
-仅当操作或映射携带 `UPlayerMappableKeySettings`（`Name`、`DisplayName`、`DisplayCategory`、`Metadata`、`SupportedKeyProfileIds`）时，才可重新绑定 — 无论是在`UInputAction` 上还是在`FEnhancedActionKeyMapping` 与 `SettingBehavior = OverrideSettings`。完整的API和结构表：[references/input-action-reference.md](references/input-action-reference.md)。
+[DataAsset] 仅当操作或映射携带 `UPlayerMappableKeySettings`（`Name`、`DisplayName`、`DisplayCategory`、`Metadata`、`SupportedKeyProfileIds`）时，才可重新绑定 — 无论是在`UInputAction` 上还是在`FEnhancedActionKeyMapping` 与 `SettingBehavior = OverrideSettings`。完整的API和结构表：[references/input-action-reference.md](references/input-action-reference.md)。
 
 <a id="input-without-a-playercontroller"></a>
-## 没有 PlayerController 时的输入
+## [Code] 没有 PlayerController 时的输入
 
 `UEnhancedInputWorldSubsystem`（5.8 中的实验）让永远不会被附身的 Actor 接收输入委托。使用`UEnhancedInputDeveloperSettings`中的`bEnableWorldSubsystem`启用它。
 
@@ -388,17 +388,17 @@ void AMyDoor::BeginPlay()
 }
 ```
 
-将每个 `AddActorInputComponent` 与 `EndPlay` 上的 `RemoveActorInputComponent` 配对。该子系统实现与本地播放器相同的 `IEnhancedInputSubsystemInterface`，因此 `AddMappingContext`、`InjectInputForAction` 和朋友的行为相同 - 但它没有用户设置，也没有本地播放器。
+[Code] 将每个 `AddActorInputComponent` 与 `EndPlay` 上的 `RemoveActorInputComponent` 配对。该子系统实现与本地播放器相同的 `IEnhancedInputSubsystemInterface`，因此 `AddMappingContext`、`InjectInputForAction` 和朋友的行为相同 - 但它没有用户设置，也没有本地播放器。
 
 <a id="per-platform-input-data"></a>
-## 每个平台的输入数据
+## [DataAsset] 每个平台的输入数据
 
-`UEnhancedInputPlatformSettings`（`UPlatformSettings`，`UEnhancedInputPlatformSettings::Get()`）保存由`UEnhancedInputPlatformData`子类组成的`InputData`数组。每个都定义了`MappingContextRedirects`，一个`TMap`在该平台上将一个`UInputMappingContext`交换为另一个； `GetContextRedirect(Context)` 返回替换品或原件。使用它来替换触摸或控制台上下文，而无需在游戏代码中进行分支。调用`Get()`需要Build.cs中的`DeveloperSettings`（它内联`UPlatformSettingsManager`调用）。
+`UEnhancedInputPlatformSettings`（`UPlatformSettings`，`UEnhancedInputPlatformSettings::Get()`）保存由`UEnhancedInputPlatformData`子类组成的`InputData`数组。[DataAsset] 每个都定义了`MappingContextRedirects`，一个`TMap`在该平台上将一个`UInputMappingContext`交换为另一个； `GetContextRedirect(Context)` 返回替换品或原件。使用它来替换触摸或控制台上下文，而无需在游戏代码中进行分支。调用`Get()`需要Build.cs中的`DeveloperSettings`（它内联`UPlatformSettingsManager`调用）。
 
 <a id="custom-triggers"></a>
-## 自定义触发器
+## [Code] 自定义触发器
 
-子类`UInputTrigger`并覆盖`UpdateState_Implementation`，返回`ETriggerState::None`、`Ongoing`或`Triggered`。
+[Code] 子类`UInputTrigger`并覆盖`UpdateState_Implementation`，返回`ETriggerState::None`、`Ongoing`或`Triggered`。
 
 ```cpp
 // MyDoubleClickTrigger.h
@@ -455,25 +455,25 @@ private:
 #undef UE_API
 ```
 
-`IsActuated(Value)` 是 `Value.GetMagnitudeSq() >= ActuationThreshold * ActuationThreshold`。对于基于时间的触发器，源自`UInputTriggerTimedBase`，在启动时转换为`Ongoing`，并为您提供`HeldDuration`加上`CalculateHeldDuration(PlayerInput, DeltaTime)`和`bAffectedByTimeDilation`。对于拦截器覆盖`IsBlocking(const ETriggerState State) const`，对于调试HUD覆盖`GetDebugState() const`。如果您的触发器在映射重建过程中保持状态，请覆盖`ReceiveTriggerReinstanced_Implementation(const UInputTrigger* OldTrigger)`并调用`Super`。
+`IsActuated(Value)` 是 `Value.GetMagnitudeSq() >= ActuationThreshold * ActuationThreshold`。[Code] 对于基于时间的触发器，源自`UInputTriggerTimedBase`，在启动时转换为`Ongoing`，并为您提供`HeldDuration`加上`CalculateHeldDuration(PlayerInput, DeltaTime)`和`bAffectedByTimeDilation`。[Code] 对于拦截器覆盖`IsBlocking(const ETriggerState State) const`，对于调试HUD覆盖`GetDebugState() const`。[Code] 如果您的触发器在映射重建过程中保持状态，请覆盖`ReceiveTriggerReinstanced_Implementation(const UInputTrigger* OldTrigger)`并调用`Super`。
 
 <a id="custom-modifiers"></a>
-## 自定义修饰符
+## [Code] 自定义修饰符
 
-子类`UInputModifier`并覆盖：
+[Code] 子类`UInputModifier`并覆盖：
 ```cpp
 virtual FInputActionValue ModifyRaw_Implementation(
 	const UEnhancedPlayerInput* PlayerInput, FInputActionValue CurrentValue, float DeltaTime) override;
 ```
 
-返回的值在进一步处理之前被转换回操作的 `ValueType`，因此您可以在内部返回任何形状 - `FInputActionValue(CurrentValue.GetValueType(), Vector)` 保留它。覆盖 `GetVisualizationColor_Implementation(FInputActionValue SampleValue, FInputActionValue FinalValue) const` 来控制调试覆盖颜色。工作示例：[references/input-action-reference.md](references/input-action-reference.md)。
+返回的值在进一步处理之前被转换回操作的 `ValueType`，因此您可以在内部返回任何形状 - `FInputActionValue(CurrentValue.GetValueType(), Vector)` 保留它。[Code] 覆盖 `GetVisualizationColor_Implementation(FInputActionValue SampleValue, FInputActionValue FinalValue) const` 来控制调试覆盖颜色。工作示例：[references/input-action-reference.md](references/input-action-reference.md)。
 
 <a id="ui-input-mode"></a>
 ## UI 输入模式
 
 如果没有CommonUI，请使用`SetInputMode(FInputModeUIOnly())`、`SetInputMode(FInputModeGameAndUI())` 或`SetInputMode(FInputModeGameOnly())` 在PlayerController 上切换模式。
 
-CommonUI 通过 `UCommonActivatableWidget` 堆栈路由输入并删除大多数手动 `SetInputMode` 调用。增强输入和通用输入是统一的：打开`UCommonInputSettings::bEnableEnhancedInputSupport`（项目设置 → 游戏 → 通用输入；需要重新启动），CommonUI 的单击和后退操作将变为 `UInputAction` 资产 — `UCommonUIInputData::EnhancedInputClickAction` 和 `EnhancedInputBackAction` — 而不是数据表行。小部件堆栈、可激活小部件和输入配置属于`ue-ui-umg-slate`。
+CommonUI 通过 `UCommonActivatableWidget` 堆栈路由输入并删除大多数手动 `SetInputMode` 调用。增强输入和通用输入是统一的：打开`UCommonInputSettings::bEnableEnhancedInputSupport`（项目设置 → 游戏 → 通用输入；需要重新启动），[DataAsset] CommonUI 的单击和后退操作将变为 `UInputAction` 资产 — `UCommonUIInputData::EnhancedInputClickAction` 和 `EnhancedInputBackAction` — 而不是数据表行。小部件堆栈、可激活小部件和输入配置属于`ue-ui-umg-slate`。
 
 <a id="debugging"></a>
 ## 调试
@@ -500,17 +500,17 @@ CommonUI 通过 `UCommonActivatableWidget` 堆栈路由输入并删除大多数�
 <a id="common-mistakes"></a>
 ## 常见错误
 
-**在`SetupPlayerInputComponent`中添加映射上下文：**该调用可以在控制器和本地播放器解析之前运行。在 `BeginPlay`、`OnPossess`/`PossessedBy` 或 `PlayerControllerChanged` 处理程序中添加上下文。
+[Code] **在`SetupPlayerInputComponent`中添加映射上下文：**该调用可以在控制器和本地播放器解析之前运行。在 `BeginPlay`、`OnPossess`/`PossessedBy` 或 `PlayerControllerChanged` 处理程序中添加上下文。
 
 **设置`bIgnoreAllPressedKeysUntilRelease = true`“安全”：**它已经是`FModifyContextOptions`上的默认值。只需触摸即可设置`false`。
 
 **按下按钮时绑定 `Triggered`：** `Triggered` 触发每个活动帧。使用`Started`按下一次，使用`Completed`释放。
 
-**期望 `Completed` 与 `Ongoing` 并列：** `Completed` 在触发器报告 `Ongoing` 的任何刻度上被抑制。分为两个具有各自触发器的操作。
+[DataAsset] **期望 `Completed` 与 `Ongoing` 并列：** `Completed` 在触发器报告 `Ongoing` 的任何刻度上被抑制。分为两个具有各自触发器的操作。
 
-**摇杆上没有死区：**模拟摇杆处于非零状态。将 `Dead Zone (Radial)` 添加到每个棒映射中。
+[DataAsset] **摇杆上没有死区：**模拟摇杆处于非零状态。将 `Dead Zone (Radial)` 添加到每个棒映射中。
 
-**缺少 WASD 的 swizzle：** 键盘按键在 X 上产生 1D 值。如果 W 和 S 上没有 `Swizzle Input Axis Values (YXZ)`，前进/后退永远不会到达 `Axis2D` 操作的 Y 分量。
+[DataAsset] **缺少 WASD 的 swizzle：** 键盘按键在 X 上产生 1D 值。如果 W 和 S 上没有 `Swizzle Input Axis Values (YXZ)`，前进/后退永远不会到达 `Axis2D` 操作的 Y 分量。
 
 **调用 `MapKey`/`UnmapKey` 进行玩家重新绑定：** 这些会改变 IMC 资源，并且是编辑器/配置助手。请改用 `UEnhancedInputUserSettings::MapPlayerKey`，并在添加要在重新绑定 UI 中列出的上下文时传递 `bNotifyUserSettings = true`。
 

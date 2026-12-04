@@ -1,6 +1,6 @@
 ---
 name: ue-mover
-description: "在编写或调试基于Mover插件构建的运动时使用：自定义移动模式、分层运动、移动修饰器、即时效果、模式转换、输入生成或Mover pawn 的回滚网络。当用户提及 'Mover plugin'、'MoverComponent'、'CharacterMoverComponent'、'UBaseMovementMode'、'FLayeredMoveBase'、'FMoverSyncState'、'FMoverInputCmdContext'、'FProposedMove' 时也可使用， 'ProduceInput'、'QueueNextMode'、'QueueLayeredMove'、'MovementModifier'、'InstantMovementEffect'、'ChaosMover'、'NetworkPrediction backend'或'MoverExamples'。 UCharacterMovementComponent，参见ue-character-movement；有关复制机制，请参阅ue-networking-replication。"
+description: "在编写或调试基于Mover插件构建的运动时使用：[Code] 自定义移动模式、分层运动、移动修饰器、即时效果、[Code] 模式转换、[Code] 输入生成或Mover pawn 的回滚网络。当用户提及 'Mover plugin'、'MoverComponent'、'CharacterMoverComponent'、'UBaseMovementMode'、'FLayeredMoveBase'、'FMoverSyncState'、'FMoverInputCmdContext'、'FProposedMove' 时也可使用， 'ProduceInput'、'QueueNextMode'、'QueueLayeredMove'、'MovementModifier'、'InstantMovementEffect'、'ChaosMover'、'NetworkPrediction backend'或'MoverExamples'。 UCharacterMovementComponent，参见ue-character-movement；有关复制机制，请参阅ue-networking-replication。"
 metadata:
   version: "2.0.0"
   engine: "5.8"
@@ -26,12 +26,12 @@ Mover 是 Epic 的模块化运动系统，作为 `Mover` 插件提供（5.8 中�
 | 启用插件，Build.cs，项目设置 | [设置](#setup) |
 | 组件、模式图、共享设置，什么拥有什么 | [架构](#architecture) |
 | 模拟 Tick、子步骤、混合 | [Tick 流程](#tick-flow) |
-| 步行/攀爬/滑行/滑索——一种新的运动类型 | [移动模式](#movement-modes) |
+| [Code] 步行/攀爬/滑行/滑索——一种新的运动类型 | [移动模式](#movement-modes) |
 | 冲刺、发射、击退、归航、根运动 | [分层移动](#layered-moves) |
 | 蹲伏、站姿、设置交换 | [运动修饰符](#movement-modifiers) |
 | 传送、一击脉冲、强制模式变更 | [即时运动效果](#instant-movement-effects) |
-| 自动模式切换规则| [过渡](#transitions) |
-| 将增强输入转换为Mover输入cmd | [输入生成](#input-production) |
+| [Code] 自动模式切换规则| [过渡](#transitions) |
+| [Code] 将增强输入转换为Mover输入cmd | [输入生成](#input-production) |
 | 自定义每帧数据、位置、速度、持久性 | [输入和同步状态](#input-and-sync-state) |
 | 后端、回滚、重新模拟，什么必须复制 | [后端和网络](#backends-and-networking) |
 | 读取速度/模式、绑定委托、游戏标签 | [读取状态与事件](#reading-state-and-events) |
@@ -79,7 +79,7 @@ PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engi
 | `SimulatedProxyNetworkLOD` | `ENetworkLOD::Interpolated` |其他玩家的Pawn前瞻预测很差 |
 | `bEnableFixedTickSmoothing` | `true` |固定模拟速率与可变渲染速率 |
 
-打开平滑后，将组件的 `SmoothingMode` 设置为 `EMoverSmoothingMode::VisualComponentOffset`（默认值）。单人游戏：使用`ENetworkPredictionTickingPolicy::Independent`，或通过将`BackendClass`设置为`UMoverStandaloneLiaisonComponent`来完全放弃网络预测。
+打开平滑后，[DataAsset] 将组件的 `SmoothingMode` 设置为 `EMoverSmoothingMode::VisualComponentOffset`（默认值）。单人游戏：使用`ENetworkPredictionTickingPolicy::Independent`，或通过[DataAsset] 将`BackendClass`设置为`UMoverStandaloneLiaisonComponent`来完全放弃网络预测。
 
 <a id="architecture"></a>
 ## 架构
@@ -124,9 +124,9 @@ const UCommonLegacyMovementSettings* Settings = GetMoverComponent()->FindSharedS
 3. **ApplyState** — 联络员呼叫`FinalizeFrame(SyncState, AuxState)`（或`FinalizeUnchangedFrame()`），这会移动Actor并发射`OnPostFinalize`。
 
 <a id="movement-modes"></a>
-## 移动模式
+## [Code] 移动模式
 
-`UBaseMovementMode` 是 `UCLASS(MinimalAPI, Abstract, Blueprintable, BlueprintType, EditInlineNew, DefaultToInstanced)`。逐字覆盖这些：
+`UBaseMovementMode` 是 `UCLASS(MinimalAPI, Abstract, Blueprintable, BlueprintType, EditInlineNew, DefaultToInstanced)`。[Code] 逐字覆盖这些：
 
 ```cpp
 virtual void OnRegistered(const FName ModeName, const FMoverSimContext& SimContext) override;
@@ -137,7 +137,7 @@ virtual void GenerateMove_Implementation(const FMoverSimContext& SimContext, con
 virtual void SimulationTick_Implementation(const FSimulationTickParams& Params, FMoverTickEndData& OutputState) override;
 ```
 
-`GenerateMove` 是 `const` 并决定需要*什么*运动； `SimulationTick` 执行它（扫地、地板检查）并写入结尾`FMoverDefaultSyncState`。在 `OnRegistered`、`OnUnregistered`、`Activate` 和 `Deactivate` 上调用 `Super::` — 基本实现管理拥有的转换并触发 Blueprint 事件。仅当 `GenerateMove`/`SimulationTick` 未触及任何场景组件或其他游戏线程状态时才设置 `bSupportsAsync = true`。
+`GenerateMove` 是 `const` 并决定需要*什么*运动； `SimulationTick` 执行它（扫地、地板检查）并写入结尾`FMoverDefaultSyncState`。[Code] 在 `OnRegistered`、`OnUnregistered`、`Activate` 和 `Deactivate` 上调用 `Super::` — 基本实现管理拥有的转换并触发 Blueprint 事件。仅当 `GenerateMove`/`SimulationTick` 未触及任何场景组件或其他游戏线程状态时才设置 `bSupportsAsync = true`。
 
 默认设置：`UWalkingMode`、`UFallingMode`、`UFlyingMode`、`USwimmingMode`、`UNavWalkingMode`，以及异步变体`UAsyncWalkingMode`、`UAsyncFallingMode`、`UAsyncFlyingMode`、 `UAsyncNavWalkingMode` 和简化版 `USimpleWalkingMode`、`USimpleFlyingMode`、`USimpleSpringWalkingMode`、`USmoothWalkingMode`。默认模式名称为`DefaultModeNames::Walking`、`::Falling`、`::Flying`、`::Swimming`。完整目录位于[mover-reference.md](references/mover-reference.md)。
 
@@ -240,12 +240,12 @@ static void MyQueueTeleport(UMoverComponent& MoverComp, const FVector& Destinati
 <a id="transitions"></a>
 ## 过渡
 
-`UBaseMovementModeTransition` 从状态决定模式改变。覆盖`virtual FTransitionEvalResult Evaluate_Implementation(const FSimulationTickParams& Params) const override;`（返回`FTransitionEvalResult(NextModeName)`或`FTransitionEvalResult::NoTransition`）和`virtual void Trigger_Implementation(const FSimulationTickParams& Params) override;`以获得副作用。将其放入模式的 `Transitions` 数组中以进行模式范围的检查，或将其放入组件的数组中以进行全局检查； `bAllowModeReentry` 和 `bFirstSubStepOnly` 控制重入和子步范围。转换是可选的 - `QueueNextMode`、`FProposedMove::PreferredMode` 和 `FMovementModeTickEndState::NextModeName` 也可以更改模式。
+`UBaseMovementModeTransition` 从状态决定模式改变。[Code] 覆盖`virtual FTransitionEvalResult Evaluate_Implementation(const FSimulationTickParams& Params) const override;`（返回`FTransitionEvalResult(NextModeName)`或`FTransitionEvalResult::NoTransition`）和`virtual void Trigger_Implementation(const FSimulationTickParams& Params) override;`以获得副作用。[DataAsset] 将其放入模式的 `Transitions` 数组中以进行模式范围的检查，或将其放入组件的数组中以进行全局检查； `bAllowModeReentry` 和 `bFirstSubStepOnly` 控制重入和子步范围。转换是可选的 - `QueueNextMode`、`FProposedMove::PreferredMode` 和 `FMovementModeTickEndState::NextModeName` 也可以更改模式。
 
 <a id="input-production"></a>
-## 输入生成
+## [Code] 输入生成
 
-Mover 不读取增强输入。在游戏线程上缓存输入，然后在`ProduceInput`内翻译它：
+[Code] Mover 不读取增强输入。在游戏线程上缓存输入，然后在`ProduceInput`内翻译它：
 
 ```cpp
 // AMyMoverPawn : public APawn, public IMoverInputProducerInterface.
@@ -300,7 +300,7 @@ void UMyClimbingMode::SimulationTick_Implementation(const FSimulationTickParams&
 <a id="backends-and-networking"></a>
 ## 后端和网络
 
-`IMoverBackendLiaisonInterface` (`Backends/MoverBackendLiaison.h`) 是合约：`GetCurrentSimTimeMs()`、`GetCurrentSimFrame()`、`IsAsync()`、`IsFixedDt()`、`ShouldResim()`、挂起/呈现同步状态访问器，以及`OnSimulationRollback(NewSyncState, NewBaseTimeStep, PreRollbackTimeStep)`。在`UMoverComponent::BackendClass`上设置实现组件类。
+`IMoverBackendLiaisonInterface` (`Backends/MoverBackendLiaison.h`) 是合约：`GetCurrentSimTimeMs()`、`GetCurrentSimFrame()`、`IsAsync()`、`IsFixedDt()`、`ShouldResim()`、挂起/呈现同步状态访问器，以及`OnSimulationRollback(NewSyncState, NewBaseTimeStep, PreRollbackTimeStep)`。[DataAsset] 在`UMoverComponent::BackendClass`上设置实现组件类。
 
 | 后端 |用于|笔记|
 |---|---|---|
@@ -312,9 +312,9 @@ void UMyClimbingMode::SimulationTick_Implementation(const FSimulationTickParams&
 
 对您的代码的影响：
 
-- 模拟读取下一帧的所有内容都必须处于同步状态（或辅助状态）并且必须`NetSerialize`。缓存在模式对象上的状态、跳过`NetSerialize`中字段的分层移动或黑板数据在回滚时不会恢复。
-- `GenerateMove` / `SimulationTick` / `ApplyMovementEffect` 在重新模拟期间重新运行。保持它们的确定性：没有种子状态的 RNG、没有生成、没有一次性音频或视觉特效。使用`FMoverTimeStep::bIsResimulating`和`FMoverEventContext::bIsCausedByRollback`来控制装饰工作。
-- `ProduceInput` **不会**在 resim 上重新运行，并且仅在控制实例上运行 - 瞄准辅助和锁定属于那里，运动逻辑不属于那里。
+- [Code] 模拟读取下一帧的所有内容都必须处于同步状态（或辅助状态）并且必须`NetSerialize`。缓存在模式对象上的状态、跳过`NetSerialize`中字段的分层移动或黑板数据在回滚时不会恢复。
+- [Code] `GenerateMove` / `SimulationTick` / `ApplyMovementEffect` 在重新模拟期间重新运行。保持它们的确定性：没有种子状态的 RNG、没有生成、没有一次性音频或视觉特效。使用`FMoverTimeStep::bIsResimulating`和`FMoverEventContext::bIsCausedByRollback`来控制装饰工作。
+- [Code] `ProduceInput` **不会**在 resim 上重新运行，并且仅在控制实例上运行 - 瞄准辅助和锁定属于那里，运动逻辑不属于那里。
 - 模拟代理：首选`ENetworkLOD::Interpolated`；其他玩家的前向预测会错误预测方向变化和跳跃。
 - Mover没有解决GAS/运动同步； GAS仍然独立复制。
 
@@ -380,9 +380,9 @@ static void MyReadMoverState(const UMoverComponent& MoverComp)
 <a id="common-mistakes"></a>
 ## 常见错误
 
-**在模式对象上存储每帧状态：** 模式是共享实例`UObject`，而不是每帧存储。用 `SimulationTick` 编写的成员永远不会回滚，因此它会在延迟下默默地取消同步。将其放入`FMoverSyncState`内的`FMoverDataStructBase`并将类型添加到`PersistentSyncStateDataTypes`。
+[Code] **在模式对象上存储每帧状态：** 模式是共享实例`UObject`，而不是每帧存储。用 `SimulationTick` 编写的成员永远不会回滚，因此它会在延迟下默默地取消同步。将其放入`FMoverSyncState`内的`FMoverDataStructBase`并将类型添加到`PersistentSyncStateDataTypes`。
 
-**忘记后端：** `UMoverComponent` 没有 `TickComponent` 驱动的更新。由于没有将 `BackendClass` 设置为实现 `IMoverBackendLiaisonInterface` 的组件，并且对于网络预测联络，启用了 `NetworkPrediction` 插件 - Actor根本不会移动。
+**忘记后端：** `UMoverComponent` 没有 `TickComponent` 驱动的更新。由于没有[DataAsset] 将 `BackendClass` 设置为实现 `IMoverBackendLiaisonInterface` 的组件，并且对于网络预测联络，启用了 `NetworkPrediction` 插件 - Actor根本不会移动。
 
 **在一个 pawn 上混合 CMC 和 Mover：** 争夺同一根的两个组件会产生抖动和校正。选择一个； `UMoverComponent` 不需要 `ACharacter`。
 
@@ -408,7 +408,7 @@ static void MyStartFlyingJump(UMoverComponent& MoverComp)
 
 **期望立即模式更改：** `QueueNextMode` 在下一个模拟帧上生效，而不是在调用帧上生效。使用 `GetNextMovementModeName()` 回读，而不是 `GetMovementModeName()`。
 
-**在模拟中生成或播放效果：**模式和分层移动代码在重新模拟期间重新运行。在`!TimeStep.bIsResimulating`上进行美化工作，或者从`OnPostFinalize`/`OnMovementModeChanged`开始进行。
+[Code] **在模拟中生成或播放效果：**模式和分层移动代码在重新模拟期间重新运行。在`!TimeStep.bIsResimulating`上进行美化工作，或者从`OnPostFinalize`/`OnMovementModeChanged`开始进行。
 
 **相同类型的两个修饰符：** Mover 每种类型仅保留一个，因为默认 `Matches` 比较结构类型。如果您需要多个字段，请使用 `NetSerialize` 也写入的字段覆盖 `Matches`。
 

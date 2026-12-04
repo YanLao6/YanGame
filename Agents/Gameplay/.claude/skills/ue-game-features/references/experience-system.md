@@ -16,16 +16,16 @@
 ## 扫描路径归属
 
 - 项目核心资产的扫描路径保留在 `Config/DefaultGame.ini` 的 `[/Script/Engine.AssetManagerSettings]`。当前配置包含 `/YanGameCore/Experiences/ExperienceDefinitions`、`/YanGameCore/Experiences/ActionSets`、`/YanGameCore/Experiences/UserFacingExperiences`，以及核心前端 Experience 路径。修改前核对实时配置。
-- `Plugins/GameFeatures/<Feature>/Content` 内的 Experience、ActionSet、UserFacingExperience 扫描路径配置在该功能插件的同名 `UGameFeatureData.PrimaryAssetTypesToScan`，路径限制在其插件挂载点。不要为了扫描功能插件资产向项目级 `PrimaryAssetTypesToScan` 添加该插件的目录。
-- 每个实际存在的类型单独配置：`ModularExperienceDefinition` 对应 `/Script/ModularGameplayExperiences.ModularExperienceDefinition`，`bHasBlueprintClasses=true`；`ModularExperienceActionSet` 对应同名项目类，`bHasBlueprintClasses=false`；`ModularUserFacingExperienceDefinition` 对应同名项目类，`bHasBlueprintClasses=false`。均按实际用途检查 `bIsEditorOnly=false`、扫描目录、递归规则与 CookRule。Blueprint 类与数据资产的标志不能互换。
-- 例如 ShinjukuShowdown 的 Experience 在 `/ShinjukuShowdown/Experiences/ExperienceDefinitions`，ActionSet 在 `/ShinjukuShowdown/Experiences/ActionSets`，UserFacingExperience 在 `/ShinjukuShowdown/Experiences/UserFacingExperiences`。这些是磁盘布局推得的目标扫描目录，不能当成已回读的 `UGameFeatureData` 设置。
-- 引擎的 `UGameFeaturesSubsystem::AddGameFeatureToAssetManager` 在功能注册时读取 `GetPrimaryAssetTypesToScan()`，规范路径后调用 `ScanPathsForPrimaryAssets`；注销时对应移除。`FixPluginPackagePath` 只对非有效长包名补插件根路径，因此配置时优先使用明确的 `/插件名/...` 完整包路径。若项目级配置已有同一 PrimaryAssetType，引擎可复用其类型规则，因此新增扫描路径与修改该类型 CookRule 是不同的操作。
+- [DataAsset] `Plugins/GameFeatures/<Feature>/Content` 内的 Experience、ActionSet、UserFacingExperience 扫描路径配置在该功能插件的同名 `UGameFeatureData.PrimaryAssetTypesToScan`，路径限制在其插件挂载点。不要为了扫描功能插件资产向项目级 `PrimaryAssetTypesToScan` 添加该插件的目录。
+- [DataAsset] 每个实际存在的类型单独配置：`ModularExperienceDefinition` 对应 `/Script/ModularGameplayExperiences.ModularExperienceDefinition`，`bHasBlueprintClasses=true`；`ModularExperienceActionSet` 对应同名项目类，`bHasBlueprintClasses=false`；`ModularUserFacingExperienceDefinition` 对应同名项目类，`bHasBlueprintClasses=false`。均按实际用途检查 `bIsEditorOnly=false`、扫描目录、递归规则与 CookRule。Blueprint 类与数据资产的标志不能互换。
+- [DataAsset] 例如 ShinjukuShowdown 的 Experience 在 `/ShinjukuShowdown/Experiences/ExperienceDefinitions`，ActionSet 在 `/ShinjukuShowdown/Experiences/ActionSets`，UserFacingExperience 在 `/ShinjukuShowdown/Experiences/UserFacingExperiences`。这些是磁盘布局推得的目标扫描目录，不能当成已回读的 `UGameFeatureData` 设置。
+- 引擎的 `UGameFeaturesSubsystem::AddGameFeatureToAssetManager` 在功能注册时读取 `GetPrimaryAssetTypesToScan()`，规范路径后调用 `ScanPathsForPrimaryAssets`；注销时对应移除。`FixPluginPackagePath` 只对非有效长包名补插件根路径，因此[DataAsset] 配置时优先使用明确的 `/插件名/...` 完整包路径。若项目级配置已有同一 PrimaryAssetType，引擎可复用其类型规则，因此新增扫描路径与修改该类型 CookRule 是不同的操作。
 
 ## 配置和排错顺序
 
 1. 先确认目标资产的真实类型、插件挂载点和 `UGameFeatureData` 中每个类型的扫描字段。二进制 `.uasset` 的文件名仅能证明文件存在，不能证明资产属性或注册结果。
 2. 确认 GameFeature 达到至少 `Registered`，再检查 `GetPrimaryAssetData(PrimaryAssetId)` 或 `GetPrimaryAssetPath(PrimaryAssetId)` 能否解析。项目代码通过这些 API 选择并加载 Experience；资产存在于磁盘不代表已登记为 PrimaryAsset。
-3. 创建或修改 `UGameFeatureData`、Experience、ActionSet、UserFacingExperience 时，先保存被引用资产，再保存引用方；重新加载或重开后回读资产和 PrimaryAssetId。编辑器同会话写入成功不能证明磁盘持久化。
+3. [DataAsset] 创建或修改 `UGameFeatureData`、Experience、ActionSet、UserFacingExperience 时，先保存被引用资产，再保存引用方；重新加载或重开后回读资产和 PrimaryAssetId。编辑器同会话写入成功不能证明磁盘持久化。
 4. 若加载后仍缺少玩法，核对 `GameFeaturesToEnable`、ActionSet 依赖、Action 的接收 Actor 类、`DefaultPawnData`、输入资产以及实际运行时状态。分别报告静态配置、资产回读和运行验证。
 
 编辑器资产操作遵循本项目授权和 Monolith MCP 的实时 action schema；此文档不要求为修改 skill 启动编辑器或更改资产。

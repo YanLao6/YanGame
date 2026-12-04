@@ -1,6 +1,6 @@
 ---
 name: ue-networking-replication
-description: "在编写多人 C++ 时使用：复制属性、选择 RPC 类型、调整相关性或休眠、注册复制的子对象或打开推送模型或 Iris。当用户提及 'replicate a variable'、'OnRep'、'DOREPLIFETIME'、'GetLifetimeReplicatedProps'、'Server RPC'、'NetMulticast'、'WithValidation'、'COND_OwnerOnly' 时也可使用， 'HasAuthority'、'ENetRole'、'FFastArraySerializer'、'MARK_PROPERTY_DIRTY_FROM_NAME'、'net dormancy'、'replication graph'、'dedicated server' 或 'listen server'。 GAS预测和属性复制，参见ue-gameplay-abilities；对于运动复制和CMC预测，请参阅ue-character-movement。"
+description: "[Code] 在编写多人 C++ 时使用：复制属性、选择 RPC 类型、调整相关性或休眠、注册复制的子对象或打开推送模型或 Iris。当用户提及 'replicate a variable'、'OnRep'、'DOREPLIFETIME'、'GetLifetimeReplicatedProps'、'Server RPC'、'NetMulticast'、'WithValidation'、'COND_OwnerOnly' 时也可使用， 'HasAuthority'、'ENetRole'、'FFastArraySerializer'、'MARK_PROPERTY_DIRTY_FROM_NAME'、'net dormancy'、'replication graph'、'dedicated server' 或 'listen server'。 GAS预测和属性复制，参见ue-gameplay-abilities；对于运动复制和CMC预测，请参阅ue-character-movement。"
 metadata:
   version: "2.0.0"
   engine: "5.8"
@@ -23,7 +23,7 @@ Actor、组件和子对象的服务器权威复制。核心APIs位于`Engine`模
 | 请求是关于…… |前往 |
 |---|---|
 | 权限检查、角色、专用服务器与监听服务器 | [网络角色、网络模式和权限](#net-roles-net-modes-and-authority) |
-| 复制变量，`OnRep_`，`GetLifetimeReplicatedProps` | [属性复制](#property-replication) |
+| [Code] 复制变量，`OnRep_`，`GetLifetimeReplicatedProps` | [属性复制](#property-replication) |
 | 谁收到属性 (`COND_*`) | [生命周期条件](#lifetime-conditions) |
 | 削减每帧比较成本 | [推式模式](#push-model) |
 | 复制数组/清单| [快速数组序列化](#fast-array-serialization) |
@@ -70,7 +70,7 @@ bool IsNetMode(ENetMode Mode) const;
 在侦听服务器上，主机是`ROLE_Authority`*和*本地控制：使用`APawn::IsLocallyControlled()`跳过仅限主机或仅限客户端的路径。
 
 <a id="property-replication"></a>
-## 属性复制
+## [Code] 属性复制
 
 ```cpp
 // MyReplicatedActor.h
@@ -138,11 +138,11 @@ void AMyReplicatedActor::OnRep_Health(float PreviousHealth)
 
 规则：
 
-- `OnRep_` 必须是 `UFUNCTION()`。它的可选单个参数是**前一个**值，并且必须与属性类型匹配。
+- [Code] `OnRep_` 必须是 `UFUNCTION()`。它的可选单个参数是**前一个**值，并且必须与属性类型匹配。
 - 只有权威机构才能写入复制的属性。 `OnRep_` 不会在进行更改的机器上触发。
 - 复制结构内的`UPROPERTY(NotReplicated)`不包括成员。
 - `FVector_NetQuantize` / `_NetQuantize10` / `_NetQuantize100` / `_NetQuantizeNormal` (`Engine/NetSerialization.h`) 剪切世界位置带宽：0、1 和 2 位小数，法线每个分量 16 位。
-- `FRepMovement` (`Engine/Classes/Engine/ReplicatedState.h`) 当`SetReplicateMovement(true)`时携带位置/旋转/速度；覆盖`virtual void OnRep_ReplicatedMovement()`对其进行后处理。 `UCharacterMovementComponent` 复制动作本身 — 请参阅`ue-character-movement`。
+- `FRepMovement` (`Engine/Classes/Engine/ReplicatedState.h`) 当`SetReplicateMovement(true)`时携带位置/旋转/速度；[Code] 覆盖`virtual void OnRep_ReplicatedMovement()`对其进行后处理。 `UCharacterMovementComponent` 复制动作本身 — 请参阅`ue-character-movement`。
 - 在连接的第一组中，每个符合条件的属性都会立即发送。保持初始状态较小并将仅生成数据推到`COND_InitialOnly`后面。
 
 宏（`Net/UnrealNetwork.h`）：`DOREPLIFETIME`、`DOREPLIFETIME_CONDITION`、`DOREPLIFETIME_CONDITION_NOTIFY`、`DOREPLIFETIME_WITH_PARAMS`、`DOREPLIFETIME_WITH_PARAMS_FAST`、`DOREPLIFETIME_WITH_PARAMS_FAST_STATIC_ARRAY`、`DOREPLIFETIME_ACTIVE_OVERRIDE`、 `DOREPLIFETIME_ACTIVE_OVERRIDE_FAST`，`DISABLE_REPLICATED_PROPERTY`。
@@ -195,7 +195,7 @@ MyPlayerController->IncludeInNetConditionGroup(FName("RedTeam"));
 `UE::Net::NetGroupOwner` 和 `UE::Net::NetGroupReplay` 是引擎管理的组；不要向其中添加播放器控制器。 `APlayerController` 还公开了 `RemoveFromNetConditionGroup`、`IsMemberOfNetConditionGroup` 和 `GetNetConditionGroups`。
 
 <a id="push-model"></a>
-## 推式模式
+## [Code] 推式模式
 
 推送模型删除了复制属性的每帧 memcmp：仅当您将其标记为脏时才比较该属性。它与 **经典** 网络驱动程序和 Iris 配合使用 — 它不是 Iris 功能。
 
@@ -231,7 +231,7 @@ void AMyPushActor::ConsumeAmmo(int32 Count)
 - `MARK_PROPERTY_DIRTY_FROM_NAME(ClassName, PropertyName, Object)` 是首选标记。静态数组使用`MARK_PROPERTY_DIRTY_FROM_NAME_STATIC_ARRAY_INDEX(ClassName, PropertyName, ArrayIndex, Object)`或`MARK_PROPERTY_DIRTY_FROM_NAME_STATIC_ARRAY(ClassName, PropertyName, Object)`。
 - 选择加入两次：游戏/服务器中的`bWithPushModel = true;``*.Target.cs`（仅对于编辑器目标，`TargetRules.cs:1524`默认为 true）和`Net.IsPushModelEnabled=1`（默认为 false，`PushModel.cpp:434`）。在两者都打开之前，将像往常一样比较属性。
 - 当 `WITH_PUSH_MODEL` 关闭时，宏不会编译为任何内容，因此代码始终可以安全传送（例外：无推送 `MARK_PROPERTY_DIRTY_FROM_NAME_STATIC_ARRAY` 存根需要 4 个参数，`PushModel.h:489`，因此 3 参数形式无法在那里编译）。
-- 通过引用改变的结构体属性需要一个访问器，在分发引用之前将其标记为脏。
+- [Code] 通过引用改变的结构体属性需要一个访问器，在分发引用之前将其标记为脏。
 - 启用推送模型后，忘记一个标记意味着该属性会默默地停止复制——这是选择加入的主要成本。
 
 <a id="fast-array-serialization"></a>
@@ -267,7 +267,7 @@ void PostReplicatedReceive(const FFastArraySerializer::FPostReplicatedReceivePar
 全面库存实施：[复制模式，模式 3](references/replication-patterns.md)。
 
 <a id="remote-procedure-calls"></a>
-## 远程过程调用
+## [Code] 远程过程调用
 
 `UFUNCTION` 网络说明符 (`UObject/ObjectMacros.h`)：`Server`、`Client`、`NetMulticast`、`Reliable`、`Unreliable`、`WithValidation`、 `BlueprintAuthorityOnly`，`BlueprintCosmetic`。 `Reliable`/`Unreliable` 仅与`Server`、`Client` 或`NetMulticast` 一起有效。
 
@@ -285,12 +285,12 @@ UFUNCTION(NetMulticast, Unreliable)
 void MulticastPlayHitEffect(FVector_NetQuantize ImpactPoint);
 ```
 
-你写了 `_Implementation` 体；对于`WithValidation`，您还可以写入`_Validate`，并且返回`false`会断开呼叫者的连接。
+[Code] 你写了 `_Implementation` 体；对于`WithValidation`，您还可以写入`_Validate`，并且返回`false`会断开呼叫者的连接。
 
 | 规则|详情 |
 |---|---|
 | 所有权|仅当调用客户端通过其 `SetOwner` 链拥有该 actor 时，`Server` RPC 才会路由到其`APlayerController`。无主Actor挂断电话；唯一的痕迹是`LogNet`警告“Actor没有拥有连接......”（`NetDriver.cpp:8274`）。 |
-| 客户RPC目标|需要一个存在拥有连接的Actor； `APlayerController`是可靠的选择。 |
+| [Code] 客户RPC目标|需要一个存在拥有连接的Actor； `APlayerController`是可靠的选择。 |
 | 可靠性| `Reliable`用于状态变化，`Unreliable`用于高频化妆品。不要每个tick发送`Reliable` RPC：一旦通道有超过`RELIABLE_BUFFER`（512，`NetConnection.h:82`）个未确认的可靠束，连接就会通过`ReliableBufferOverflow`（`DataChannel.cpp:1445`）关闭。 |
 | 迟到者 |不重播多播。持久状态属于复制属性。 |
 | 参数|仅限网络可寻址类型。既没有复制也没有稳定命名（资产、类、地图放置的角色）的`UObject*`以`nullptr`的形式到达；传递一个 id 并远程解析。 |
@@ -305,7 +305,7 @@ void MulticastPlayHitEffect(FVector_NetQuantize ImpactPoint);
 Weapon->SetOwner(OwningPlayerController);   // server only; drives RPC routing and COND_OwnerOnly
 ```
 
-`AActor` 上的相关字段和挂钩：
+[Code] `AActor` 上的相关字段和挂钩：
 
 ```cpp
 bAlwaysRelevant = true;       // ignore distance culling
@@ -328,9 +328,9 @@ FlushNetDormancy();                // push one update, then return to dormant
 唤醒的休眠Actor与休眠时保持连接的复制器不同（`DataChannel.cpp:2510-2519`），因此通常只发送更改；频道因相关性而关闭的Actor在重新进入范围时会获得完整的初始束，从而再次触发其`OnRep_`。编写容忍重复的`OnRep_`处理程序。
 
 <a id="subobject-replication"></a>
-## 子对象复制
+## [Code] 子对象复制
 
-`bReplicateUsingRegisteredSubObjectList` 在 5.8 中默认为 **false**（`Engine/Private/Components/ActorComponent.cpp` 中的`GDefaultUseSubObjectReplicationList = false`，项目范围的 CVar `net.SubObjects.DefaultUseSubObjectReplicationList`）。选择参加每个课程，否则您注册的任何内容都不会重复：
+[Code] `bReplicateUsingRegisteredSubObjectList` 在 5.8 中默认为 **false**（`Engine/Private/Components/ActorComponent.cpp` 中的`GDefaultUseSubObjectReplicationList = false`，项目范围的 CVar `net.SubObjects.DefaultUseSubObjectReplicationList`）。选择参加每个课程，否则您注册的任何内容都不会重复：
 
 ```cpp
 AMyQuestActor::AMyQuestActor()
@@ -352,15 +352,15 @@ void TearOffReplicatedSubObjectOnRemotePeers(UObject* SubObject);
 bool IsUsingRegisteredSubObjectList() const;
 ```
 
-`RemoveReplicatedSubObject` 仅停止未来的更新 - 客户端保留其副本。使用`DestroyReplicatedSubObjectOnRemotePeers`远程删除它，或使用`TearOffReplicatedSubObjectOnRemotePeers`留下孤立的本地副本。子对象必须重写`virtual bool IsSupportedForNetworking() const`以返回`true`并声明自己的`GetLifetimeReplicatedProps`。
+`RemoveReplicatedSubObject` 仅停止未来的更新 - 客户端保留其副本。使用`DestroyReplicatedSubObjectOnRemotePeers`远程删除它，或使用`TearOffReplicatedSubObjectOnRemotePeers`留下孤立的本地副本。[Code] 子对象必须重写`virtual bool IsSupportedForNetworking() const`以返回`true`并声明自己的`GetLifetimeReplicatedProps`。
 
-当标志为 false 时，引擎会调用仍然存在的虚拟：
+[Code] 当标志为 false 时，引擎会调用仍然存在的虚拟：
 
 ```cpp
 virtual bool ReplicateSubobjects(class UActorChannel* Channel, class FOutBunch* Bunch, FReplicationFlags* RepFlags) override;
 ```
 
-在其中，转发到`Super::`并调用`Channel->ReplicateSubobject(SubObject, *Bunch, *RepFlags)`。注册子对象：[复制模式，模式 5](references/replication-patterns.md)。
+[Code] 在其中，转发到`Super::`并调用`Channel->ReplicateSubobject(SubObject, *Bunch, *RepFlags)`。注册子对象：[复制模式，模式 5](references/replication-patterns.md)。
 
 <a id="physics-replication"></a>
 ## 物理复制
@@ -383,7 +383,7 @@ Iris 是替代复制后端（插件 `Iris`，5.8 中的 Beta 标志；Epic 的 5
 - 启用`Iris`插件（`EnabledByDefault: false`）并设置运行时开关`net.Iris.UseIrisReplication=1`；它默认为 0，即经典复制系统 (`IrisConfig.cpp:14`)。
 - 属性声明、RPC、条件和推送模型均未更改。 Iris 更改后端，而不是面向游戏的API。
 
-当 Iris 处于活动状态时，Actor 挂钩 (`GameFramework/Actor.h`)：
+[Code] 当 Iris 处于活动状态时，Actor 挂钩 (`GameFramework/Actor.h`)：
 
 ```cpp
 virtual void FillReplicationParams(const FFillReplicationParamsContext& Context, FActorReplicationParams& OutParams) override; // public
@@ -394,7 +394,7 @@ virtual void OnStopReplicationForIris(const FOnStopReplicationParams&) override;
 `UReplicationBridge` 和 `UObjectReplicationBridge` (`Iris/ReplicationSystem/`) 是内部的；游戏代码不应该源自它们。 `UReplicationBridge` 不再具有以前的单独基类；将其视为内部。
 
 <a id="replication-graph"></a>
-## 复制图
+## [Code] 复制图
 
 对于高连接数，请使用 ReplicationGraph 插件（5.8 中的测试版）替换每个连接相关性扫描。 Build.cs模块：`ReplicationGraph`。
 
@@ -452,7 +452,7 @@ const bool bGone = Connection->IsClosingOrClosed();          // USOCK_Closing or
 EConnectionState State = Connection->GetConnectionState();
 ```
 
-优先使用 `AGameModeBase::Logout` 进行断开连接处理，而不是轮询连接状态。
+[Code] 优先使用 `AGameModeBase::Logout` 进行断开连接处理，而不是轮询连接状态。
 
 `APlayerController`仅存在于服务器及其所属客户端上。每个客户需要的数据位于`APawn`、`APlayerState` 或`AGameStateBase` — 请参阅`ue-gameplay-framework`。
 
@@ -464,9 +464,9 @@ EConnectionState State = Connection->GetConnectionState();
 | `NetUpdateFrequency = X;` | `SetNetUpdateFrequency(X)` / `GetNetUpdateFrequency()` | `UE_DEPRECATED(5.5)` 于 `GameFramework/Actor.h` |
 | `MinNetUpdateFrequency = X;` | `SetMinNetUpdateFrequency(X)` / `GetMinNetUpdateFrequency()` | `UE_DEPRECATED(5.5)` 于 `GameFramework/Actor.h` |
 | `NetCullDistanceSquared = X;` | `SetNetCullDistanceSquared(X)` / `GetNetCullDistanceSquared()` | `UE_DEPRECATED(5.5)` 于 `GameFramework/Actor.h` |
-| `virtual void BeginReplication()` | `OnReplicationStartedForIris` 或 `FillReplicationParams` | `UE_DEPRECATED(5.7)` 于 `GameFramework/Actor.h` |
-| `virtual void EndReplication(EEndPlayReason::Type)` | `OnStopReplicationForIris` | `UE_DEPRECATED(5.7)` 于 `GameFramework/Actor.h` |
-| `BeginReplication(const FActorReplicationParams&)` |覆盖`FillReplicationParams`| `UE_DEPRECATED(5.7)` 于 `GameFramework/Actor.h` |
+| [Code] `virtual void BeginReplication()` | `OnReplicationStartedForIris` 或 `FillReplicationParams` | `UE_DEPRECATED(5.7)` 于 `GameFramework/Actor.h` |
+| [Code] `virtual void EndReplication(EEndPlayReason::Type)` | `OnStopReplicationForIris` | `UE_DEPRECATED(5.7)` 于 `GameFramework/Actor.h` |
+| [Code] `BeginReplication(const FActorReplicationParams&)` |覆盖`FillReplicationParams`| `UE_DEPRECATED(5.7)` 于 `GameFramework/Actor.h` |
 | `UNetConnection::GetConnectionId()` | `GetConnectionHandle()` | `UE_DEPRECATED(5.6)` 于 `Engine/NetConnection.h` |
 | `UNetConnection::SetConnectionId()` |无 — 外部代码不得设置它（`SetConnectionHandle()` 受保护，`NetConnection.h:2006`）| `UE_DEPRECATED(5.6)` 于 `Engine/NetConnection.h` |
 | `UNetConnection::GetParentConnectionId()` | `GetConnectionHandle()` | `UE_DEPRECATED(5.6)` 于 `Engine/NetConnection.h` |
@@ -479,25 +479,25 @@ EConnectionState State = Connection->GetConnectionState();
 <a id="common-mistakes"></a>
 ## 常见错误
 
-**假设注册的子对象列表打开：**它默认为 false，因此 `AddReplicatedSubObject` 单独不会复制任何内容。在构造函数中设置`bReplicateUsingRegisteredSubObjectList = true`（或翻转`net.SubObjects.DefaultUseSubObjectReplicationList`）并使用`IsUsingRegisteredSubObjectList()`确认。
+[Code] **假设注册的子对象列表打开：**它默认为 false，因此 `AddReplicatedSubObject` 单独不会复制任何内容。在构造函数中设置`bReplicateUsingRegisteredSubObjectList = true`（或翻转`net.SubObjects.DefaultUseSubObjectReplicationList`）并使用`IsUsingRegisteredSubObjectList()`确认。
 
-**省略 `Super::GetLifetimeReplicatedProps`：** 每个继承的复制属性都会被删除，包括 `AActor` 和 `APawn` 上的引擎状态。始终先致电`Super`。
+[Code] **省略 `Super::GetLifetimeReplicatedProps`：** 每个继承的复制属性都会被删除，包括 `AActor` 和 `APawn` 上的引擎状态。始终先致电`Super`。
 
-**在客户端上改变复制状态：**下一个服务器更新会覆盖它并且不会发生回滚。使用`if (!HasAuthority()) return;`进行防护并应用`OnRep_`中的权威值。
+[Code] **在客户端上改变复制状态：**下一个服务器更新会覆盖它并且不会发生回滚。使用`if (!HasAuthority()) return;`进行防护并应用`OnRep_`中的权威值。
 
-**不带标记的推送模型：**使用 `Params.bIsPushBased = true` 声明且从未标记为脏的属性只会停止复制。每个写入路径都需要`MARK_PROPERTY_DIRTY_FROM_NAME`。
+[Code] **不带标记的推送模型：**使用 `Params.bIsPushBased = true` 声明且从未标记为脏的属性只会停止复制。每个写入路径都需要`MARK_PROPERTY_DIRTY_FROM_NAME`。
 
 **从没有 `MarkArrayDirty()` 的快速阵列中删除：** 删除不会到达客户端。 `MarkItemDirty` 仅涵盖突变。
 
-**使用`NetMulticast`作为持久状态：**迟加入者永远不会收到它。多播适用于一次性修饰；状态属于复制属性。
+[Code] **使用`NetMulticast`作为持久状态：**迟加入者永远不会收到它。多播适用于一次性修饰；状态属于复制属性。
 
 **服务器 RPC 位于无主Actor上：** 呼叫被丢弃，仅显示 `LogNet` 警告。生成后在服务器上调用`SetOwner()`，并保持链完整直到`APlayerController`。
 
-**非`UFUNCTION` `OnRep_`:** UHT 拒绝指向普通成员函数的`ReplicatedUsing`。在其上方声明 `UFUNCTION()`。
+[Code] **非`UFUNCTION` `OnRep_`:** UHT 拒绝指向普通成员函数的`ReplicatedUsing`。在其上方声明 `UFUNCTION()`。
 
-**服务器 RPC 没有 `WithValidation` 会改变状态：** 客户端可以发送任何参数值。在`_Validate`中验证，或者更好的是，发送一个id并查找服务器端的权威数据。
+[Code] **服务器 RPC 没有 `WithValidation` 会改变状态：** 客户端可以发送任何参数值。在`_Validate`中验证，或者更好的是，发送一个id并查找服务器端的权威数据。
 
-**`OnRep_` 非幂等：** 相关性更改重新发送完整状态并重新触发回调。不要将`OnRep_`视为“恰好一次”事件。
+[Code] **`OnRep_` 非幂等：** 相关性更改重新发送完整状态并重新触发回调。不要将`OnRep_`视为“恰好一次”事件。
 
 <a id="related-skills"></a>
 ## 相关技能

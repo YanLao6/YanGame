@@ -225,11 +225,11 @@ TEST_CLASS(FMyNetworkTests, "MyProject.Network")
 
 ---
 
-## Functional Tests — `AFunctionalTest`
+## [Code] Functional Tests — `AFunctionalTest`
 
 Use for: in-world actor behavior, gameplay sequences, screenshot comparison.
 
-**Two-file requirement:** a C++ class AND a test map with the actor placed.
+[Code] **Two-file requirement:** a C++ class AND a test map with the actor placed.
 
 ```cpp
 // MyFunctionalTest.h

@@ -112,22 +112,22 @@ log LogContextualAnim Verbose
 
 ---
 
-## 5. 资产编辑器制作检查清单
+## [DataAsset] 5. 资产编辑器制作检查清单
 
-在 UE 编辑器中创建和配置 `UContextualAnimSceneAsset` 时，按以下顺序逐项核对：
+[DataAsset] 在 UE 编辑器中创建和配置 `UContextualAnimSceneAsset` 时，按以下顺序逐项核对：
 
-1. **创建 `UContextualAnimRolesAsset`**：定义所有 Role 名称、是否 Character 及 `MeshToComponent` 偏移（Humanoid 角色常见 Z = -88, Yaw = -90）。
-2. **创建 `UContextualAnimSceneAsset`**：关联 `RolesAsset`，指定 `PrimaryRole`，并在 `OverridePreviewData` 配置各 Role 的预览骨骼/静态网格或 Actor 蓝图。
-3. **添加 Section 与 AnimSet**：
-   - 每个 Track 填入 **`UAnimMontage`**（不要填 `UAnimSequence`），确认动画已启用 **Root Motion**。
-   - 在视口中拖动各角色调整 `MeshToScene`，使关键接触帧（Sync Frame）完美对齐。
-4. **配置 Warp Points**：
-   - 在 Section 的 `WarpPointDefinitions` 添加 Warp Point（如 `SyncPoint`），选择 `PrimaryActor` / `Socket` / `Custom`。
-   - 在对应角色的蒙太奇时间轴添加 `UAnimNotifyState_MotionWarping`（RootMotionModifier 常用 `SkewWarp`），其 `WarpTargetName` 必须与 `WarpPointDefinitions` 中的名称完全一致。
-5. **配置 Selection Criteria**：
-   - 在 Secondary（或 Primary）Track 的 `SelectionCriteria` 中添加 `TriggerArea` / `Cone` / `Distance` 或自定义条件，并在编辑器视口中开启可视化检查触发区域。
-6. **配置可选增强**：
-   - **动态 IK**：在 `IKTargetParams` 添加 `GoalName`、`BoneName`、`TargetRoleName`、`TargetBoneName`；在蒙太奇上添加 `UAnimNotifyState_IKWindow`（`GoalName` 匹配），并在角色动画蓝图的 IK Rig 节点中接入组件。
-   - **提前退出**：在蒙太奇收尾段添加 `UAnimNotifyState_EarlyOutContextualAnimWindow`。
-   - **碰撞/移动**：配置 `CollisionBehaviors`（如双人贴身动作添加 `IgnoreActorWhenMoving`），检查每条 Track 的 `MovementMode` 和 `bControlCharacterRotation`。
-   - **多阶段预览**：在 `MultiSectionPreviewSequence` 中编排 `Intro -> Loop xN -> Outro` 预览连贯性。
+1. [DataAsset] **创建 `UContextualAnimRolesAsset`**：定义所有 Role 名称、是否 Character 及 `MeshToComponent` 偏移（Humanoid 角色常见 Z = -88, Yaw = -90）。
+2. [DataAsset] **创建 `UContextualAnimSceneAsset`**：关联 `RolesAsset`，指定 `PrimaryRole`，并在 `OverridePreviewData` 配置各 Role 的预览骨骼/静态网格或 Actor 蓝图。
+3. [DataAsset] **添加 Section 与 AnimSet**：
+   - [DataAsset] 每个 Track 填入 **`UAnimMontage`**（不要填 `UAnimSequence`），确认动画已启用 **Root Motion**。
+   - [DataAsset] 在视口中拖动各角色调整 `MeshToScene`，使关键接触帧（Sync Frame）完美对齐。
+4. [DataAsset] **配置 Warp Points**：
+   - [DataAsset] 在 Section 的 `WarpPointDefinitions` 添加 Warp Point（如 `SyncPoint`），选择 `PrimaryActor` / `Socket` / `Custom`。
+   - [DataAsset] 在对应角色的蒙太奇时间轴添加 `UAnimNotifyState_MotionWarping`（RootMotionModifier 常用 `SkewWarp`），其 `WarpTargetName` 必须与 `WarpPointDefinitions` 中的名称完全一致。
+5. [DataAsset] **配置 Selection Criteria**：
+   - [DataAsset] 在 Secondary（或 Primary）Track 的 `SelectionCriteria` 中添加 `TriggerArea` / `Cone` / `Distance` 或自定义条件，并在编辑器视口中开启可视化检查触发区域。
+6. [DataAsset] **配置可选增强**：
+   - [DataAsset] **动态 IK**：在 `IKTargetParams` 添加 `GoalName`、`BoneName`、`TargetRoleName`、`TargetBoneName`；在蒙太奇上添加 `UAnimNotifyState_IKWindow`（`GoalName` 匹配），并在角色动画蓝图的 IK Rig 节点中接入组件。
+   - [DataAsset] **提前退出**：在蒙太奇收尾段添加 `UAnimNotifyState_EarlyOutContextualAnimWindow`。
+   - [DataAsset] **碰撞/移动**：配置 `CollisionBehaviors`（如双人贴身动作添加 `IgnoreActorWhenMoving`），检查每条 Track 的 `MovementMode` 和 `bControlCharacterRotation`。
+   - [DataAsset] **多阶段预览**：在 `MultiSectionPreviewSequence` 中编排 `Intro -> Loop xN -> Outro` 预览连贯性。

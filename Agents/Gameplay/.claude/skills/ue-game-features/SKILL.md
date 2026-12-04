@@ -1,6 +1,6 @@
 ---
 name: ue-game-features
-description: "用于 YanGame 的 GameFeature 插件、UGameFeatureData、ModularExperienceDefinition 与模块化组件的配置、激活和排错，包括功能插件内 Experience 的 PrimaryAssetTypesToScan。"
+description: "用于 YanGame 的 GameFeature 插件、[DataAsset] UGameFeatureData、ModularExperienceDefinition 与模块化组件的配置、激活和排错，包括[DataAsset] 功能插件内 Experience 的 PrimaryAssetTypesToScan。"
 metadata:
   version: "2.1.0"
   engine: "5.8"
@@ -22,16 +22,16 @@ metadata:
 
 | 请求是关于…… |前往 |
 |---|---|
-| 创建功能插件，`.uplugin` 键，文件夹布局，`UGameFeatureData` | [插件布局和描述符](#plugin-layout-and-descriptor) |
+| 创建功能插件，`.uplugin` 键，文件夹布局，[DataAsset] `UGameFeatureData` | [插件布局和描述符](#plugin-layout-and-descriptor) |
 | 在运行时激活或卸载功能，插件URLs，插件状态 | [插件状态和子系统](#plugin-states-and-the-subsystem) |
-| 编写一个在功能打开或关闭时运行的操作 | [写一个UGameFeatureAction](#writing-a-ugamefeatureaction) |
-| 选择一个现成的动作而不是编写一个 | [引擎提供的操作](#engine-provided-actions) |
-| 从功能、扩展事件向Actor添加组件 | [组件注入](#component-injection) |
-| 在单独加载的组件之间排序初始化 | [初始化状态系统](#init-state-system) |
-| 为 Pawn/Controller/PlayerState/GameState 组件选择基类 | [模块化组件基类](#modular-component-bases) |
-| 过滤哪些插件加载、客户端/服务器数据、状态观察器 | [项目策略和观察员](#project-policies-and-observers) |
-| YanGame Experience、ActionSet、AssetManager 扫描归属 | [references/experience-system.md](references/experience-system.md) |
-| 完整模板：自定义操作、接收器设置、策略子类 | [references/game-feature-patterns.md](references/game-feature-patterns.md) |
+| [Code] 编写一个在功能打开或关闭时运行的操作 | [写一个UGameFeatureAction](#writing-a-ugamefeatureaction) |
+| [DataAsset] 选择一个现成的动作而不是编写一个 | [引擎提供的操作](#engine-provided-actions) |
+| [DataAsset] 从功能、扩展事件向Actor添加组件 | [组件注入](#component-injection) |
+| [Code] 在单独加载的组件之间排序初始化 | [初始化状态系统](#init-state-system) |
+| [Code] 为 Pawn/Controller/PlayerState/GameState 组件选择基类 | [模块化组件基类](#modular-component-bases) |
+| [Code] 过滤哪些插件加载、客户端/服务器数据、状态观察器 | [项目策略和观察员](#project-policies-and-observers) |
+| [DataAsset] YanGame Experience、ActionSet、AssetManager 扫描归属 | [references/experience-system.md](references/experience-system.md) |
+| [Code] 完整模板：自定义操作、接收器设置、策略子类 | [references/game-feature-patterns.md](references/game-feature-patterns.md) |
 
 <a id="plugin-layout-and-descriptor"></a>
 ## 插件布局和描述符
@@ -83,7 +83,7 @@ Plugins/GameFeatures/
 纯内容功能插件完全省略`Modules`。添加模块就是添加一个`Build.cs`；参见`ue-module-build-system`。
 
 <a id="ugamefeaturedata"></a>
-### UGameFeatureData
+### [DataAsset] UGameFeatureData
 
 `UGameFeatureData : UPrimaryDataAsset` 是子系统为插件加载的资源。它的两个创作属性受到保护；通过访问器读取它们：
 
@@ -92,9 +92,9 @@ const TArray<UGameFeatureAction*>& FeatureActions = FeatureData->GetActions();
 const TArray<FPrimaryAssetTypeInfo>& ScanTypes = FeatureData->GetPrimaryAssetTypesToScan();
 ```
 
-`Actions` 是在资产中内联创建的 `UGameFeatureAction` 子类的 `Instanced` 数组。`PrimaryAssetTypesToScan` 在功能注册时向 AssetManager 添加插件资产扫描路径，并在注销时移除。插件内的 `ModularExperienceDefinition`、`ModularExperienceActionSet` 和 `ModularUserFacingExperienceDefinition` 应在该插件的 `UGameFeatureData` 配置，路径限定到该插件挂载点；不要为它们向项目级 `Config/DefaultGame.ini` 增加插件目录。项目核心资产仍保留项目级扫描配置。具体字段与注册时序见 [Experience 参考](references/experience-system.md)。
+[DataAsset] `Actions` 是在资产中内联创建的 `UGameFeatureAction` 子类的 `Instanced` 数组。`PrimaryAssetTypesToScan` 在功能注册时向 AssetManager 添加插件资产扫描路径，并在注销时移除。[DataAsset] 插件内的 `ModularExperienceDefinition`、`ModularExperienceActionSet` 和 `ModularUserFacingExperienceDefinition` 应在该插件的 `UGameFeatureData` 配置，路径限定到该插件挂载点；不要为它们向项目级 `Config/DefaultGame.ini` 增加插件目录。项目核心资产仍保留项目级扫描配置。具体字段与注册时序见 [Experience 参考](references/experience-system.md)。
 
-通常直接配置插件的 `UGameFeatureData` 资产；只有确需自定义扫描或编辑器过滤行为时才考虑子类。先核对现有资产和引擎 API，避免为配置增写 C++。
+[DataAsset] 通常直接配置插件的 `UGameFeatureData` 资产；[Code] 只有确需自定义扫描或编辑器过滤行为时才考虑子类。先核对现有资产和引擎 API，避免为配置增写 C++。
 
 <a id="plugin-states-and-the-subsystem"></a>
 ## 插件状态和子系统
@@ -166,9 +166,9 @@ void UMyFeatureManager::HandleFeatureLoaded(const UE::GameFeatures::FResult& Res
 用于测试的控制台命令（`GameFeaturesSubsystem.cpp:583-661`，取插件名称或URL）：`ListGameFeaturePlugins [-activeonly] [-csv]`，`LoadGameFeaturePlugin`，`DeactivateGameFeaturePlugin`，`UnloadGameFeaturePlugin`，`ReleaseGameFeaturePlugin`，`CancelGameFeaturePlugin`， `TerminateGameFeaturePlugin`。 `LoadGameFeaturePlugin`控制台命令调用`LoadAndActivateGameFeaturePlugin`并且是`ECVF_Cheat`，与同名的C++函数不同，后者仅到达`Loaded`。
 
 <a id="writing-a-ugamefeatureaction"></a>
-## 写一个UGameFeatureAction
+## [Code] 写一个UGameFeatureAction
 
-`UGameFeatureAction` 是`UCLASS(MinimalAPI, DefaultToInstanced, EditInlineNew, Abstract)` 派生自`UObject`。 `DefaultToInstanced` 和 `EditInlineNew` 允许在 `Actions` 数组中内联创建实例。可重写的虚拟，逐字：
+`UGameFeatureAction` 是`UCLASS(MinimalAPI, DefaultToInstanced, EditInlineNew, Abstract)` 派生自`UObject`。 [DataAsset] `DefaultToInstanced` 和 `EditInlineNew` 允许在 `Actions` 数组中内联创建实例。[Code] 可重写的虚拟，逐字：
 
 ```cpp
 virtual void OnGameFeatureRegistering() {}
@@ -181,7 +181,7 @@ virtual void OnGameFeatureActivated() {}
 virtual void OnGameFeatureDeactivating(FGameFeatureDeactivatingContext& Context) {}
 ```
 
-覆盖`OnGameFeatureActivating`的上下文版本；该版本的基本实现调用无参数版本，因此覆盖两者都会运行您的代码两次。 `IsDataValid` 是 `UObject` 覆盖，而不是 `UGameFeatureAction` 成员，并且仅供编辑器使用。
+[Code] 覆盖`OnGameFeatureActivating`的上下文版本；该版本的基本实现调用无参数版本，因此覆盖两者都会运行您的代码两次。 `IsDataValid` 是 `UObject` 覆盖，而不是 `UGameFeatureAction` 成员，并且仅供编辑器使用。
 
 ```cpp
 // MyGameFeatureAction_GrantTag.h
@@ -220,7 +220,7 @@ private:
 #undef UE_API
 ```
 
-操作实例由该功能所应用的每个世界共享，因此切勿将每个世界的状态保留在裸成员中。通过 `FObjectKey` 过滤具有上下文和关键状态的世界：
+[Code] 操作实例由该功能所应用的每个世界共享，因此切勿将每个世界的状态保留在裸成员中。通过 `FObjectKey` 过滤具有上下文和关键状态的世界：
 
 ```cpp
 void UMyGameFeatureAction_GrantTag::OnGameFeatureActivating(FGameFeatureActivatingContext& Context)
@@ -237,7 +237,7 @@ void UMyGameFeatureAction_GrantTag::OnGameFeatureActivating(FGameFeatureActivati
 
 `FGameFeatureActivatingContext`和`FGameFeatureDeactivatingContext`均源自`FGameFeatureStateChangeContext`，`FGameFeatureStateChangeContext`提供`ShouldApplyToWorldContext(const FWorldContext&)`、`ShouldApplyUsingOtherContext(const FGameFeatureStateChangeContext&)`和`SetRequiredWorldContextHandle(FName)`。
 
-需要异步工作的停用必须保持状态机打开。 `FGameFeatureDeactivatingContext::PauseDeactivationUntilComplete(FString InPauserTag)` 返回一个 `FSimpleDelegate`，您必须在游戏线程的每个路径上执行：
+[Code] 需要异步工作的停用必须保持状态机打开。 `FGameFeatureDeactivatingContext::PauseDeactivationUntilComplete(FString InPauserTag)` 返回一个 `FSimpleDelegate`，您必须在游戏线程的每个路径上执行：
 
 ```cpp
 void UMyGameFeatureAction_GrantTag::OnGameFeatureDeactivating(FGameFeatureDeactivatingContext& Context)
@@ -250,24 +250,24 @@ void UMyGameFeatureAction_GrantTag::OnGameFeatureDeactivating(FGameFeatureDeacti
 完整的模板，包括世界跟踪和 RAII 手柄模式，位于 [references/game-feature-patterns.md](references/game-feature-patterns.md) 中。
 
 <a id="engine-provided-actions"></a>
-## 引擎提供的操作
+## [DataAsset] 引擎提供的操作
 
 | 行动|目的|
 |---|---|
-| `UGameFeatureAction_AddComponents` |将 actor↔ 组件生成请求添加到 `UGameFrameworkComponentManager`。 |
-| `UGameFeatureAction_AddCheats` |为每个玩家添加作弊管理器扩展。 |
-| `UGameFeatureAction_AddActorFactory` |插件注册时注册一个 actor 工厂。 |
-| `UGameFeatureAction_AddChunkOverride` |将插件的资源烘焙到指定的块 id 中。 |
-| `UGameFeatureAction_AddWPContent` |将世界分区内容添加为内容包。 |
-| `UGameFeatureAction_AddWorldPartitionContent` |为插件添加世界分区内容。 |
-| `UGameFeatureAction_DataRegistry` |加载并初始化数据注册表列表。 |
-| `UGameFeatureAction_DataRegistrySource` |将源资产添加到现有数据注册表。 |
+| [DataAsset] `UGameFeatureAction_AddComponents` |将 actor↔ 组件生成请求添加到 `UGameFrameworkComponentManager`。 |
+| [DataAsset] `UGameFeatureAction_AddCheats` |为每个玩家添加作弊管理器扩展。 |
+| [DataAsset] `UGameFeatureAction_AddActorFactory` |插件注册时注册一个 actor 工厂。 |
+| [DataAsset] `UGameFeatureAction_AddChunkOverride` |将插件的资源烘焙到指定的块 id 中。 |
+| [DataAsset] `UGameFeatureAction_AddWPContent` |将世界分区内容添加为内容包。 |
+| [DataAsset] `UGameFeatureAction_AddWorldPartitionContent` |为插件添加世界分区内容。 |
+| [DataAsset] `UGameFeatureAction_DataRegistry` |加载并初始化数据注册表列表。 |
+| [DataAsset] `UGameFeatureAction_DataRegistrySource` |将源资产添加到现有数据注册表。 |
 | `UGameFeatureAction_AudioActionBase` | `Abstract` 影响音频引擎的操作的基础。 |
-| `UIrisFilterGameFeatureAction` |创建Iris网络过滤器。 |
+| [DataAsset] `UIrisFilterGameFeatureAction` |创建Iris网络过滤器。 |
 
 `UGameFeatureAction_AddComponents` 是最需要的功能之一。它保存`TArray<FGameFeatureComponentEntry> ComponentList`，每个`FGameFeatureComponentEntry`携带`TSoftClassPtr<AActor> ActorClass`（`meta=(AllowAbstract="True")`）、`TSoftClassPtr<UActorComponent> ComponentClass`、位域`uint8 bClientComponent:1`和`uint8 bServerComponent:1`以及`uint8 AdditionFlags` （`meta=(Bitmask, BitmaskEnum="/Script/ModularGameplay.EGameFrameworkAddComponentFlags")`）。
 
-为各处所需的组件设置`bClientComponent`和`bServerComponent`，仅服务器用于权威的游戏逻辑，仅客户端用于化妆品。该操作为每个游戏实例保留一个`TSharedPtr<FComponentRequestHandle>`，并在停用时将其删除，从而删除注入的组件。
+[DataAsset] 为各处所需的组件设置`bClientComponent`和`bServerComponent`，仅服务器用于权威的游戏逻辑，仅客户端用于化妆品。该操作为每个游戏实例保留一个`TSharedPtr<FComponentRequestHandle>`，并在停用时将其删除，从而删除注入的组件。
 
 <a id="component-injection"></a>
 ## 组件注入
@@ -283,9 +283,9 @@ UGameFrameworkComponentManager* CompMgr = UGameFrameworkComponentManager::GetFor
 `GetForActor(const AActor* Actor, bool bOnlyGameWorlds = true)` 在游戏世界之外返回 null。 `GetGameInstance()->GetSubsystem<UGameFrameworkComponentManager>()` 也适用于手头有游戏实例的情况。
 
 <a id="receivers"></a>
-### 接收器
+### [Code] 接收器
 
-Actor 仅在注册自身后才接收注入的组件：
+[Code] Actor 仅在注册自身后才接收注入的组件：
 
 ```cpp
 void AMyCharacter::BeginPlay()
@@ -355,7 +355,7 @@ CompMgr->RegisterInitState(TAG_InitState_DataInitialized, false, TAG_InitState_D
 CompMgr->RegisterInitState(TAG_InitState_GameplayReady, false, TAG_InitState_DataInitialized);
 ```
 
-`RegisterInitState(FGameplayTag NewState, bool bAddBefore, FGameplayTag ExistingState)` 相对于现有状态插入，因此引擎没有提供固定的状态列表 - 项目拥有它。注册一次状态，例如从`UGameInstanceSubsystem`或从项目的策略类。
+`RegisterInitState(FGameplayTag NewState, bool bAddBefore, FGameplayTag ExistingState)` 相对于现有状态插入，因此引擎没有提供固定的状态列表 - 项目拥有它。[Code] 注册一次状态，例如从`UGameInstanceSubsystem`或从项目的策略类。
 
 | 经理来电 |使用 |
 |---|---|
@@ -372,9 +372,9 @@ CompMgr->RegisterInitState(TAG_InitState_GameplayReady, false, TAG_InitState_Dat
 本机委托是`DECLARE_DELEGATE_OneParam(FActorInitStateChangedDelegate, const FActorInitStateChangedParams&)`。 `FActorInitStateChangedParams` 是 `USTRUCT` 与 `OwningActor`、`FeatureName`、`Implementer` 和 `FeatureState`。
 
 <a id="igameframeworkinitstateinterface"></a>
-### IGameFrameworkInitStateInterface
+### [Code] IGameFrameworkInitStateInterface
 
-在组件上实施`IGameFrameworkInitStateInterface`（UINTERFACE`UGameFrameworkInitStateInterface`、`NotBlueprintable`）以获得标准进度。值得重写的虚拟值，从标题中逐字逐句：
+[Code] 在组件上实施`IGameFrameworkInitStateInterface`（UINTERFACE`UGameFrameworkInitStateInterface`、`NotBlueprintable`）以获得标准进度。值得重写的虚拟值，从标题中逐字逐句：
 
 ```cpp
 virtual FName GetFeatureName() const { return NAME_None; }
@@ -388,31 +388,31 @@ virtual void OnActorInitStateChanged(const FActorInitStateChangedParams& Params)
 
 | 致电 |效果|
 |---|---|
-| `RegisterInitStateFeature()` |向管理器注册此实施者（来自`OnRegister`的调用）。 |
-| `UnregisterInitStateFeature()` |删除注册和绑定的委托（从`EndPlay`调用）。 |
+| [Code] `RegisterInitStateFeature()` |向管理器注册此实施者（来自`OnRegister`的调用）。 |
+| [Code] `UnregisterInitStateFeature()` |删除注册和绑定的委托（从`EndPlay`调用）。 |
 | `BindOnActorInitStateChanged(FeatureName, RequiredState, bCallIfReached)` |绑定`OnActorInitStateChanged`，将句柄存储在`ActorInitStateChangedHandle`中。 |
 | `TryToChangeInitState(DesiredState)` |运行`CanChangeInitState`，然后运行`HandleChangeInitState`，然后通知经理。 |
 | `ContinueInitStateChain(const TArray<FGameplayTag>& InitStateChain)` |从当前状态开始遍历链条，每一步运行`CanChangeInitState`和`HandleChangeInitState`并通知管理者；返回达到的最远状态。 |
 | `CheckDefaultInitializationForImplementers()` |对同一Actor的所有其他功能调用`CheckDefaultInitialization`。 |
 | `HasReachedInitState(DesiredState)` / `GetInitState()` |通过管理器查询该功能的状态。 |
 
-`CheckDefaultInitialization`覆盖通常会调用`CheckDefaultInitializationForImplementers()`，然后使用项目的有序标签列表调用`ContinueInitStateChain`；完整的组件实现位于[references/game-feature-patterns.md](references/game-feature-patterns.md)。
+[Code] `CheckDefaultInitialization`覆盖通常会调用`CheckDefaultInitializationForImplementers()`，然后使用项目的有序标签列表调用`ContinueInitStateChain`；完整的组件实现位于[references/game-feature-patterns.md](references/game-feature-patterns.md)。
 
 <a id="modular-component-bases"></a>
-## 模块化组件基类
+## [Code] 模块化组件基类
 
 | 基类|业主期待|类型化访问器 |
 |---|---|---|
-| `UGameFrameworkComponent` |任何 `AActor` | `GetGameInstance<T>()`、`GetGameInstanceChecked<T>()`、`HasAuthority()` |
-| `UPawnComponent` | `APawn` | `GetPawn<T>()`、`GetPawnChecked<T>()`、`GetPlayerState<T>()`、`GetController<T>()` |
-| `UControllerComponent` | `AController` | `GetController<T>()`、`GetControllerChecked<T>()`、`GetPawn<T>()`、`GetViewTarget<T>()`、`GetPawnOrViewTarget<T>()`、`GetPlayerState<T>()`、`GetPlayer<T>()` |
-| `UPlayerStateComponent` | `APlayerState` | `GetPlayerState<T>()`、`GetPlayerStateChecked<T>()` |
-| `UGameStateComponent` | `AGameStateBase` | `GetGameState<T>()`、`GetGameStateChecked<T>()`、`GetGameMode<T>()` |
+| [Code] `UGameFrameworkComponent` |任何 `AActor` | `GetGameInstance<T>()`、`GetGameInstanceChecked<T>()`、`HasAuthority()` |
+| [Code] `UPawnComponent` | `APawn` | `GetPawn<T>()`、`GetPawnChecked<T>()`、`GetPlayerState<T>()`、`GetController<T>()` |
+| [Code] `UControllerComponent` | `AController` | `GetController<T>()`、`GetControllerChecked<T>()`、`GetPawn<T>()`、`GetViewTarget<T>()`、`GetPawnOrViewTarget<T>()`、`GetPlayerState<T>()`、`GetPlayer<T>()` |
+| [Code] `UPlayerStateComponent` | `APlayerState` | `GetPlayerState<T>()`、`GetPlayerStateChecked<T>()` |
+| [Code] `UGameStateComponent` | `AGameStateBase` | `GetGameState<T>()`、`GetGameStateChecked<T>()`、`GetGameMode<T>()` |
 
-所有五个人都住在`ModularGameplay`下的`#include "Components/<Name>.h"`。 `UGameFrameworkComponent` 源自`UActorComponent`，是`Blueprintable, BlueprintType`。对于注入的组件，优先使用这些而不是原始的`UActorComponent`：访问器根据所有者类型进行`static_assert`检查，并且初始化状态接口是围绕它们设计的。
+所有五个人都住在`ModularGameplay`下的`#include "Components/<Name>.h"`。 `UGameFrameworkComponent` 源自`UActorComponent`，是`Blueprintable, BlueprintType`。[Code] 对于注入的组件，优先使用这些而不是原始的`UActorComponent`：访问器根据所有者类型进行`static_assert`检查，并且初始化状态接口是围绕它们设计的。
 
 <a id="project-policies-and-observers"></a>
-## 项目策略和观察员
+## [Code] 项目策略和观察员
 
 `UGameFeaturesProjectPolicies` 决定可以加载哪些插件以及每种构建类型加载哪些数据。在项目设置中选择子类，里面写着：
 
@@ -421,18 +421,18 @@ virtual void OnActorInitStateChanged(const FActorInitStateChangedParams& Params)
 GameFeaturesManagerClassName=/Script/MyGame.MyGameFeaturesProjectPolicies
 ```
 
-有用的虚拟：`InitGameFeatureManager()`、`ShutdownGameFeatureManager()`、`IsPluginAllowed(const FString& PluginURL, FString* OutReason) const`、`GetGameFeatureLoadingMode(bool& bLoadClientData, bool& bLoadServerData) const`、`ShouldReadPluginDetails(const FString& PluginDescriptorFilename) const`、`GetPreloadBundleStateForPlugin(const FString& PluginName) const`、`IsLoadingStartupPlugins() const`。 `UDefaultGameFeaturesProjectPolicies` 是后备实现。子类模板位于[references/game-feature-patterns.md](references/game-feature-patterns.md)。
+[Code] 有用的虚拟：`InitGameFeatureManager()`、`ShutdownGameFeatureManager()`、`IsPluginAllowed(const FString& PluginURL, FString* OutReason) const`、`GetGameFeatureLoadingMode(bool& bLoadClientData, bool& bLoadServerData) const`、`ShouldReadPluginDetails(const FString& PluginDescriptorFilename) const`、`GetPreloadBundleStateForPlugin(const FString& PluginName) const`、`IsLoadingStartupPlugins() const`。 `UDefaultGameFeaturesProjectPolicies` 是后备实现。子类模板位于[references/game-feature-patterns.md](references/game-feature-patterns.md)。
 
 `UGameFeaturesSubsystemSettings::LoadStateClient`和`::LoadStateServer`是用于客户端/服务器资产过滤的`FName`捆绑状态；设置类还包含`EnabledPlugins`、`DisabledPlugins`和`AdditionalPluginMetadataKeys`。
 
-对于与某一功能的数据资产无关的横切反应，实现 `IGameFeatureStateChangeObserver` 并注册它：
+[Code] 对于与某一功能的数据资产无关的横切反应，实现 `IGameFeatureStateChangeObserver` 并注册它：
 
 ```cpp
 UGameFeaturesSubsystem::Get().AddObserver(MyObserver,
     UGameFeaturesSubsystem::EObserverPluginStateUpdateMode::CurrentAndFuture);
 ```
 
-`EObserverPluginStateUpdateMode`为`FutureOnly`或`CurrentAndFuture`；后者在添加时重播当前插件状态，并且当项目有许多插件时成本高昂。用`RemoveObserver(MyObserver)`删除。观察者钩子包括`OnGameFeatureRegistering(const UGameFeatureData*, const FString& PluginName, const FString& PluginURL)`、`OnGameFeatureLoading(const UGameFeatureData*, const FString& PluginURL)`、`OnGameFeatureActivating(const UGameFeatureData*, const FString& PluginURL)`、`OnGameFeatureDeactivating(const UGameFeatureData*, FGameFeatureDeactivatingContext& Context, const FString& PluginURL)`以及下载和安装钩子。每当涉及数据时，首选在功能的数据资产上使用`UGameFeatureAction`。
+`EObserverPluginStateUpdateMode`为`FutureOnly`或`CurrentAndFuture`；后者在添加时重播当前插件状态，并且当项目有许多插件时成本高昂。用`RemoveObserver(MyObserver)`删除。观察者钩子包括`OnGameFeatureRegistering(const UGameFeatureData*, const FString& PluginName, const FString& PluginURL)`、`OnGameFeatureLoading(const UGameFeatureData*, const FString& PluginURL)`、`OnGameFeatureActivating(const UGameFeatureData*, const FString& PluginURL)`、`OnGameFeatureDeactivating(const UGameFeatureData*, FGameFeatureDeactivatingContext& Context, const FString& PluginURL)`以及下载和安装钩子。[DataAsset] 每当涉及数据时，首选在功能的数据资产上使用`UGameFeatureAction`。
 
 <a id="deprecated-do-not-use"></a>
 ## 已弃用 — 请勿使用
@@ -442,11 +442,11 @@ UGameFeaturesSubsystem::Get().AddObserver(MyObserver,
 | `"Type": "GameFeature"` 在 `.uplugin` |将插件放在`Plugins/GameFeatures/`下并设置`"ExplicitlyLoaded": true`| `PluginDescriptor.cs` 中没有插件级 `Type` 键 |
 | `"BuiltInAutoRegister"` / `"BuiltInAutoLoad"` / `"BuiltInAutoActivate"` | `"BuiltInInitialFeatureState"` | `GameFeaturesSubsystem.cpp:5079-5090` 中的旧版回退 |
 | `AddObserver(Observer)` | `AddObserver(Observer, EObserverPluginStateUpdateMode::CurrentAndFuture)` | `UE_DEPRECATED(5.7)` 于 `GameFeaturesSubsystem.h:488` |
-| `IsPluginAllowed(PluginURL)` | `IsPluginAllowed(PluginURL, OutReason)` | `UE_DEPRECATED(5.6)` 于 `GameFeaturesProjectPolicies.h:102` |
-| `GetStreamingAssetInstallBundles(PluginURL)` | `GetStreamingAssetInstallModes(PluginURL, InstallBundleNames)` | `UE_DEPRECATED(5.6)` 于 `GameFeaturesProjectPolicies.h:154` |
+| [Code] `IsPluginAllowed(PluginURL)` | `IsPluginAllowed(PluginURL, OutReason)` | `UE_DEPRECATED(5.6)` 于 `GameFeaturesProjectPolicies.h:102` |
+| [Code] `GetStreamingAssetInstallBundles(PluginURL)` | `GetStreamingAssetInstallModes(PluginURL, InstallBundleNames)` | `UE_DEPRECATED(5.6)` 于 `GameFeaturesProjectPolicies.h:154` |
 | `FInstallBundlePluginProtocolOptions::ReleaseInstallBundleFlags` |没什么——发布标志在内部应用| `UE_DEPRECATED(5.6)` 于 `GameFeaturesSubsystem.h:409` |
 | 基于`FString`的插件详细信息(`FPluginString`) |设置`UE_GAME_FEATURE_PLUGIN_DETAILS_USE_UTF8_STRING=1`并使用UTF8表格| `UE_DEPRECATED(5.8)` 于 `GameFeaturesSubsystem.h:258` |
-| 不带参数覆盖 `OnGameFeatureActivating()` |覆盖`OnGameFeatureActivating(FGameFeatureActivatingContext& Context)`| `GameFeatureAction.h:38-39` 中的“旧式激活函数”|
+| [Code] 不带参数覆盖 `OnGameFeatureActivating()` |覆盖`OnGameFeatureActivating(FGameFeatureActivatingContext& Context)`| `GameFeatureAction.h:38-39` 中的“旧式激活函数”|
 | `GetGameFeaturePluginState(URL)` | `GetPluginState(URL)` |不是引擎功能；真正的电话是在`GameFeaturesSubsystem.h:731` |
 | `UGameFeatureData::Actions`直接触摸| `GetActions()` | `Actions` 在`GameFeatureData.h:120` 中受到保护；吸气剂`:102` |
 | 将样例项目的 Experience 类名当成 YanGame 类型 | 使用项目的 `UModularExperienceDefinition`、`UModularExperienceComponent` 和 [Experience 参考](references/experience-system.md) | `Plugins/ModularGameplayExperiences/Source` |
@@ -456,7 +456,7 @@ UGameFeaturesSubsystem::Get().AddObserver(MyObserver,
 
 **发明一个插件`Type`：**一个`.uplugin`没有插件级别的`Type`密钥，因此`"Type": "GameFeature"`被默默地忽略，插件永远不会成为一个功能；将其放在`Plugins/GameFeatures/`下并设置`"ExplicitlyLoaded": true`。
 
-**永远不要注册接收者：**组件仅被注入到已注册的Actor中，并且当您忘记时不会记录任何内容。
+[Code] **永远不要注册接收者：**组件仅被注入到已注册的Actor中，并且当您忘记时不会记录任何内容。
 
 ```cpp
 // WRONG — no components are ever added
@@ -480,9 +480,9 @@ RequestHandle = CompMgr->AddComponentRequest(ActorClass, UMyHealthComponent::Sta
 
 **获取组件管理器作为引擎子系统：**它是一个`UGameInstanceSubsystem`，因此`GEngine->GetEngineSubsystem<UGameFrameworkComponentManager>()`返回null；使用`UGameFrameworkComponentManager::GetForActor(MyActor)`。
 
-**不恢复暂停的停用：**如果调用`PauseDeactivationUntilComplete`并且返回的`FSimpleDelegate`从未执行，则插件将永远保留在`Deactivating`；在每条路径上执行它，包括失败。
+[Code] **不恢复暂停的停用：**如果调用`PauseDeactivationUntilComplete`并且返回的`FSimpleDelegate`从未执行，则插件将永远保留在`Deactivating`；在每条路径上执行它，包括失败。
 
-**`BeginPlay`中的跨组件设置：**由其他功能注入的组件可能尚不存在。
+[Code] **`BeginPlay`中的跨组件设置：**由其他功能注入的组件可能尚不存在。
 
 ```cpp
 // WRONG — the other component may be added later
@@ -501,9 +501,9 @@ void UMyModularComponent::HandleChangeInitState(UGameFrameworkComponentManager* 
 }
 ```
 
-**覆盖两个`OnGameFeatureActivating`重载：**基本上下文版本调用无参数版本，因此激活代码运行两次；仅覆盖上下文版本。
+[Code] **覆盖两个`OnGameFeatureActivating`重载：**基本上下文版本调用无参数版本，因此激活代码运行两次；仅覆盖上下文版本。
 
-**把功能插件的 Experience 路径放进全局扫描：** 项目核心 Experience 可以放在项目级 AssetManager 配置；功能插件自己的扫描路径应在同名 `UGameFeatureData.PrimaryAssetTypesToScan`。先核对资产类型、基类、蓝图类标志和插件挂载路径，再验证 PrimaryAssetId 能否解析。
+**把功能插件的 Experience 路径放进全局扫描：** 项目核心 Experience 可以放在项目级 AssetManager 配置；[DataAsset] 功能插件自己的扫描路径应在同名 `UGameFeatureData.PrimaryAssetTypesToScan`。先核对资产类型、基类、蓝图类标志和插件挂载路径，再验证 PrimaryAssetId 能否解析。
 
 <a id="related-skills"></a>
 ## 相关技能

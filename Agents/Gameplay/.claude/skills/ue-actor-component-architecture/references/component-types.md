@@ -49,7 +49,7 @@ UObject
 
 | 会员|线路|目的|
 |---|---|---|
-| `struct FActorComponentTickFunction PrimaryComponentTick` | `:177` |在构造函数中设置`bCanEverTick`、`bStartWithTickEnabled`、`TickGroup`、`TickInterval` |
+| [Code] `struct FActorComponentTickFunction PrimaryComponentTick` | `:177` |在构造函数中设置`bCanEverTick`、`bStartWithTickEnabled`、`TickGroup`、`TickInterval` |
 | `TArray<FName> ComponentTags` | `:181` |分组；使用 `ComponentHasTag(FName Tag) const` (`:552`) 查询 |
 | `bAutoActivate` | `:317` |组件在初始化期间激活自身 |
 | `bWantsInitializeComponent` | `:340` |启用 `InitializeComponent()` / `UninitializeComponent()` |
@@ -59,7 +59,7 @@ UObject
 
 `bReplicates` (`:267`) 和`bIsActive` (`:322`) 是私有的：使用`SetIsReplicated(bool ShouldReplicate)` (`:634`), `SetIsReplicatedByDefault(const bool bNewReplicates)` (`:1471`)， `GetIsReplicated() const`（`:637`），`IsActive() const`（`:607`）。
 
-要覆盖的虚拟值（逐字）：
+[Code] 要覆盖的虚拟值（逐字）：
 
 ```cpp
 virtual void OnComponentCreated();                                            // :1331
@@ -253,7 +253,7 @@ void AMyForest::BuildInstances(const TArray<FTransform>& Transforms)
 | `UBoxComponent` | `Components/BoxComponent.h` | `InitBoxExtent(const FVector& InBoxExtent)` (`:64`), `SetBoxExtent(FVector InBoxExtent, bool bUpdateOverlaps=true)` (`:39`) |
 | `USphereComponent` | `Components/SphereComponent.h` | `InitSphereRadius(float InSphereRadius)` (`:65`), `SetSphereRadius(float InSphereRadius, bool bUpdateOverlaps=true)` (`:33`) |
 
-绑定处理程序在类主体中声明为 `UFUNCTION()`，并带有 `FComponentBeginOverlapSignature` 参数：`void OnOverlapBegin(UPrimitiveComponent* OverlappedComponent, AActor* OtherActor, UPrimitiveComponent* OtherComp, int32 OtherBodyIndex, bool bFromSweep, const FHitResult& SweepResult);`
+[Code] 绑定处理程序在类主体中声明为 `UFUNCTION()`，并带有 `FComponentBeginOverlapSignature` 参数：`void OnOverlapBegin(UPrimitiveComponent* OverlappedComponent, AActor* OtherActor, UPrimitiveComponent* OtherComp, int32 OtherBodyIndex, bool bFromSweep, const FHitResult& SweepResult);`
 
 ```cpp
 // Trigger volume, set up in the AMyTriggerVolume constructor
@@ -398,12 +398,12 @@ UObject* Named = Actor->GetDefaultSubobjectByName(TEXT("Mesh"));
 <a id="mobility"></a>
 ## 移动性
 
-`EComponentMobility::Type` (`Engine/EngineTypes.h`)：`Static`（烘焙光照，永不移动），`Stationary`（烘焙阴影，灯光可能会改变颜色/强度），`Movable`（完全动态）。在构造函数中设置`SetMobility(EComponentMobility::Type NewMobility)` (`SceneComponent.h:1296`); `Static` 组件无法在运行时移动。 `Movable` 组件会投射动态阴影，因此请保留任何永不移动的`Static`。
+[Code] `EComponentMobility::Type` (`Engine/EngineTypes.h`)：`Static`（烘焙光照，永不移动），`Stationary`（烘焙阴影，灯光可能会改变颜色/强度），`Movable`（完全动态）。在构造函数中设置`SetMobility(EComponentMobility::Type NewMobility)` (`SceneComponent.h:1296`); `Static` 组件无法在运行时移动。 `Movable` 组件会投射动态阴影，因此请保留任何永不移动的`Static`。
 
 <a id="actor-pooling"></a>
-## Actor 池化
+## [Code] Actor 池化
 
-`SpawnActor`/`Destroy` 弹丸或外壳的搅拌会消耗 GC 时间。相反，停放Actor：隐藏、禁用碰撞和勾选；通过反转重复使用。 `AActor`没有`IsActive()`；使用 `IsHidden()` (`Actor.h:4523`) 作为停放标志。池数组必须是`UPROPERTY`，否则 GC 会收集停放的 Actor。
+[Code] `SpawnActor`/`Destroy` 弹丸或外壳的搅拌会消耗 GC 时间。相反，停放Actor：隐藏、禁用碰撞和勾选；通过反转重复使用。 `AActor`没有`IsActive()`；使用 `IsHidden()` (`Actor.h:4523`) 作为停放标志。池数组必须是`UPROPERTY`，否则 GC 会收集停放的 Actor。
 
 ```cpp
 // MyProjectilePool.h

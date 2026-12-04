@@ -103,7 +103,7 @@ UGameInstance  [persists across every level load]
       NewPlayer->Possess(Pawn)
 ```
 
-`DispatchPostLogin` 已弃用（`UE_DEPRECATED(5.6)`、`GameFramework/GameModeBase.h:329`）且其主体为空 — 改为覆盖 `OnPostLogin`。
+[Code] `DispatchPostLogin` 已弃用（`UE_DEPRECATED(5.6)`、`GameFramework/GameModeBase.h:329`）且其主体为空 — 改为覆盖 `OnPostLogin`。
 
 ---
 
@@ -129,23 +129,23 @@ UGameInstance  [persists across every level load]
 |---|---|---|
 | `UGameInstance` |是 |从未被摧毁|
 | `APlayerController` |是（已转移）|类可能会通过`GetPlayerControllerClassToSpawnForSeamlessTravel`改变|
-| `APlayerState` |是（重复）| `CopyProperties` 是您携带自定义字段的钩子 |
+| [Code] `APlayerState` |是（重复）| `CopyProperties` 是您携带自定义字段的钩子 |
 | `AGameModeBase` |否 |目的地地图中产生了新的 |
 | `AGameStateBase` |否 |目的地地图中产生了新的 |
 | `APawn` / `ACharacter` |否（默认）|被摧毁；由 `RestartPlayer` 重生 |
-| 定制Actor|可选|将它们添加到`GetSeamlessTravelActorList` |
+| [Code] 定制Actor|可选|将它们添加到`GetSeamlessTravelActorList` |
 
 `APlayerController::SeamlessTravelCount`和`LastCompletedSeamlessTravelCount`让您检测到旅行刚刚结束。
 
 ---
 
 <a id="full-class-declarations"></a>
-## 完整类声明
+## [Code] 完整类声明
 
-这些是技能正文缩写的标题。示例名称为模块 `MyGame` 中的 `AMy*` / `UMy*` 以及 API 宏 `MYGAME_API`。
+[Code] 这些是技能正文缩写的标题。示例名称为模块 `MyGame` 中的 `AMy*` / `UMy*` 以及 API 宏 `MYGAME_API`。
 
 <a id="amygamemodeh"></a>
-### AMyGameMode.h
+### [Code] AMyGameMode.h
 
 ```cpp
 #pragma once
@@ -188,7 +188,7 @@ protected:
 ```
 
 <a id="team-aware-player-start-selection"></a>
-### 具有团队意识的球员开始选择
+### [Code] 具有团队意识的球员开始选择
 
 ```cpp
 // MyGameMode.cpp - also include EngineUtils.h, GameFramework/PlayerStart.h and MyPlayerState.h
@@ -224,7 +224,7 @@ void AMyGameMode::HandleMatchHasStarted()
 ```
 
 <a id="amyplayercontrollerh"></a>
-### AMyPlayerController.h
+### [Code] AMyPlayerController.h
 
 ```cpp
 #pragma once
@@ -265,10 +265,10 @@ protected:
 #undef UE_API
 ```
 
-`ClientNotifyMatchStart_Implementation(float ServerStartTime)` 完成`Client` RPC； `ServerRequestRespawn_Implementation()`加上`ServerRequestRespawn_Validate()`完成`Server, WithValidation`RPC。 `_Implementation` 和 `_Validate` 都是 `.cpp` 中的普通成员函数 — 切勿使用 `UFUNCTION()` 重新标记它们。
+[Code] `ClientNotifyMatchStart_Implementation(float ServerStartTime)` 完成`Client` RPC； `ServerRequestRespawn_Implementation()`加上`ServerRequestRespawn_Validate()`完成`Server, WithValidation`RPC。 `_Implementation` 和 `_Validate` 都是 `.cpp` 中的普通成员函数 — 切勿使用 `UFUNCTION()` 重新标记它们。
 
 <a id="amyhudh"></a>
-### AMyHUD.h
+### [Code] AMyHUD.h
 
 ```cpp
 #pragma once
@@ -294,7 +294,7 @@ public:
 ```
 
 <a id="umygameinstanceh"></a>
-### UMyGameInstance.h
+### [Code] UMyGameInstance.h
 
 ```cpp
 #pragma once
@@ -412,7 +412,7 @@ uint32                          bStartPlayersAsSpectators : 1;
 uint32                          bPauseable : 1;
 ```
 
-`AWorldSettings::DefaultGameMode`（`TSubclassOf<AGameModeBase>`）提供每张地图的覆盖； `AGameModeBase::GetGameSessionClass()` 是选择`AGameSession` 的虚拟。
+[DataAsset] `AWorldSettings::DefaultGameMode`（`TSubclassOf<AGameModeBase>`）提供每张地图的覆盖； `AGameModeBase::GetGameSessionClass()` 是选择`AGameSession` 的虚拟。
 
 <a id="agamestatebase-replicated-members"></a>
 ### AGameStateBase 复制成员

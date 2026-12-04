@@ -14,8 +14,8 @@
 |---|---|---|
 | `BlueprintCallable` | 1029 | 1029可从Blueprint调用；节点有执行引脚 |
 | `BlueprintPure` | 1026 | 1026默认无执行引脚；意味着 `BlueprintCallable` |
-| `BlueprintImplementableEvent` | 992 | 992 Blueprint提供本体； C++ 不得定义函数 |
-| `BlueprintNativeEvent` | 997 | 997 Blueprint 可能会被覆盖； C++ 提供 `[FunctionName]_Implementation` |
+| [DataAsset] `BlueprintImplementableEvent` | 992 | 992 Blueprint提供本体； C++ 不得定义函数 |
+| [Code] [DataAsset] `BlueprintNativeEvent` | 997 | 997 Blueprint 可能会被覆盖； C++ 提供 `[FunctionName]_Implementation` |
 | `BlueprintGetter` | 1032 | 1032 Blueprint 暴露属性的访问器；意味着 `BlueprintPure` + `BlueprintCallable` |
 | `BlueprintSetter` | 1035 | 1035 Blueprint 暴露属性的变异器；意味着 `BlueprintCallable` |
 | `BlueprintAuthorityOnly` | 1038 | 1038没有网络权限不从Blueprint执行 |
@@ -69,7 +69,7 @@ RPC 说明符 (`Server`、`Client`、`NetMulticast`、`Reliable`、`Unreliable`�
 | `CustomStructureParam` | 1694 | 1694与`CustomThunk`，标记多态参数 |
 | `MapKeyParam` / `MapValueParam` / `SetParam` | 1806 / 1809 / 1800 |通配符容器参数在 Blueprint 编译时解析 |
 
-`BlueprintThreadSafe` (1313) 是`UBlueprintFunctionLibrary`的**类**元数据：它标记了库中可从动画Blueprint中的游戏线程调用的每个函数。对个别异常使用`NotBlueprintThreadSafe`。
+[Code] `BlueprintThreadSafe` (1313) 是`UBlueprintFunctionLibrary`的**类**元数据：它标记了库中可从动画Blueprint中的游戏线程调用的每个函数。对个别异常使用`NotBlueprintThreadSafe`。
 
 <a id="uproperty-specifiers-that-matter-to-blueprint"></a>
 ## UPROPERTY 与 Blueprint 相关的说明符
@@ -145,7 +145,7 @@ UHT 错误，而不是警告：
 如果没有`UPARAM(ref)`，则仅给出`OutParm`裸露的`T&`参数，并成为**输出**引脚。 `const T&` 参数保持输入状态。
 
 <a id="uclass-specifiers-that-matter-to-blueprint"></a>
-## UCLASS 与 Blueprint 相关的说明符
+## [Code] UCLASS 与 Blueprint 相关的说明符
 
 | 说明符 |线路|效果|
 |---|---|---|
@@ -158,10 +158,10 @@ UHT 错误，而不是警告：
 | `MinimalAPI` | 857 | 857仅导出 `Cast<>` 需要的内容 |
 | `Within=Outer` | 841 | 841实例必须在该外部类中创建 |
 
-有用的类`meta=`键：`DisplayName`（1282），`BlueprintSpawnableComponent`（1261，将组件放入“添加组件”菜单中），`ExposedAsyncProxy`（1310，异步节点返回代理对象），`IsBlueprintBase`（1288）， `DontUseGenericSpawnObject`（1307）、`BlueprintThreadSafe`（1313）、`RestrictedToClasses`（1300，限制函数库出现在哪些图形中）。
+[Code] 有用的类`meta=`键：`DisplayName`（1282），`BlueprintSpawnableComponent`（1261，将组件放入“添加组件”菜单中），`ExposedAsyncProxy`（1310，异步节点返回代理对象），`IsBlueprintBase`（1288）， `DontUseGenericSpawnObject`（1307）、`BlueprintThreadSafe`（1313）、`RestrictedToClasses`（1300，限制函数库出现在哪些图形中）。
 
 <a id="uinterface-specifiers"></a>
-## UINTERFACE 说明符
+## [Code] UINTERFACE 说明符
 
 `UI::` 枚举记录了这四个 (ObjectMacros.h:965-984)。 UHT 还接受 UCLASS 说明符，例如 `UINTERFACE` 上的 `BlueprintType`；引擎使用`UINTERFACE(BlueprintType, MinimalAPI)`（`ActorSoundParameterInterface.h:28`）：
 
@@ -172,7 +172,7 @@ UHT 错误，而不是警告：
 | `NotBlueprintable` | 978 | 978相当于`meta=(CannotImplementInterfaceInBlueprint)`|
 | `ConversionRoot` | 981 | 981设置`IsConversionRoot`元数据标志|
 
-接口`meta=`键：`CannotImplementInterfaceInBlueprint`（1834）和`CannotGenerateMessageNodes`（1847，抑制与类型无关的消息节点）。引擎接口还带有 `BlueprintType`，因此该接口可用作变量类型 — `UActorSoundParameterInterface` 被声明为 `UINTERFACE(BlueprintType, MinimalAPI)`。
+[Code] 接口`meta=`键：`CannotImplementInterfaceInBlueprint`（1834）和`CannotGenerateMessageNodes`（1847，抑制与类型无关的消息节点）。引擎接口还带有 `BlueprintType`，因此该接口可用作变量类型 — `UActorSoundParameterInterface` 被声明为 `UINTERFACE(BlueprintType, MinimalAPI)`。
 
 <a id="ustruct-and-uenum"></a>
 ## USTRUCT 和 UENUM
@@ -191,7 +191,7 @@ UHT 错误，而不是警告：
 ---
 
 <a id="a-worked-property-example"></a>
-## 完整属性示例
+## [Code] 完整属性示例
 
 ```cpp
 // MyStatsComponent.h

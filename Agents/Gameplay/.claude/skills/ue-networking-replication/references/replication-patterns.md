@@ -1,12 +1,12 @@
 <a id="replication-patterns"></a>
 # 复制模式
 
-UE 5.8 的工作示例。每个模式都给出头文件、实现和客户端回调。类型被命名为 `AMy*` / `UMy*` / `FMy*`，模块 API 宏为 `MYGAME_API`。
+[Code] UE 5.8 的工作示例。每个模式都给出头文件、实现和客户端回调。类型被命名为 `AMy*` / `UMy*` / `FMy*`，模块 API 宏为 `MYGAME_API`。
 
 ---
 
 <a id="pattern-1-health-with-an-onrep-callback"></a>
-## 模式 1：通过 OnRep 回调复制生命值
+## [Code] 模式 1：通过 OnRep 回调复制生命值
 
 ```cpp
 // MyCharacter.h
@@ -90,12 +90,12 @@ void AMyCharacter::OnRep_Health(float PreviousHealth)
 }
 ```
 
-服务器从不运行`OnRep_Health`。如果侦听服务器的主机也需要响应，请从 `ApplyDamageOnServer` 调用相同的帮助程序。
+[Code] 服务器从不运行`OnRep_Health`。如果侦听服务器的主机也需要响应，请从 `ApplyDamageOnServer` 调用相同的帮助程序。
 
 ---
 
 <a id="pattern-2-public-state-plus-owner-only-private-state"></a>
-## 模式 2：公开状态与仅所有者可见的私有状态
+## [Code] 模式 2：公开状态与仅所有者可见的私有状态
 
 `APlayerState` 复制到每个客户端，因此私有数据需要`COND_OwnerOnly`。
 
@@ -173,7 +173,7 @@ void AMyPlayerState::OnRep_Currency()
 ---
 
 <a id="pattern-3-inventory-with-ffastarrayserializer"></a>
-## 模式 3：使用 FFastArraySerializer 复制物品栏
+## [Code] 模式 3：使用 FFastArraySerializer 复制物品栏
 
 只有更改的条目而不是整个数组通过线路。
 
@@ -350,7 +350,7 @@ void FMyInventoryList::PostReplicatedReceive(const FFastArraySerializer::FPostRe
 ---
 
 <a id="pattern-4-push-model-on-a-hot-property"></a>
-## 模式 4：对频繁变化的属性使用 Push Model
+## [Code] 模式 4：对频繁变化的属性使用 Push Model
 
 当属性在每个复制周期进行比较但很少更改时使用。
 
@@ -420,14 +420,14 @@ void AMyTurret::SetTargetIdOnServer(int32 NewTargetId)
 }
 ```
 
-基于推送的属性的每个写入路径都必须达到`MARK_PROPERTY_DIRTY_FROM_NAME`。路由通过一个 setter 进行写入，因此只有一个位置可以使其正确。
+[Code] 基于推送的属性的每个写入路径都必须达到`MARK_PROPERTY_DIRTY_FROM_NAME`。路由通过一个 setter 进行写入，因此只有一个位置可以使其正确。
 
 ---
 
 <a id="pattern-5-replicated-uobject-subobject"></a>
-## 模式 5：复制 UObject 子对象
+## [Code] 模式 5：复制 UObject 子对象
 
-在 5.8 中，`bReplicateUsingRegisteredSubObjectList` 默认为 **false**。如果没有选择加入构造函数，此模式将不会复制任何内容。
+[Code] 在 5.8 中，`bReplicateUsingRegisteredSubObjectList` 默认为 **false**。如果没有选择加入构造函数，此模式将不会复制任何内容。
 
 ```cpp
 // MyQuestData.h
@@ -551,7 +551,7 @@ void AMyPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 `RemoveReplicatedSubObject` 停止更新，但使客户端副本保持活动状态。 `DestroyReplicatedSubObjectOnRemotePeers`远程删除； `TearOffReplicatedSubObjectOnRemotePeers` 留下一个孤立的本地副本，从此客户端就拥有该副本。
 
 <a id="legacy-path"></a>
-### 遗留路径
+### [Code] 遗留路径
 
 当 `bReplicateUsingRegisteredSubObjectList` 为 false 时，引擎会调用虚拟函数 — 它在 5.8 中并未弃用：
 
@@ -567,7 +567,7 @@ bool AMyLegacyActor::ReplicateSubobjects(UActorChannel* Channel, FOutBunch* Bunc
 }
 ```
 
-在头文件中声明为：
+[Code] 在头文件中声明为：
 
 ```cpp
 virtual bool ReplicateSubobjects(class UActorChannel* Channel, class FOutBunch* Bunch, FReplicationFlags* RepFlags) override;
@@ -576,7 +576,7 @@ virtual bool ReplicateSubobjects(class UActorChannel* Channel, class FOutBunch* 
 ---
 
 <a id="pattern-6-replicated-movement-without-cmc"></a>
-## 模式 6：不使用 CMC 时复制移动
+## [Code] 模式 6：不使用 CMC 时复制移动
 
 ```cpp
 // MyVehicle.h
@@ -632,7 +632,7 @@ void AMyVehicle::OnRep_ReplicatedMovement()
 ---
 
 <a id="pattern-7-custom-relevancy"></a>
-## 模式 7：自定义相关性
+## [Code] 模式 7：自定义相关性
 
 ```cpp
 // MyTeamActor.h
@@ -698,12 +698,12 @@ bool AMyTeamActor::IsNetRelevantFor(const AActor* RealViewer, const AActor* View
 }
 ```
 
-`IsNetRelevantFor` 在每个复制周期的每个连接上运行。保持便宜；对于大量玩家，请将策略移至复制图节点（请参阅主技能文件的复制图部分）。
+[Code] `IsNetRelevantFor` 在每个复制周期的每个连接上运行。保持便宜；对于大量玩家，请将策略移至复制图节点（请参阅主技能文件的复制图部分）。
 
 ---
 
 <a id="pattern-8-dormancy-for-rarely-updated-actors"></a>
-## 模式 8：很少更新的 Actor 的休眠状态
+## [Code] 模式 8：很少更新的 Actor 的休眠状态
 
 ```cpp
 // MyPickup.h
