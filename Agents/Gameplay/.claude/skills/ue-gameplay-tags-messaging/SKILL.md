@@ -1,11 +1,18 @@
 ---
 name: ue-gameplay-tags-messaging
-description: "在定义、查询或复制游戏标签，或在 C++ 游戏系统之间连接解耦事件消息传递时使用。当用户提及 'FGameplayTag'、'FGameplayTagContainer'、'FGameplayTagQuery'、'UE_DEFINE_GAMEPLAY_TAG'、'native gameplay tag'、'DefaultGameplayTags.ini'、'GameplayTagList'、'tag redirect' 时也可使用， 'MatchesTag'、'HasTagExact'、'RequestGameplayTag'、'UGameplayTagsManager'、'Categories meta'、'tag picker'、'gameplay message'、'message bus'、'event bus' 或'AsyncMessageSystem'。对于消耗标签的能力、效果和提示，请参阅ue-gameplay-abilities；有关电线成本和 RPC，请参阅ue-networking-replication。"
+description: >-
+  在定义、查询或复制游戏标签，或在 C++ 游戏系统之间连接解耦事件消息传递时使用。当用户提及
+  'FGameplayTag'、'FGameplayTagContainer'、'FGameplayTagQuery'、'UE_DEFINE_GAMEPLAY_TAG'、'native
+  gameplay tag'、'DefaultGameplayTags.ini'、'GameplayTagList'、'tag redirect'
+  时也可使用，
+  'MatchesTag'、'HasTagExact'、'RequestGameplayTag'、'UGameplayTagsManager'、'Categories
+  meta'、'tag picker'、'gameplay message'、'message bus'、'event bus'
+  或'AsyncMessageSystem'。对于消耗标签的能力、效果和提示，请参阅ue-gameplay-abilities；有关电线成本和
+  RPC，请参阅ue-networking-replication。
 metadata:
-  version: "2.0.0"
-  engine: "5.8"
+  version: 2.0.0
+  engine: '5.8'
 ---
-
 <a id="ue-gameplay-tags-and-messaging"></a>
 # UE 游戏标签和消息
 

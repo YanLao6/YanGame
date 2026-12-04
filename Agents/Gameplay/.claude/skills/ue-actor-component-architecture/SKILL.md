@@ -1,11 +1,17 @@
 ---
 name: ue-actor-component-architecture
-description: "[Code] 编写或调试时使用AActor和UActorComponent C++：构造函数与BeginPlay、PostInitializeComponents、EndPlay清理、SpawnActor/SpawnActorDeferred/FinishSpawning、 CreateDefaultSubobject、NewObject + RegisterComponent、SetupAttachment/AttachToComponent、勾选组、UChildActorComponent、UINTERFACE、Actor池。当用户提及 'BeginPlay'、'Tick'、'SpawnActor'、'CreateDefaultSubobject'、'attach a component'、'root component'、'lifecycle'、'PrimaryActorTick' 时也可使用， 'FAttachmentTransformRules'。碰撞和重叠参见ue-physics-collision；对于GameMode/Pawn/控制器，请参见ue-gameplay-framework；对于复制的Actor，请参阅ue-networking-replication。"
+description: >-
+  [Code] 编写或调试时使用AActor和UActorComponent
+  C++：构造函数与BeginPlay、PostInitializeComponents、EndPlay清理、SpawnActor/SpawnActorDeferred/FinishSpawning、
+  CreateDefaultSubobject、NewObject +
+  RegisterComponent、SetupAttachment/AttachToComponent、勾选组、UChildActorComponent、UINTERFACE、Actor池。当用户提及
+  'BeginPlay'、'Tick'、'SpawnActor'、'CreateDefaultSubobject'、'attach a
+  component'、'root component'、'lifecycle'、'PrimaryActorTick' 时也可使用，
+  'FAttachmentTransformRules'。碰撞和重叠参见ue-physics-collision；对于GameMode/Pawn/控制器，请参见ue-gameplay-framework；对于复制的Actor，请参阅ue-networking-replication。
 metadata:
-  version: "2.0.0"
-  engine: "5.8"
+  version: 2.0.0
+  engine: '5.8'
 ---
-
 <a id="ue-actor-component-architecture"></a>
 # UE Actor 与组件架构
 

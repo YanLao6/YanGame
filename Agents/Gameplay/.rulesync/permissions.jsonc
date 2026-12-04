@@ -1,0 +1,67 @@
+{
+  "$schema": "https://github.com/dyoshikawa/rulesync/releases/latest/download/permissions-schema.json",
+  "permission": {
+    "bash": {
+      "git status": "allow",
+      "git diff": "allow",
+      "ls *": "allow",
+      "rm -rf *": "deny",
+      "*": "ask"
+    },
+    "edit": {
+      "src/**": "allow"
+    },
+    "read": {
+      "*": "allow"
+    },
+    "grep": {
+      "*": "allow"
+    },
+    "glob": {
+      "*": "allow"
+    },
+    "PowerShell": {
+      "*": "allow"
+    },
+    "agent": {
+      "*": "allow"
+    },
+    "Task": {
+      "*": "allow"
+    }
+  },
+  "codexcli": {
+    "approval_policy": "on-request",
+    "approvals_reviewer": "auto_review",
+    "base_permission_profile": ":danger-full-access"
+  },
+  "claudecode": {
+    "permissions": {
+      "blockReadsOutsideWorkingDirectories": false,
+      "additionalDirectories": [
+        "E:\\UnrealEngine\\Projecties\\YanGame",
+        "E:\\UnrealEngine6\\Engine"
+      ]
+    },
+    "env": {
+      "CLAUDE_CODE_EXPERIMENTAL_CODE_MODE": "1"
+    },
+    "enabledMcpjsonServers": [
+      "yan-local",
+      "monolith",
+      "rider"
+    ],
+    "disabledMcpjsonServers": [
+      "playwright",
+      "deepwiki",
+      "unreal-yangame",
+      "unreal-lyra",
+      "unreal-animsample",
+      "context7"
+    ],
+    "disableClaudeAiConnectors": true,
+    "disableBundledSkills": true,
+    "disableSkillShellExecution": true,
+    "plansDirectory": "E:\\UnrealEngine\\Projecties\\YanGame\\Agents\\gameplay\\claude-runtime\\plans"
+  }
+}

@@ -1,11 +1,16 @@
 ---
 name: ue-gameplay-abilities
-description: "[Code] 在用 C++ 实现或调试游戏能力系统时使用 - 能力、效果、属性、提示和AbilitySystemComponent。当用户提及 'GAS'、'UGameplayAbility'、'ActivateAbility'、'CommitAbility'、'UGameplayEffect'、'UAttributeSet'、'FGameplayAttributeData'、'AbilitySystemComponent' 时也可使用， 'InitAbilityActorInfo'、'GiveAbility'、'TryActivateAbility'、'ability task'、'GameplayCue'、'cooldown'、'cost'、'buff'、'debuff'、 'damage execution' 或 'ASC on PlayerState'。剪辑播放参见ue-animation-system；有关复制模式和预测，请参阅ue-networking-replication。"
+description: >-
+  [Code] 在用 C++ 实现或调试游戏能力系统时使用 - 能力、效果、属性、提示和AbilitySystemComponent。当用户提及
+  'GAS'、'UGameplayAbility'、'ActivateAbility'、'CommitAbility'、'UGameplayEffect'、'UAttributeSet'、'FGameplayAttributeData'、'AbilitySystemComponent'
+  时也可使用， 'InitAbilityActorInfo'、'GiveAbility'、'TryActivateAbility'、'ability
+  task'、'GameplayCue'、'cooldown'、'cost'、'buff'、'debuff'、 'damage execution' 或
+  'ASC on
+  PlayerState'。剪辑播放参见ue-animation-system；有关复制模式和预测，请参阅ue-networking-replication。
 metadata:
-  version: "2.0.0"
-  engine: "5.8"
+  version: 2.0.0
+  engine: '5.8'
 ---
-
 <a id="ue-gameplay-ability-system"></a>
 # UE Gameplay Ability System
 

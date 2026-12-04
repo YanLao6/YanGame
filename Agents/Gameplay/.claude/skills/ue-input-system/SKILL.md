@@ -1,11 +1,17 @@
 ---
 name: ue-input-system
-description: "[Code] 在具有增强输入功能的虚幻 C++ 中连接玩家输入时使用 - 输入操作、映射上下文、触发器、修改器、绑定处理程序和运行时键重新绑定。当用户提及 'Enhanced Input'、'UInputAction'、'UInputMappingContext'、'AddMappingContext'、'BindAction'、'SetupPlayerInputComponent'、'ETriggerEvent'、'input trigger' 时也可使用， 'input modifier'、'SwizzleAxis'、'dead zone'、'WASD'、'gamepad'、'key rebinding'、'UEnhancedInputUserSettings' 或 'input mapping priority'。 UI 输入模式和CommonUI 路由请参见ue-ui-umg-slate；对于PlayerController/Pawn拥有，请参阅ue-gameplay-framework。"
+description: >-
+  [Code] 在具有增强输入功能的虚幻 C++ 中连接玩家输入时使用 - 输入操作、映射上下文、触发器、修改器、绑定处理程序和运行时键重新绑定。当用户提及
+  'Enhanced
+  Input'、'UInputAction'、'UInputMappingContext'、'AddMappingContext'、'BindAction'、'SetupPlayerInputComponent'、'ETriggerEvent'、'input
+  trigger' 时也可使用， 'input modifier'、'SwizzleAxis'、'dead
+  zone'、'WASD'、'gamepad'、'key rebinding'、'UEnhancedInputUserSettings' 或 'input
+  mapping priority'。 UI 输入模式和CommonUI
+  路由请参见ue-ui-umg-slate；对于PlayerController/Pawn拥有，请参阅ue-gameplay-framework。
 metadata:
-  version: "2.0.0"
-  engine: "5.8"
+  version: 2.0.0
+  engine: '5.8'
 ---
-
 <a id="ue-input-system"></a>
 # UE 输入系统
 

@@ -1,11 +1,18 @@
 ---
 name: ue-gameplay-framework
-description: "[Code] 在编写或修复虚幻引擎游戏框架类时使用 - GameMode、GameState、PlayerController、PlayerState、Pawn、Character、HUD、GameInstance - 以及它们拥有的流程：玩家加入、Pawn生成、匹配状态、旅行和非GAS伤害。当用户提及 'AGameModeBase'、'PostLogin'、'OnPostLogin'、'RestartPlayer'、'SpawnDefaultPawnFor'、'ChoosePlayerStart'、'match state'、'PossessedBy' 时也可使用， 'seamless travel'、'ServerTravel'、'DrawHUD'、'TakeDamage'、'ApplyRadialDamage' 或 'create session'。复制请参见ue-networking-replication； CharacterMovementComponent，参见ue-character-movement；对于相机，请参阅ue-gameplay-cameras；有关输入，请参阅ue-input-system。"
+description: >-
+  [Code] 在编写或修复虚幻引擎游戏框架类时使用 -
+  GameMode、GameState、PlayerController、PlayerState、Pawn、Character、HUD、GameInstance
+  - 以及它们拥有的流程：玩家加入、Pawn生成、匹配状态、旅行和非GAS伤害。当用户提及
+  'AGameModeBase'、'PostLogin'、'OnPostLogin'、'RestartPlayer'、'SpawnDefaultPawnFor'、'ChoosePlayerStart'、'match
+  state'、'PossessedBy' 时也可使用， 'seamless
+  travel'、'ServerTravel'、'DrawHUD'、'TakeDamage'、'ApplyRadialDamage' 或 'create
+  session'。复制请参见ue-networking-replication；
+  CharacterMovementComponent，参见ue-character-movement；对于相机，请参阅ue-gameplay-cameras；有关输入，请参阅ue-input-system。
 metadata:
-  version: "2.0.0"
-  engine: "5.8"
+  version: 2.0.0
+  engine: '5.8'
 ---
-
 <a id="ue-gameplay-framework"></a>
 # UE 游戏框架
 

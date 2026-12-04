@@ -1,11 +1,13 @@
 ---
 name: ue-game-features
-description: "用于 YanGame 的 GameFeature 插件、[DataAsset] UGameFeatureData、ModularExperienceDefinition 与模块化组件的配置、激活和排错，包括[DataAsset] 功能插件内 Experience 的 PrimaryAssetTypesToScan。"
+description: >-
+  用于 YanGame 的 GameFeature 插件、[DataAsset]
+  UGameFeatureData、ModularExperienceDefinition 与模块化组件的配置、激活和排错，包括[DataAsset]
+  功能插件内 Experience 的 PrimaryAssetTypesToScan。
 metadata:
-  version: "2.1.0"
-  engine: "5.8"
+  version: 2.1.0
+  engine: '5.8'
 ---
-
 <a id="ue-game-features-and-modular-gameplay"></a>
 # UE 游戏功能和模块化游戏玩法
 

@@ -1,9 +1,8 @@
 {
   "mcpServers": {
     "rider": {
-      "args": [],
-      "type": "http",
-      "url": "http://127.0.0.1:64934/stream"
+      "url": "http://127.0.0.1:64934/stream",
+      "type": "http"
     },
     "unreal-mcp-proxy": {
       "_upstreamEntry": {
@@ -12,13 +11,15 @@
           "url": "http://127.0.0.1:8010/mcp"
         }
       },
+      "command": "E:\\UnrealEngine6\\Engine\\Plugins\\Experimental\\ModelContextProtocol\\Extras\\Proxy\\Bin\\Win64\\unreal_mcp_proxy.exe",
       "args": [
         "--mcp-json",
         "E:\\UnrealEngine\\Projecties\\YanGame\\Agents\\Gameplay\\.mcp.json"
       ],
-      "command": "E:\\UnrealEngine6\\Engine\\Plugins\\Experimental\\ModelContextProtocol\\Extras\\Proxy\\Bin\\Win64\\unreal_mcp_proxy.exe"
+      "type": "stdio"
     },
     "yan-local": {
+      "command": "C:\\Users\\yanlao\\.local\\bin\\python.exe",
       "args": [
         "-I",
         "E:\\UnrealEngine\\Projecties\\YanGame\\Agents\\Gameplay\\.claude\\tools\\role_mcp.py",
@@ -27,7 +28,6 @@
         "--project",
         "E:\\UnrealEngine\\Projecties\\YanGame"
       ],
-      "command": "C:\\Users\\yanlao\\.local\\bin\\python.exe",
       "type": "stdio"
     }
   }

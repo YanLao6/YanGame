@@ -1,0 +1,9 @@
+# Gameplay：YanGame 玩法开发
+
+工程：`E:/UnrealEngine/Projecties/YanGame`；引擎源码：`E:/UnrealEngine6/Engine`。
+
+项目仅使用 perforce 而非 git 进行版本控制。
+
+默认使用简体中文进行交流与回复。
+
+在创建 Unreal Engine skill 的时候写明哪些逻辑应该写在代码，哪些逻辑应该在编辑器创建 Data 或者蓝图进行配置。

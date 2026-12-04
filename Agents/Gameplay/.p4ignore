@@ -1,0 +1,35 @@
+# Perforce ignore rules for Universal Agent Harness (rulesync)
+# Tracked in Perforce: .p4ignore, rulesync.jsonc, .rulesync/, .claude/tools/, .agents/plugins.json, AGENTS.md, .mcp.json
+
+# Generated agent rules & configs (re-generated via `npx rulesync generate`)
+CLAUDE.md
+opencode.jsonc
+
+# Generated agent directories
+.antigravity/
+.codex/
+.cursor/
+.github/
+.opencode/
+.vscode/
+
+# .agents: ignore generated files while keeping .agents/plugins/ tracked
+.agents/skills/
+.agents/hooks.json
+.agents/mcp_config.json
+
+# .claude: ignore generated/local items while keeping .claude/tools/ tracked
+.claude/skills/
+.claude/temp/
+.claude/settings.json
+.claude/settings.local.json
+
+# Runtime & logs
+claude-runtime/
+Saved/
+
+# Backup / OS / git artifacts
+*.bak
+.DS_Store
+Thumbs.db
+.git/

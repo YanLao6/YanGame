@@ -1,0 +1,22 @@
+{
+  "$schema": "https://github.com/dyoshikawa/rulesync/releases/latest/download/config-schema.json",
+  "targets": {
+    "agentsmd": ["rules"],
+    "claudecode": ["rules", "mcp", "subagents", "skills", "hooks", "permissions"],
+    "codexcli": ["rules", "mcp", "subagents", "skills", "hooks", "permissions"],
+    "cursor": ["rules", "mcp", "subagents", "skills", "hooks", "permissions"],
+    "copilot": ["rules", "mcp", "subagents", "skills", "hooks", "permissions"],
+    "opencode": ["rules", "mcp", "subagents", "skills", "hooks", "permissions"],
+    "antigravity-ide": ["rules", "mcp", "subagents", "skills", "permissions"]
+  },
+  "outputRoots": [
+    "."
+  ],
+  "delete": true,
+  "verbose": false,
+  "silent": false,
+  "global": false,
+  "simulateCommands": false,
+  "simulateSubagents": false,
+  "simulateSkills": false
+}

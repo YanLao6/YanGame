@@ -1,11 +1,17 @@
 ---
 name: ue-networking-replication
-description: "[Code] 在编写多人 C++ 时使用：复制属性、选择 RPC 类型、调整相关性或休眠、注册复制的子对象或打开推送模型或 Iris。当用户提及 'replicate a variable'、'OnRep'、'DOREPLIFETIME'、'GetLifetimeReplicatedProps'、'Server RPC'、'NetMulticast'、'WithValidation'、'COND_OwnerOnly' 时也可使用， 'HasAuthority'、'ENetRole'、'FFastArraySerializer'、'MARK_PROPERTY_DIRTY_FROM_NAME'、'net dormancy'、'replication graph'、'dedicated server' 或 'listen server'。 GAS预测和属性复制，参见ue-gameplay-abilities；对于运动复制和CMC预测，请参阅ue-character-movement。"
+description: >-
+  [Code] 在编写多人 C++ 时使用：复制属性、选择 RPC 类型、调整相关性或休眠、注册复制的子对象或打开推送模型或 Iris。当用户提及
+  'replicate a
+  variable'、'OnRep'、'DOREPLIFETIME'、'GetLifetimeReplicatedProps'、'Server
+  RPC'、'NetMulticast'、'WithValidation'、'COND_OwnerOnly' 时也可使用，
+  'HasAuthority'、'ENetRole'、'FFastArraySerializer'、'MARK_PROPERTY_DIRTY_FROM_NAME'、'net
+  dormancy'、'replication graph'、'dedicated server' 或 'listen server'。
+  GAS预测和属性复制，参见ue-gameplay-abilities；对于运动复制和CMC预测，请参阅ue-character-movement。
 metadata:
-  version: "2.0.0"
-  engine: "5.8"
+  version: 2.0.0
+  engine: '5.8'
 ---
-
 <a id="ue-networking-replication"></a>
 # UE 网络和复制
 

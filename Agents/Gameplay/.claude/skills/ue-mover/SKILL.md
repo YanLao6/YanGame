@@ -1,11 +1,17 @@
 ---
 name: ue-mover
-description: "在编写或调试基于Mover插件构建的运动时使用：[Code] 自定义移动模式、分层运动、移动修饰器、即时效果、[Code] 模式转换、[Code] 输入生成或Mover pawn 的回滚网络。当用户提及 'Mover plugin'、'MoverComponent'、'CharacterMoverComponent'、'UBaseMovementMode'、'FLayeredMoveBase'、'FMoverSyncState'、'FMoverInputCmdContext'、'FProposedMove' 时也可使用， 'ProduceInput'、'QueueNextMode'、'QueueLayeredMove'、'MovementModifier'、'InstantMovementEffect'、'ChaosMover'、'NetworkPrediction backend'或'MoverExamples'。 UCharacterMovementComponent，参见ue-character-movement；有关复制机制，请参阅ue-networking-replication。"
+description: >-
+  在编写或调试基于Mover插件构建的运动时使用：[Code] 自定义移动模式、分层运动、移动修饰器、即时效果、[Code] 模式转换、[Code]
+  输入生成或Mover pawn 的回滚网络。当用户提及 'Mover
+  plugin'、'MoverComponent'、'CharacterMoverComponent'、'UBaseMovementMode'、'FLayeredMoveBase'、'FMoverSyncState'、'FMoverInputCmdContext'、'FProposedMove'
+  时也可使用，
+  'ProduceInput'、'QueueNextMode'、'QueueLayeredMove'、'MovementModifier'、'InstantMovementEffect'、'ChaosMover'、'NetworkPrediction
+  backend'或'MoverExamples'。
+  UCharacterMovementComponent，参见ue-character-movement；有关复制机制，请参阅ue-networking-replication。
 metadata:
-  version: "2.0.0"
-  engine: "5.8"
+  version: 2.0.0
+  engine: '5.8'
 ---
-
 <a id="ue-mover"></a>
 # UE Mover
 

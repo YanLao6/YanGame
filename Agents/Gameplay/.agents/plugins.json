@@ -1,0 +1,8 @@
+{
+  "entries": [
+    {
+      "path": ".claude/tools/TokenEconomizer",
+      "include_only": ["plugin"]
+    }
+  ]
+}

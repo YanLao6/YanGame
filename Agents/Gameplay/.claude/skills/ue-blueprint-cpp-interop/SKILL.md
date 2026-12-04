@@ -1,11 +1,17 @@
 ---
 name: ue-blueprint-cpp-interop
-description: "[Code] 将 C++ 暴露给 Blueprint 或从 C++ 调用 Blueprint 时使用：UFUNCTION(BlueprintCallable)、BlueprintPure、BlueprintImplementableEvent、BlueprintNativeEvent、_Implementation、 UBlueprintFunctionLibrary、WorldContext、DefaultToSelf、ExpandEnumAsExecs、DeterminesOutputType、Latent 节点、FPendingLatentAction、FLatentActionInfo、UBlueprintAsyncActionBase、 BlueprintAssignable、UINTERFACE、执行_、TScriptInterface、UENUM(BlueprintType)、CallInEditor、FindFunction、ProcessEvent。当用户提及 'expose to Blueprint'、'custom Blueprint node'、'async Blueprint node' 或 'meta specifier' 时也可使用。有关反射和容器基础知识，请参阅ue-cpp-foundations；详细定制请参见ue-editor-tools。"
+description: >-
+  [Code] 将 C++ 暴露给 Blueprint 或从 C++ 调用 Blueprint
+  时使用：UFUNCTION(BlueprintCallable)、BlueprintPure、BlueprintImplementableEvent、BlueprintNativeEvent、_Implementation、
+  UBlueprintFunctionLibrary、WorldContext、DefaultToSelf、ExpandEnumAsExecs、DeterminesOutputType、Latent
+  节点、FPendingLatentAction、FLatentActionInfo、UBlueprintAsyncActionBase、
+  BlueprintAssignable、UINTERFACE、执行_、TScriptInterface、UENUM(BlueprintType)、CallInEditor、FindFunction、ProcessEvent。当用户提及
+  'expose to Blueprint'、'custom Blueprint node'、'async Blueprint node' 或 'meta
+  specifier' 时也可使用。有关反射和容器基础知识，请参阅ue-cpp-foundations；详细定制请参见ue-editor-tools。
 metadata:
-  version: "2.0.0"
-  engine: "5.8"
+  version: 2.0.0
+  engine: '5.8'
 ---
-
 <a id="ue-blueprint-c-interop"></a>
 # UE Blueprint / C++ 互操作
 

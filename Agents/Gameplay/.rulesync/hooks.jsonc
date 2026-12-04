@@ -1,0 +1,47 @@
+{
+  "version": 1,
+  "hooks": {
+    "sessionStart": [
+      {
+        "type": "command",
+        "command": ".claude\\tools\\TokenEconomizer\\plugin\\scripts\\te-hook.cmd",
+        "timeout": 15
+      }
+    ],
+    "beforeSubmitPrompt": [
+      {
+        "type": "command",
+        "command": ".claude\\tools\\TokenEconomizer\\plugin\\scripts\\te-hook.cmd",
+        "timeout": 20
+      }
+    ],
+    "postToolUse": [
+      {
+        "type": "command",
+        "command": ".claude\\tools\\TokenEconomizer\\plugin\\scripts\\te-hook.cmd",
+        "timeout": 60
+      }
+    ],
+    "postToolUseFailure": [
+      {
+        "type": "command",
+        "command": ".claude\\tools\\TokenEconomizer\\plugin\\scripts\\te-hook.cmd",
+        "timeout": 60
+      }
+    ],
+    "stop": [
+      {
+        "type": "command",
+        "command": ".claude\\tools\\TokenEconomizer\\plugin\\scripts\\te-hook.cmd",
+        "timeout": 10
+      }
+    ],
+    "sessionEnd": [
+      {
+        "type": "command",
+        "command": ".claude\\tools\\TokenEconomizer\\plugin\\scripts\\te-hook.cmd",
+        "timeout": 10
+      }
+    ]
+  }
+}

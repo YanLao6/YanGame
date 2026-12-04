@@ -5,18 +5,27 @@
   },
   "permissions": {
     "allow": [
-      "Read",
-      "Grep",
-      "Glob",
-      "PowerShell",
       "Agent",
+      "Bash(git diff)",
+      "Bash(git status)",
+      "Bash(ls *)",
+      "Edit(src/**)",
+      "Glob",
+      "Grep",
+      "PowerShell",
+      "Read",
       "Task"
     ],
-    "deny": [],
+    "deny": [
+      "Bash(rm -rf *)"
+    ],
     "blockReadsOutsideWorkingDirectories": false,
     "additionalDirectories": [
       "E:\\UnrealEngine\\Projecties\\YanGame",
       "E:\\UnrealEngine6\\Engine"
+    ],
+    "ask": [
+      "Bash"
     ]
   },
   "enabledMcpjsonServers": [
@@ -36,5 +45,73 @@
   "disableBundledSkills": true,
   "disableSkillShellExecution": true,
   "language": "简体中文",
-  "plansDirectory": "E:\\UnrealEngine\\Projecties\\YanGame\\Agents\\gameplay\\claude-runtime\\plans"
+  "plansDirectory": "E:\\UnrealEngine\\Projecties\\YanGame\\Agents\\gameplay\\claude-runtime\\plans",
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude\\tools\\TokenEconomizer\\plugin\\scripts\\te-hook.cmd",
+            "timeout": 15
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude\\tools\\TokenEconomizer\\plugin\\scripts\\te-hook.cmd",
+            "timeout": 20
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude\\tools\\TokenEconomizer\\plugin\\scripts\\te-hook.cmd",
+            "timeout": 60
+          }
+        ]
+      }
+    ],
+    "PostToolUseFailure": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude\\tools\\TokenEconomizer\\plugin\\scripts\\te-hook.cmd",
+            "timeout": 60
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude\\tools\\TokenEconomizer\\plugin\\scripts\\te-hook.cmd",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude\\tools\\TokenEconomizer\\plugin\\scripts\\te-hook.cmd",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
 }

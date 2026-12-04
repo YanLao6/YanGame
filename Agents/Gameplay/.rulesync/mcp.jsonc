@@ -1,0 +1,35 @@
+{
+  "$schema": "https://github.com/dyoshikawa/rulesync/releases/latest/download/mcp-schema.json",
+  "mcpServers": {
+    "rider": {
+      "url": "http://127.0.0.1:64934/stream",
+      "type": "http"
+    },
+    "unreal-mcp-proxy": {
+      "_upstreamEntry": {
+        "unreal-mcp": {
+          "type": "http",
+          "url": "http://127.0.0.1:8010/mcp"
+        }
+      },
+      "command": "E:\\UnrealEngine6\\Engine\\Plugins\\Experimental\\ModelContextProtocol\\Extras\\Proxy\\Bin\\Win64\\unreal_mcp_proxy.exe",
+      "args": [
+        "--mcp-json",
+        "E:\\UnrealEngine\\Projecties\\YanGame\\Agents\\Gameplay\\.mcp.json"
+      ],
+      "type": "stdio"
+    },
+    "yan-local": {
+      "command": "C:\\Users\\yanlao\\.local\\bin\\python.exe",
+      "args": [
+        "-I",
+        "E:\\UnrealEngine\\Projecties\\YanGame\\Agents\\Gameplay\\.claude\\tools\\role_mcp.py",
+        "--role",
+        "gameplay",
+        "--project",
+        "E:\\UnrealEngine\\Projecties\\YanGame"
+      ],
+      "type": "stdio"
+    }
+  }
+}
