@@ -38,10 +38,6 @@
 			"Enabled": true
 		},
 		{
-			"Name": "ModalCamera",
-			"Enabled": true
-		},
-		{
 			"Name": "ModularGameplayUI",
 			"Enabled": true
 		},

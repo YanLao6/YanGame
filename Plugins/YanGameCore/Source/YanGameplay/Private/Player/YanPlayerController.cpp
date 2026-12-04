@@ -3,6 +3,7 @@
 
 #include "Player/YanPlayerController.h"
 
+#include "Camera/GameplayCameraManager.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Engine/World.h"
 #include "GameFramework/GameModeBase.h"
@@ -16,6 +17,12 @@
 #include "YanReplaySubsystem.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(YanPlayerController)
+
+AYanPlayerController::AYanPlayerController(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+{
+	PlayerCameraManagerClass = AGameplayCameraManager::StaticClass();
+}
 
 bool AYanPlayerController::ShouldRecordClientReplay()
 {
@@ -262,6 +269,14 @@ void AYanPlayerController::ServerSpectatePlayerState_Implementation(APlayerState
 
 APlayerState* AYanPlayerController::GetSpectateTargetPlayerState() const
 {
+	if (const AGameplayCameraManager* GameplayCameraManager = Cast<AGameplayCameraManager>(PlayerCameraManager))
+	{
+		if (APlayerState* TrackedPlayerState = GameplayCameraManager->GetTrackedViewTargetPlayerState())
+		{
+			return TrackedPlayerState;
+		}
+	}
+
 	return PlayerCameraManager != nullptr ? PlayerCameraManager->ViewTarget.GetPlayerState() : nullptr;
 }
 

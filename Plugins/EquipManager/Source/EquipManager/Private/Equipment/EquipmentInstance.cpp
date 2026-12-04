@@ -3,9 +3,11 @@
 
 #include "Equipment/EquipmentInstance.h"
 
+#include "Components/PrimitiveComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Equipment/EquipmentDefinition.h"
 #include "Equipment/EquipmentManagerComponent.h"
+#include "Equipment/EquipmentPerspectiveProvider.h"
 #include "Iris/ReplicationSystem/ReplicationFragmentUtil.h"
 #include "Net/UnrealNetwork.h"
 
@@ -71,8 +73,15 @@ void UEquipmentInstance::SpawnEquipmentActors(const TArray<FEquipmentActorToSpaw
 			NewActor->SetActorRelativeTransform(SpawnInfo.AttachTransform);
 			NewActor->AttachToComponent(AttachTarget, FAttachmentTransformRules::KeepRelativeTransform, SpawnInfo.AttachSocket);
 
+			FSpawnedActorAttachmentInfo AttachmentInfo;
+			AttachmentInfo.AttachSocket = SpawnInfo.AttachSocket;
+			AttachmentInfo.AttachTransform = SpawnInfo.AttachTransform;
+			SpawnedActorAttachments.Add(NewActor, AttachmentInfo);
+
 			SpawnedActors.Add(NewActor);
 		}
+
+		ApplyEquipmentPerspectiveVisuals();
 	}
 }
 
@@ -95,8 +104,86 @@ void UEquipmentInstance::ApplyEquipmentActorsVisibility()
 
 void UEquipmentInstance::OnRep_SpawnedActors()
 {
-	// 附属 Actor 可能晚于生效状态到达，故到达时按已记录的期望值补一次。
+	// 附属 Actor 可能晚于生效状态到达，故到达时按已记录的期望值补一次显隐与 1P/3P 渲染配置。
 	ApplyEquipmentActorsVisibility();
+	ApplyEquipmentPerspectiveVisuals();
+}
+
+void UEquipmentInstance::ApplyEquipmentPerspectiveVisuals()
+{
+	APawn* OwningPawn = GetPawn();
+	if (!IsValid(OwningPawn) || SpawnedActors.IsEmpty())
+	{
+		return;
+	}
+
+	const IEquipmentPerspectiveProvider* PerspectiveProvider = Cast<IEquipmentPerspectiveProvider>(OwningPawn);
+	if (!PerspectiveProvider)
+	{
+		if (const UActorComponent* ProviderComponent = OwningPawn->FindComponentByInterface(UEquipmentPerspectiveProvider::StaticClass()))
+		{
+			PerspectiveProvider = Cast<IEquipmentPerspectiveProvider>(ProviderComponent);
+		}
+	}
+
+	if (!PerspectiveProvider)
+	{
+		return;
+	}
+
+	const bool bFirstPerson = PerspectiveProvider->IsEquipmentFirstPersonViewed();
+	USkeletalMeshComponent* DesiredMesh = PerspectiveProvider->GetEquipmentAttachMesh(bFirstPerson);
+	const EFirstPersonPrimitiveType DesiredPrimitiveType = bFirstPerson
+		? EFirstPersonPrimitiveType::FirstPerson
+		: EFirstPersonPrimitiveType::None;
+
+	const bool bIsListenServerAuthority = OwningPawn->HasAuthority()
+		&& OwningPawn->GetWorld() != nullptr
+		&& OwningPawn->GetWorld()->GetNetMode() == NM_ListenServer;
+
+	for (AActor* Actor : SpawnedActors)
+	{
+		if (!IsValid(Actor))
+		{
+			continue;
+		}
+
+		if (USceneComponent* RootComp = Actor->GetRootComponent())
+		{
+			FSpawnedActorAttachmentInfo* AttachmentInfo = SpawnedActorAttachments.Find(Actor);
+			if (!AttachmentInfo)
+			{
+				FSpawnedActorAttachmentInfo Captured;
+				Captured.AttachSocket = Actor->GetAttachParentSocketName();
+				Captured.AttachTransform = RootComp->GetRelativeTransform();
+				AttachmentInfo = &SpawnedActorAttachments.Add(Actor, Captured);
+			}
+
+			USceneComponent* CurrentParent = RootComp->GetAttachParent();
+			if (IsValid(DesiredMesh) && CurrentParent != DesiredMesh)
+			{
+				// Listen Server 上若 1P 网格通过 LeaderPose 与主网格共享骨骼变换，则保持复制附着在主网格上，避免向远端客户端复制仅本地可见的 1P 附着关系
+				const bool bSharesLeaderPoseOnListenServer = bIsListenServerAuthority
+					&& Actor->GetIsReplicated()
+					&& DesiredMesh->LeaderPoseComponent.Get() == CurrentParent;
+
+				if (!bSharesLeaderPoseOnListenServer)
+				{
+					Actor->AttachToComponent(DesiredMesh, FAttachmentTransformRules::KeepRelativeTransform, AttachmentInfo->AttachSocket);
+					Actor->SetActorRelativeTransform(AttachmentInfo->AttachTransform);
+				}
+			}
+		}
+
+		TInlineComponentArray<UPrimitiveComponent*> Primitives(Actor);
+		for (UPrimitiveComponent* Primitive : Primitives)
+		{
+			if (IsValid(Primitive))
+			{
+				Primitive->SetFirstPersonPrimitiveType(DesiredPrimitiveType);
+			}
+		}
+	}
 }
 
 void UEquipmentInstance::DestroyEquipmentActors()
@@ -109,6 +196,7 @@ void UEquipmentInstance::DestroyEquipmentActors()
 			Actor->Destroy();
 		}
 	}
+	SpawnedActorAttachments.Reset();
 }
 
 void UEquipmentInstance::OnEquipped()
@@ -135,6 +223,7 @@ void UEquipmentInstance::OnUnequipped()
 
 void UEquipmentInstance::RefreshCosmetics()
 {
+	ApplyEquipmentPerspectiveVisuals();
 	K2_RefreshCosmetics();
 }
 

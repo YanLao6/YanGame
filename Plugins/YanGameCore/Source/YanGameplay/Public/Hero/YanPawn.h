@@ -13,6 +13,7 @@
 #define UE_API YANGAMEPLAY_API
 
 class UAnimMontage;
+class UCameraStateComponent;
 class UModularAbilityExtensionComponent;
 class UMoverComponent;
 class USkeletalMeshComponent;
@@ -45,6 +46,7 @@ public:
 	//~Begin APawn Interface
 	UE_API virtual void PossessedBy(AController* NewController) override;
 	UE_API virtual void UnPossessed() override;
+	UE_API virtual void OnRep_PlayerState() override;
 	UE_API virtual void PawnClientRestart() override;
 	UE_API virtual UInputComponent* CreatePlayerInputComponent() override;
 	UE_API virtual void NotifyRestarted() override;
@@ -112,6 +114,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Yan|Pawn")
 	UModularAbilityExtensionComponent* GetAbilityExtensionComponent() const { return AbilityExtensionComponent; }
 
+	/** 角色镜头与视角意图组件；统一仲裁 1P/3P、运镜栈与修饰器。 */
+	UFUNCTION(BlueprintPure, Category = "Yan|Camera")
+	UCameraStateComponent* GetCameraStateComponent() const { return CameraStateComponent; }
+
 	/** 临时让出控制权时保留原身体的 ASC 与队伍，使其仍能被攻击。 */
 	UPROPERTY(Replicated, BlueprintReadWrite, Category = "Pawn")
 	bool bRetainAbilitySystemOnUnpossess = false;
@@ -126,6 +132,10 @@ protected:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly)
 	TObjectPtr<UModularAbilityExtensionComponent> AbilityExtensionComponent;
+
+	/** 镜头状态组件，作为 1P/3P 视角意图与运镜栈的唯一真相源。 */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<UCameraStateComponent> CameraStateComponent;
 
 	/** 失去控制器后应归属的队伍，默认脱离队伍 */
 	virtual FGenericTeamId DetermineNewTeamAfterPossessionEnds(FGenericTeamId OldTeamID) const

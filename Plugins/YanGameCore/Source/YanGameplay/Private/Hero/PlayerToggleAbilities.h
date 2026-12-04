@@ -62,6 +62,9 @@ class UTogglePerspectiveAbility : public UPlayerToggleAbility
 {
 	GENERATED_BODY()
 
+public:
+	UTogglePerspectiveAbility();
+
 protected:
 	virtual bool Toggle() override;
 };

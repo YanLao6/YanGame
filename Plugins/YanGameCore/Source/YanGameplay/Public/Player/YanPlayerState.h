@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Camera/GameplayCameraTypes.h"
 #include "Messages/ModularVerbMessage.h"
 #include "ModularAbilityPlayerState.h"
 #include "ModularTeamAgentInterface.h"
@@ -11,6 +12,8 @@
 #define UE_API YANGAMEPLAY_API
 
 class AYanPlayerController;
+
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnPreferredPerspectiveChanged, ECameraPerspective, NewPerspective);
 
 /**
  * 项目 PlayerState。
@@ -43,6 +46,21 @@ public:
 	UFUNCTION(Client, Unreliable, BlueprintCallable, Category = "Yan|PlayerState")
 	UE_API void ClientBroadcastMessage(const FModularVerbMessage Message);
 
+	/** 返回该玩家跨重生保留的偏好视角。 */
+	UFUNCTION(BlueprintPure, Category = "Yan|Camera")
+	ECameraPerspective GetPreferredPerspective() const
+	{
+		return PreferredPerspective;
+	}
+
+	/** 设置玩家偏好视角；服务端通过 PushModel 复制，本地客户端可预测写入并广播。 */
+	UFUNCTION(BlueprintCallable, Category = "Yan|Camera")
+	UE_API void SetPreferredPerspective(ECameraPerspective NewPerspective);
+
+	/** 玩家偏好视角发生变化时广播。 */
+	UPROPERTY(BlueprintAssignable, Category = "Yan|Camera")
+	FOnPreferredPerspectiveChanged OnPreferredPerspectiveChanged;
+
 	//~Begin AActor Interface
 	UE_API virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 	//~End AActor Interface
@@ -57,11 +75,17 @@ private:
 	UFUNCTION()
 	void OnRep_MyTeamID(FGenericTeamId OldTeamID);
 
+	UFUNCTION()
+	void OnRep_PreferredPerspective(ECameraPerspective OldPerspective);
+
 	UPROPERTY()
 	FOnModularTeamIndexChangedDelegate OnTeamChangedDelegate;
 
 	UPROPERTY(ReplicatedUsing = OnRep_MyTeamID)
 	FGenericTeamId MyTeamID;
+
+	UPROPERTY(ReplicatedUsing = OnRep_PreferredPerspective)
+	ECameraPerspective PreferredPerspective = ECameraPerspective::ThirdPerson;
 };
 
 #undef UE_API

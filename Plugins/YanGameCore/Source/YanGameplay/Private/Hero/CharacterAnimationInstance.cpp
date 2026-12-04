@@ -1,10 +1,11 @@
 #include "Hero/CharacterAnimationInstance.h"
 
+#include "Camera/CameraStateComponent.h"
 #include "GameFramework/Pawn.h"
-#include "Hero/HeroPawn.h"
 #include "Math/RotationMatrix.h"
 #include "MoverComponent.h"
 #include "MoverLibrary/MoverAnimLibrary.h"
+#include "Player/YanPlayerState.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CharacterAnimationInstance)
 
@@ -111,8 +112,8 @@ void UCharacterAnimationInstance::UpdateEssentialValues(float DeltaSeconds, cons
 	bHasMovementInput = Data.bHasMovementInput;
 	bIsInAir = Data.bIsInAir;
 	bIsCrouching = Data.bIsCrouching;
-	const AHeroPawn* Hero = Cast<AHeroPawn>(OwnerPawn.Get());
-	bIsFirstPerson = Hero && Hero->IsFirstPersonView();
+	const UCameraStateComponent* CameraState = UCameraStateComponent::FindCameraStateComponent(OwnerPawn.Get());
+	bIsFirstPerson = CameraState && CameraState->GetEffectivePerspective() == ECameraPerspective::FirstPerson;
 
 	CharacterLocationLastFrame = CharacterLocation;
 	CharacterLocation = OwnerPawn->GetActorLocation();
@@ -121,7 +122,16 @@ void UCharacterAnimationInstance::UpdateEssentialValues(float DeltaSeconds, cons
 	const FRotationMatrix Axes(OwnerPawn->GetActorRotation());
 	LocomotionDirectionAngle = CalculateSignedMovementAngle(Velocity, Axes);
 	AccelerationDirectionAngle = CalculateSignedMovementAngle(Acceleration, Axes);
-	AimPitch = FRotator::NormalizeAxis(OwnerPawn->GetControlRotation().Pitch);
+
+	FRotator ViewRotation = OwnerPawn->GetControlRotation();
+	if (!OwnerPawn->IsLocallyControlled())
+	{
+		if (const AYanPlayerState* YanPlayerState = OwnerPawn->GetPlayerState<AYanPlayerState>())
+		{
+			ViewRotation = YanPlayerState->GetReplicatedViewRotation();
+		}
+	}
+	AimPitch = FRotator::NormalizeAxis(ViewRotation.Pitch);
 }
 
 void UCharacterAnimationInstance::UpdateStates(float DeltaSeconds, const FMoverAnimData& Data)

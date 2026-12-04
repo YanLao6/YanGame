@@ -53,7 +53,6 @@ public class EquipManager : ModuleRules
 				"Slate",
 				"GameplayMessageRuntime",
 				"Niagara",
-				"ModalCamera",                   // UModalCameraComponent::FindCameraComponent, GetBlendInfo
 				"ModularGameplayExperiences",    // FGameplayTagStackContainer (StatTags 网络复制)
 				"ModularGameplayUI",             // GA_Interact 对接 IndicatorSystem（UIndicatorManagerComponent / UIndicatorDescriptor）
 				"AIModule",                      // GA_RangedWeapon 解算瞄准起点时区分 AAIController 与玩家控制器

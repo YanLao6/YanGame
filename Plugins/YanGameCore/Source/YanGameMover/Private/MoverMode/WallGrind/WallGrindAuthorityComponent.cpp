@@ -55,7 +55,7 @@ namespace
 		return Input && Input->bWantsToWallGrind;
 	}
 
-	bool IsSceneLocked(const UMoverComponent& Mover)
+	bool IsWallGrindSceneLocked(const UMoverComponent& Mover)
 	{
 		return FContextualSceneMovementState::IsInSceneMode(Mover.GetSyncState())
 			|| FContextualSceneMovementState::IsLocked(Mover.GetSyncState(), Mover.GetLastTimeStep().BaseSimTimeMs);
@@ -74,7 +74,7 @@ namespace
 		});
 	}
 
-	bool ReachedFrame(const UMoverComponent* Mover, const int32 Frame)
+	bool HasReachedWallGrindFrame(const UMoverComponent* Mover, const int32 Frame)
 	{
 		return !IsValid(Mover) || !Mover->IsRegistered() || Mover->GetLastTimeStep().ServerFrame >= Frame;
 	}
@@ -82,7 +82,7 @@ namespace
 	bool CanParticipate(const UMoverComponent& Mover, const AActor& Actor)
 	{
 		return !UWallGrindAuthorityComponent::IsParticipant(&Actor) && !UYanClinchAuthorityComponent::IsParticipant(&Actor)
-			&& !IsSceneLocked(Mover) && !Mover.HasGameplayTag(Mover_IsWallGrinding, true) && !Mover.HasGameplayTag(Mover_IsClinched, true);
+			&& !IsWallGrindSceneLocked(Mover) && !Mover.HasGameplayTag(Mover_IsWallGrinding, true) && !Mover.HasGameplayTag(Mover_IsClinched, true);
 	}
 
 	const UChaosCharacterWallGrindCheck* FindWallGrindSettings(const UMoverComponent& Mover)
@@ -440,7 +440,7 @@ void UWallGrindAuthorityComponent::UpdatePair(FYanMoverAbilityAuth* Auth, FGamep
 	if (Current->bEnding)
 	{
 		if ((!bAttackerActive && !bTargetActive
-			&& ReachedFrame(Attacker, Current->EndFrame) && ReachedFrame(TargetMover, Current->EndFrame)) || Now >= Current->EndDeadline)
+			&& HasReachedWallGrindFrame(Attacker, Current->EndFrame) && HasReachedWallGrindFrame(TargetMover, Current->EndFrame)) || Now >= Current->EndDeadline)
 		{
 			ClearPair();
 		}
@@ -448,7 +448,7 @@ void UWallGrindAuthorityComponent::UpdatePair(FYanMoverAbilityAuth* Auth, FGamep
 	}
 
 	if (!IsValid(Attacker) || !IsValid(TargetMover) || !Current->Target.IsValid() || !Auth || !Auth->IsWindowAuthorized(Channel)
-		|| !IsHeld(*Attacker) || IsSceneLocked(*Attacker) || IsSceneLocked(*TargetMover))
+		|| !IsHeld(*Attacker) || IsWallGrindSceneLocked(*Attacker) || IsWallGrindSceneLocked(*TargetMover))
 	{
 		EndPair();
 		return;
@@ -465,7 +465,7 @@ void UWallGrindAuthorityComponent::UpdatePair(FYanMoverAbilityAuth* Auth, FGamep
 
 	// 场景锁可能只丢弃一人的开始 Action。等双方均越过开始帧后，给存活一方也发送结束。
 	if (Current->bStarted || Now >= Current->StartDeadline
-		|| (ReachedFrame(Attacker, Current->StartFrame) && ReachedFrame(TargetMover, Current->StartFrame)))
+		|| (HasReachedWallGrindFrame(Attacker, Current->StartFrame) && HasReachedWallGrindFrame(TargetMover, Current->StartFrame)))
 	{
 		EndPair();
 	}

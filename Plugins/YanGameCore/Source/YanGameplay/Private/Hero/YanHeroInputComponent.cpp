@@ -1,5 +1,6 @@
 #include "Hero/YanHeroInputComponent.h"
 
+#include "Camera/CameraStateComponent.h"
 #include "MoverComponent.h"
 #include "MoverDataModelTypes.h"
 #include "ActorComponent/ModularInputConfigComponent.h"
@@ -13,6 +14,20 @@ UYanHeroInputComponent::UYanHeroInputComponent(const FObjectInitializer& ObjectI
 	: Super(ObjectInitializer)
 {
 	PrimaryComponentTick.bCanEverTick = false;
+}
+
+void UYanHeroInputComponent::BeginPlay()
+{
+	Super::BeginPlay();
+
+	ThirdPersonOrientationMode = OrientationMode;
+	BindCameraStateComponent();
+}
+
+void UYanHeroInputComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	UnbindCameraStateComponent();
+	Super::EndPlay(EndPlayReason);
 }
 
 void UYanHeroInputComponent::InitializePlayerInput(UInputComponent* PlayerInputComponent)
@@ -62,6 +77,8 @@ void UYanHeroInputComponent::InitializePlayerInput(UInputComponent* PlayerInputC
 	{
 		MoverComp->InputProducers.AddUnique(this);
 	}
+
+	BindCameraStateComponent();
 }
 
 void UYanHeroInputComponent::CheckDefaultInitialization()
@@ -120,12 +137,61 @@ void UYanHeroInputComponent::ProduceInput_Implementation(int32 SimTimeMs, FMover
 
 void UYanHeroInputComponent::SetOrientationMode(EYanOrientationMode NewMode)
 {
-	OrientationMode = NewMode;
+	ThirdPersonOrientationMode = NewMode;
+	if (!bUsingFirstPersonOrientation)
+	{
+		OrientationMode = NewMode;
+	}
 }
 
 void UYanHeroInputComponent::ToggleOrientationMode()
 {
-	OrientationMode = (OrientationMode == EYanOrientationMode::FaceCamera)
+	const EYanOrientationMode NextMode = (ThirdPersonOrientationMode == EYanOrientationMode::FaceCamera)
 		? EYanOrientationMode::FaceMovement
 		: EYanOrientationMode::FaceCamera;
+	SetOrientationMode(NextMode);
+}
+
+void UYanHeroInputComponent::BindCameraStateComponent()
+{
+	UCameraStateComponent* CameraState = UCameraStateComponent::FindCameraStateComponent(GetOwner());
+	if (!CameraState || BoundCameraStateComponent.Get() == CameraState)
+	{
+		return;
+	}
+
+	UnbindCameraStateComponent();
+	BoundCameraStateComponent = CameraState;
+	CameraState->OnPerspectiveChanged.AddUniqueDynamic(this, &ThisClass::HandlePerspectiveChanged);
+	HandlePerspectiveChanged(CameraState->GetEffectivePerspective(), CameraState->GetLocalViewingPerspective());
+}
+
+void UYanHeroInputComponent::UnbindCameraStateComponent()
+{
+	if (UCameraStateComponent* PrevCameraState = BoundCameraStateComponent.Get())
+	{
+		PrevCameraState->OnPerspectiveChanged.RemoveDynamic(this, &ThisClass::HandlePerspectiveChanged);
+	}
+	BoundCameraStateComponent.Reset();
+}
+
+void UYanHeroInputComponent::HandlePerspectiveChanged(ECameraPerspective EffectivePerspective, ECameraPerspective LocalViewingPerspective)
+{
+	if (EffectivePerspective == ECameraPerspective::FirstPerson)
+	{
+		if (!bUsingFirstPersonOrientation)
+		{
+			ThirdPersonOrientationMode = OrientationMode;
+			bUsingFirstPersonOrientation = true;
+		}
+		OrientationMode = EYanOrientationMode::FaceCamera;
+	}
+	else
+	{
+		if (bUsingFirstPersonOrientation)
+		{
+			bUsingFirstPersonOrientation = false;
+			OrientationMode = ThirdPersonOrientationMode;
+		}
+	}
 }

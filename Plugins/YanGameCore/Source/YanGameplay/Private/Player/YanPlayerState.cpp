@@ -38,6 +38,33 @@ void AYanPlayerState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutL
 	SharedParams.bIsPushBased = true;
 
 	DOREPLIFETIME_WITH_PARAMS_FAST(ThisClass, MyTeamID, SharedParams);
+	DOREPLIFETIME_WITH_PARAMS_FAST(ThisClass, PreferredPerspective, SharedParams);
+}
+
+void AYanPlayerState::SetPreferredPerspective(ECameraPerspective NewPerspective)
+{
+	if (PreferredPerspective == NewPerspective)
+	{
+		return;
+	}
+
+	PreferredPerspective = NewPerspective;
+	if (HasAuthority())
+	{
+		MARK_PROPERTY_DIRTY_FROM_NAME(ThisClass, PreferredPerspective, this);
+	}
+
+	UE_LOGF(LogYanCamera, Log, "PlayerState [%ls] 偏好视角切换为 [%d]", *GetNameSafe(this), static_cast<int32>(NewPerspective));
+	OnPreferredPerspectiveChanged.Broadcast(PreferredPerspective);
+}
+
+void AYanPlayerState::OnRep_PreferredPerspective(ECameraPerspective OldPerspective)
+{
+	if (OldPerspective != PreferredPerspective)
+	{
+		UE_LOGF(LogYanCamera, Log, "PlayerState [%ls] 收到复制偏好视角 [%d] -> [%d]", *GetNameSafe(this), static_cast<int32>(OldPerspective), static_cast<int32>(PreferredPerspective));
+		OnPreferredPerspectiveChanged.Broadcast(PreferredPerspective);
+	}
 }
 
 void AYanPlayerState::SetGenericTeamId(const FGenericTeamId& NewTeamID)

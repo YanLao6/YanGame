@@ -22,6 +22,8 @@ class AYanPlayerController : public AModularAbilityPlayerController, public IMod
 	GENERATED_BODY()
 
 public:
+	UE_API explicit AYanPlayerController(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
+
 	/** 取得 AYanPlayerState（可为 nullptr）。 */
 	UE_API AYanPlayerState* GetYanPlayerState() const;
 

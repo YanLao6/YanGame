@@ -4,7 +4,7 @@
 
 #include "AbilitySystemBlueprintLibrary.h"
 #include "AbilitySystemComponent.h"
-#include "ModalCameraComponent.h"
+#include "Equipment/EquipmentPerspectiveProvider.h"
 #include "NativeGameplayTags.h"
 #include "DefaultMovementSet/CharacterMoverComponent.h"
 #include "GameFramework/Pawn.h"
@@ -233,25 +233,34 @@ bool URangedWeaponInstance::UpdateMultipliers(float DeltaSeconds)
 	JumpFallMultiplier               = FMath::FInterpTo(JumpFallMultiplier, JumpFallTargetValue, DeltaSeconds, TransitionRate_JumpingOrFalling);
 	const bool bJumpFallMultiplerIs1 = FMath::IsNearlyEqual(JumpFallMultiplier, 1.0f, MultiplierNearlyEqualThreshold);
 
-	// 瞄准程度可能来自两处：ModalCamera 的镜头混合权重，或角色身上的瞄准标签。
-	// 前者本身带混合进度，直接取用；后者是二值的，须在此补出过渡。
-	// 两者皆无时视为未瞄准，散布只受速度与姿态影响。
-	float CameraWeight = 0.0f;
-	FGameplayTag CameraTag;
-	if (const UModalCameraComponent* CameraComponent = UModalCameraComponent::FindCameraComponent(Pawn))
+	// 瞄准程度优先读取角色视角提供者（如 UCameraStateComponent），缺失时退回 GAS 瞄准标签并补做平滑过渡。
+	const IEquipmentPerspectiveProvider* PerspectiveProvider = Cast<IEquipmentPerspectiveProvider>(Pawn);
+	if (!PerspectiveProvider)
 	{
-		CameraComponent->GetBlendInfo(CameraWeight, CameraTag);
+		if (const UActorComponent* ProviderComponent = Pawn->FindComponentByInterface(UEquipmentPerspectiveProvider::StaticClass()))
+		{
+			PerspectiveProvider = Cast<IEquipmentPerspectiveProvider>(ProviderComponent);
+		}
 	}
 
-	if (CameraTag == TAG__Weapon_SteadyAimingCamera)
+	const UAbilitySystemComponent* ASC = UAbilitySystemBlueprintLibrary::GetAbilitySystemComponent(Pawn);
+	const float TagAimTarget = (ASC && ASC->HasMatchingGameplayTag(TAG__Weapon_SteadyAimingCamera)) ? 1.0f : 0.0f;
+
+	if (PerspectiveProvider)
 	{
-		AimingAlpha = CameraWeight;
+		const float ProviderAlpha = FMath::Clamp(PerspectiveProvider->GetEquipmentAimingAlpha(), 0.0f, 1.0f);
+		if (ProviderAlpha > KINDA_SMALL_NUMBER || TagAimTarget <= 0.0f)
+		{
+			AimingAlpha = ProviderAlpha;
+		}
+		else
+		{
+			AimingAlpha = FMath::FInterpTo(AimingAlpha, TagAimTarget, DeltaSeconds, TransitionRate_Aiming);
+		}
 	}
 	else
 	{
-		const UAbilitySystemComponent* ASC = UAbilitySystemBlueprintLibrary::GetAbilitySystemComponent(Pawn);
-		const float AimTarget = (ASC && ASC->HasMatchingGameplayTag(TAG__Weapon_SteadyAimingCamera)) ? 1.0f : 0.0f;
-		AimingAlpha = FMath::FInterpTo(AimingAlpha, AimTarget, DeltaSeconds, TransitionRate_Aiming);
+		AimingAlpha = FMath::FInterpTo(AimingAlpha, TagAimTarget, DeltaSeconds, TransitionRate_Aiming);
 	}
 
 	const float AimingMultiplier = FMath::GetMappedRangeValueClamped(/*输入范围=*/ FVector2D(0.0f, 1.0f),

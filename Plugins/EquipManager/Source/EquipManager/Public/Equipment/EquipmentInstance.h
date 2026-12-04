@@ -119,7 +119,16 @@ private:
 	// 将当前期望显隐应用到已有的全部附属 Actor。
 	void ApplyEquipmentActorsVisibility();
 
+	// 依据拥有者的 IEquipmentPerspectiveProvider 刷新附属 Actor 的 1P/3P 附着网格与 FirstPersonPrimitiveType。
+	void ApplyEquipmentPerspectiveVisuals();
+
 private:
+	struct FSpawnedActorAttachmentInfo
+	{
+		FName AttachSocket = NAME_None;
+		FTransform AttachTransform = FTransform::Identity;
+	};
+
 	// 指向触发本次装备实例创建的来源对象。
 	UPROPERTY(ReplicatedUsing=OnRep_Instigator)
 	TObjectPtr<UObject> Instigator;
@@ -127,6 +136,9 @@ private:
 	// 由当前装备实例生成并负责销毁的附属 Actor 列表。
 	UPROPERTY(ReplicatedUsing=OnRep_SpawnedActors)
 	TArray<TObjectPtr<AActor>> SpawnedActors;
+
+	// 记录每个附属 Actor 的初始挂点与相对变换，供 1P/3P 网格间切换时还原。
+	TMap<TWeakObjectPtr<AActor>, FSpawnedActorAttachmentInfo> SpawnedActorAttachments;
 
 	// 期望的附属 Actor 显隐；不复制，两端各自依本地生效状态维护。实例创建后未生效，故默认隐藏。
 	bool bEquipmentActorsHidden = true;

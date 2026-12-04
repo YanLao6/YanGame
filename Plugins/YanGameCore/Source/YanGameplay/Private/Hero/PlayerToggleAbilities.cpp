@@ -1,10 +1,10 @@
 #include "PlayerToggleAbilities.h"
 
+#include "Camera/CameraStateComponent.h"
 #include "CommonActivatableWidget.h"
 #include "CommonUIExtensions.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
-#include "Hero/HeroPawn.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PlayerToggleAbilities)
 
@@ -64,13 +64,19 @@ bool UToggleLoadoutAbility::Toggle()
 	return ToggleWidget(SelectWidgetClass, SelectLayerTag);
 }
 
+UTogglePerspectiveAbility::UTogglePerspectiveAbility()
+{
+	NetExecutionPolicy = EGameplayAbilityNetExecutionPolicy::LocalOnly;
+}
+
 bool UTogglePerspectiveAbility::Toggle()
 {
-	AHeroPawn* Pawn = Cast<AHeroPawn>(GetAvatarActorFromActorInfo());
-	if (!Pawn)
+	UCameraStateComponent* CameraState = UCameraStateComponent::FindCameraStateComponent(GetAvatarActorFromActorInfo());
+	if (!CameraState)
 	{
 		return false;
 	}
-	Pawn->TogglePersonPerspective();
+
+	CameraState->TogglePreferredPerspective();
 	return true;
 }

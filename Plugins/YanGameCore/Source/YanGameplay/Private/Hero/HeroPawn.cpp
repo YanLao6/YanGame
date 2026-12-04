@@ -1,14 +1,11 @@
 #include "Hero/HeroPawn.h"
 
-#include "AbilitySystemComponent.h"
+#include "Camera/CameraStateComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Cosmetics/ModularPawnComponent_CharacterParts.h"
-#include "DefaultMovementSet/CharacterMoverComponent.h"
-#include "GameFramework/PlayerController.h"
-#include "GameFramework/SpringArmComponent.h"
+#include "GameFramework/GameplayCameraComponent.h"
 #include "Hero/CharacterAnimationInstance.h"
-#include "Hero/HeroCameraMode.h"
-#include "ModalCameraComponent.h"
+#include "MoverComponent.h"
 #include "MoverLayeredMove/GrapplingMoveLogic.h"
 #include "Physics/NetworkPhysicsSettingsComponent.h"
 
@@ -17,7 +14,7 @@
 AHeroPawn::AHeroPawn(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
-	PrimaryActorTick.bCanEverTick = true;
+	PrimaryActorTick.bCanEverTick = false;
 	SetReplicateMovement(true);
 	SetPhysicsReplicationMode(EPhysicsReplicationMode::Resimulation);
 	bUseControllerRotationYaw = false;
@@ -42,34 +39,22 @@ AHeroPawn::AHeroPawn(const FObjectInitializer& ObjectInitializer)
 	FirstPersonMesh->SetOnlyOwnerSee(true);
 	FirstPersonMesh->SetCastShadow(false);
 	FirstPersonMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	FirstPersonMesh->SetFirstPersonPrimitiveType(EFirstPersonPrimitiveType::FirstPerson);
 
-	CameraBoom = CreateDefaultSubobject<USpringArmComponent>(TEXT("CameraBoom"));
-	CameraBoom->SetupAttachment(Capsule);
-	CameraBoom->bUsePawnControlRotation = true;
-	CameraBoom->bDoCollisionTest = true;
-	CameraBoom->bEnableCameraLag = false;
-
-	ModalCamera = CreateDefaultSubobject<UModalCameraComponent>(TEXT("ModalCamera"));
-	ModalCamera->SetupAttachment(CameraBoom);
-	ModalCamera->DefaultCameraMode = UHeroCameraMode::StaticClass();
+	GameplayCamera = CreateDefaultSubobject<UGameplayCameraComponent>(TEXT("GameplayCamera"));
+	GameplayCamera->SetupAttachment(Capsule);
+	GameplayCamera->bRunStandaloneCameraSystem = false;
+	GameplayCamera->bAutoActivate = false;
 }
 
 void AHeroPawn::BeginPlay()
 {
 	Super::BeginPlay();
 
-	ModalCamera->DetermineCameraModeDelegate.BindUObject(ModalCamera, &UModalCameraComponent::DetermineCameraMode);
-
 	if (UMoverComponent* Mover = FindComponentByClass<UMoverComponent>())
 	{
 		// 注册的 Move Logic 由同一 Pawn 的 Mover 组件持有和销毁。
 		UGrappleLayeredMoveLogic::RegisterWithMover(Mover);
-		if (UCharacterMoverComponent* Character = Cast<UCharacterMoverComponent>(Mover))
-		{
-			CharacterMover = Character;
-			bCrouchStance = Character->IsCrouching();
-			Character->OnStanceChanged.AddUniqueDynamic(this, &ThisClass::HandleStanceChanged);
-		}
 	}
 
 	SetupFirstPersonMeshFollower();
@@ -79,16 +64,14 @@ void AHeroPawn::BeginPlay()
 		Parts->OnCharacterPartsChanged.AddUniqueDynamic(this, &ThisClass::HandleCharacterPartsChanged);
 	}
 
-	RefreshStanceCameraTarget();
-	SetThirdPerson(bThirdPerson);
+	if (CameraStateComponent)
+	{
+		CameraStateComponent->RefreshPerspectiveVisuals();
+	}
 }
 
 void AHeroPawn::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
-	if (UCharacterMoverComponent* Character = CharacterMover.Get())
-	{
-		Character->OnStanceChanged.RemoveDynamic(this, &ThisClass::HandleStanceChanged);
-	}
 	if (UModularPawnComponent_CharacterParts* Parts = CharacterPartsComp.Get())
 	{
 		Parts->OnCharacterPartsChanged.RemoveDynamic(this, &ThisClass::HandleCharacterPartsChanged);
@@ -97,111 +80,70 @@ void AHeroPawn::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	Super::EndPlay(EndPlayReason);
 }
 
-void AHeroPawn::NotifyRestarted()
-{
-	Super::NotifyRestarted();
-	SetThirdPerson(bThirdPerson);
-}
-
-void AHeroPawn::Tick(float DeltaSeconds)
-{
-	Super::Tick(DeltaSeconds);
-
-	RefreshStanceCameraTarget();
-	CurrentCameraOffsetZ = FMath::FInterpTo(CurrentCameraOffsetZ, TargetCameraOffsetZ, DeltaSeconds, CrouchCameraBlendSpeed);
-	CameraBoom->SocketOffset = CameraSocketOffset + FVector(0.0, 0.0, CurrentCameraOffsetZ);
-	CurrentADSAlpha = FMath::FInterpTo(CurrentADSAlpha, TargetADSAlpha, DeltaSeconds, ADSBlendSpeed);
-	if (TargetADSAlpha > 0.f)
-	{
-		RefreshADSTag();
-	}
-
-}
-
 void AHeroPawn::SetThirdPerson(bool bInThirdPerson)
 {
-	bThirdPerson = bInThirdPerson;
-	FirstPersonMesh->SetVisibility(!bThirdPerson);
-	SkeletalMesh->SetOwnerNoSee(!bThirdPerson);
-	CameraBoom->TargetArmLength = ThirdPersonArmLength;
-	CameraBoom->SocketOffset = CameraSocketOffset + FVector(0.0, 0.0, CurrentCameraOffsetZ);
-	ApplyPerspectiveToCharacterParts();
-	ActivateGameplayCamera();
+	if (CameraStateComponent)
+	{
+		CameraStateComponent->SetPreferredPerspective(bInThirdPerson ? ECameraPerspective::ThirdPerson : ECameraPerspective::FirstPerson);
+	}
 }
 
 void AHeroPawn::TogglePersonPerspective()
 {
-	SetThirdPerson(!bThirdPerson);
-}
-
-void AHeroPawn::ActivateGameplayCamera()
-{
-	APlayerController* PC = GetController<APlayerController>();
-	if (!PC || !PC->IsLocalController())
+	if (CameraStateComponent)
 	{
-		return;
+		CameraStateComponent->TogglePreferredPerspective();
 	}
-
-	ModalCamera->Activate();
-	PC->SetViewTarget(this);
-}
-
-void AHeroPawn::ApplyPerspectiveToCharacterParts()
-{
-	const UModularPawnComponent_CharacterParts* Parts = CharacterPartsComp.Get();
-	if (!Parts)
-	{
-		return;
-	}
-
-	for (AActor* PartActor : Parts->GetCharacterPartActors())
-	{
-		if (IsValid(PartActor))
-		{
-			TInlineComponentArray<UPrimitiveComponent*> Primitives(PartActor);
-			for (UPrimitiveComponent* Primitive : Primitives)
-			{
-				Primitive->SetOwnerNoSee(!bThirdPerson);
-				Primitive->SetCastHiddenShadow(true);
-			}
-		}
-	}
-}
-
-void AHeroPawn::HandleCharacterPartsChanged(UModularPawnComponent_CharacterParts* ComponentWithChangedParts)
-{
-	ApplyPerspectiveToCharacterParts();
 }
 
 void AHeroPawn::SetADS(bool bInADS)
 {
-	TargetADSAlpha = bInADS ? 1.f : 0.f;
-	RefreshADSTag();
+	if (CameraStateComponent)
+	{
+		CameraStateComponent->SetADS(bInADS);
+	}
 }
 
-void AHeroPawn::RefreshADSTag()
+float AHeroPawn::GetADSAlpha() const
 {
-	UAbilitySystemComponent* DesiredASC = TargetADSAlpha > 0.f ? GetAbilitySystemComponent() : nullptr;
-	UAbilitySystemComponent* PreviousASC = TaggedAbilitySystem.Get();
-	if (DesiredASC == PreviousASC)
-	{
-		return;
-	}
+	return CameraStateComponent ? CameraStateComponent->GetADSAlpha() : 0.0f;
+}
 
-	// 标签由 EquipManager 注册，Pawn 只拥有自己增加的一层计数。
-	static const FGameplayTag SteadyAimingTag = FGameplayTag::RequestGameplayTag(TEXT("EM.Weapon.SteadyAimingCamera"), false);
-	if (!SteadyAimingTag.IsValid())
+float AHeroPawn::GetStanceCameraOffsetZ() const
+{
+	return CameraStateComponent ? CameraStateComponent->GetStanceCameraOffsetZ() : 0.0f;
+}
+
+bool AHeroPawn::IsFirstPersonView() const
+{
+	return CameraStateComponent && CameraStateComponent->GetLocalViewingPerspective() == ECameraPerspective::FirstPerson;
+}
+
+USkeletalMeshComponent* AHeroPawn::GetThirdPersonMesh() const
+{
+	return SkeletalMesh;
+}
+
+USkeletalMeshComponent* AHeroPawn::GetFirstPersonMesh() const
+{
+	return FirstPersonMesh;
+}
+
+FName AHeroPawn::GetFirstPersonEyeSocketName() const
+{
+	return FirstPersonEyeSocketName;
+}
+
+void AHeroPawn::OnPerspectiveVisualsApplied(ECameraPerspective LocalViewingPerspective)
+{
+	// 派生角色蓝图或子类可在此响应视觉刷新
+}
+
+void AHeroPawn::HandleCharacterPartsChanged(UModularPawnComponent_CharacterParts* ComponentWithChangedParts)
+{
+	if (CameraStateComponent)
 	{
-		return;
-	}
-	if (PreviousASC)
-	{
-		PreviousASC->RemoveLooseGameplayTag(SteadyAimingTag);
-	}
-	TaggedAbilitySystem = DesiredASC;
-	if (DesiredASC)
-	{
-		DesiredASC->AddLooseGameplayTag(SteadyAimingTag);
+		CameraStateComponent->RefreshPerspectiveVisuals();
 	}
 }
 
@@ -218,18 +160,4 @@ void AHeroPawn::SetupFirstPersonMeshFollower()
 	}
 	FirstPersonMesh->SetRelativeTransform(SkeletalMesh->GetRelativeTransform());
 	FirstPersonMesh->SetLeaderPoseComponent(SkeletalMesh);
-}
-
-void AHeroPawn::HandleStanceChanged(EStanceMode OldStance, EStanceMode NewStance)
-{
-	bCrouchStance = NewStance == EStanceMode::Crouch;
-	RefreshStanceCameraTarget();
-}
-
-void AHeroPawn::RefreshStanceCameraTarget()
-{
-	static const FName SlidingMode(TEXT("Sliding"));
-	const UCharacterMoverComponent* Mover = CharacterMover.Get();
-	const bool bSliding = Mover && Mover->GetMovementModeName() == SlidingMode;
-	TargetCameraOffsetZ = (bCrouchStance || bSliding) ? CrouchCameraOffsetZ : 0.f;
 }

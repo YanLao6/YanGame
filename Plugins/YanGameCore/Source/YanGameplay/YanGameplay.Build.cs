@@ -15,7 +15,9 @@ public class YanGameplay : ModuleRules
 				"ModularGameplay",
 				"GameplayTags",
 				"GameplayCameras",
-				"ModalCamera",
+				"GameplayTasks",
+				"NetCore",
+				"EquipManager",
 				"CommonGame",
 				// FUIExtensionHandle 作为公开头中的观战界面挂载句柄
 				"UIExtension",
@@ -27,7 +29,9 @@ public class YanGameplay : ModuleRules
 				"YanGameAbility",
 				"ModularTeams",
 				// FGenericTeamId 与 IGenericTeamAgentInterface
-				"AIModule"
+				"AIModule",
+				// 观战状态来源接口与枚举契约
+				"YanGameUI"
 			}
 		);
 
@@ -36,7 +40,6 @@ public class YanGameplay : ModuleRules
 			{
 				"CoreUObject",
 				"Engine",
-				"NetCore",
 				"Slate",
 				"SlateCore",
 				"ModularGameplayAbilities",
@@ -46,10 +49,10 @@ public class YanGameplay : ModuleRules
 				"EnhancedInput",
 				"ModularGameplayData",
 				"HeroAssignmentSystem",
-				"YanGameUI",
 				"CommonUI",
 				"Niagara",
-				"YanGameMover"
+				"YanGameMover",
+				"ContextualAnimation"
 			}
 		);
 	}

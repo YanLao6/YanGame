@@ -158,6 +158,14 @@
     {
       "Name": "GameSubtitles",
       "Enabled": true
+    },
+    {
+      "Name": "GameplayCameras",
+      "Enabled": true
+    },
+    {
+      "Name": "ContextualAnimation",
+      "Enabled": true
     }
   ]
 }

@@ -2,10 +2,13 @@
 
 #include "CoreMinimal.h"
 #include "ActorComponent/ModularInputComponent.h"
+#include "Camera/GameplayCameraTypes.h"
 #include "MoverSimulationTypes.h"
 #include "YanHeroInputComponent.generated.h"
 
 #define UE_API YANGAMEPLAY_API
+
+class UCameraStateComponent;
 
 /**
  * 角色朝向模式：决定 ProduceInput 写入 Mover 的 OrientationIntent（世界空间）。
@@ -65,8 +68,25 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan|Orientation")
 	EYanOrientationMode OrientationMode = EYanOrientationMode::FaceCamera;
 
+protected:
+	//~Begin UActorComponent Interface
+	UE_API virtual void BeginPlay() override;
+	UE_API virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+	//~End UActorComponent Interface
+
 private:
+	void BindCameraStateComponent();
+	void UnbindCameraStateComponent();
+
+	UFUNCTION()
+	void HandlePerspectiveChanged(ECameraPerspective EffectivePerspective, ECameraPerspective LocalViewingPerspective);
+
 	TWeakObjectPtr<UInputComponent> BoundPlayerInputComponent;
+	TWeakObjectPtr<UCameraStateComponent> BoundCameraStateComponent;
+
+	// 第三人称下的用户偏好朝向模式；切入 1P 时强制 FaceCamera，切回 3P 时恢复
+	EYanOrientationMode ThirdPersonOrientationMode = EYanOrientationMode::FaceCamera;
+	bool bUsingFirstPersonOrientation = false;
 };
 
 #undef UE_API

@@ -7,6 +7,8 @@
 #include "ActorComponent/ModularAbilityExtensionComponent.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
+#include "Camera/CameraStateComponent.h"
+#include "Camera/GameplayCameraManager.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "DefaultMovementSet/CharacterMoverComponent.h"
 #include "GameFramework/GameplayCameraComponent.h"
@@ -35,6 +37,9 @@ AYanPawn::AYanPawn(const FObjectInitializer& ObjectInitializer)
 
 	// ASC 对接是 Pawn 的固有能力，不交给 Experience 注入，避免加载时序影响依赖方
 	AbilityExtensionComponent = CreateDefaultSubobject<UModularAbilityExtensionComponent>(TEXT("AbilityExtensionComponent"));
+
+	// 镜头意图与视角仲裁是 Pawn 通用基础能力，确保任意角色均可被观战与运镜系统驱动
+	CameraStateComponent = CreateDefaultSubobject<UCameraStateComponent>(TEXT("CameraStateComponent"));
 
 	// Mover 用 NetworkPrediction 自行同步位置，禁用引擎默认的 ReplicateMovement 避免冲突
 	AActor::SetReplicateMovement(false);
@@ -212,6 +217,12 @@ void AYanPawn::PossessedBy(AController* NewController)
 	Super::PossessedBy(NewController);
 	AbilityExtensionComponent->HandleControllerChanged();
 
+	if (CameraStateComponent)
+	{
+		CameraStateComponent->SyncFromPlayerState();
+		CameraStateComponent->RefreshPerspectiveVisuals();
+	}
+
 	// 取当前队伍并监听后续变化
 	if (IModularTeamAgentInterface* ControllerAsTeamProvider = Cast<IModularTeamAgentInterface>(NewController))
 	{
@@ -247,6 +258,17 @@ void AYanPawn::UnPossessed()
 
 	MyTeamID = bRetainAbilitySystemOnUnpossess ? OldTeamID : DetermineNewTeamAfterPossessionEnds(OldTeamID);
 	ConditionalBroadcastTeamChanged(this, OldTeamID, MyTeamID);
+}
+
+void AYanPawn::OnRep_PlayerState()
+{
+	Super::OnRep_PlayerState();
+
+	if (CameraStateComponent)
+	{
+		CameraStateComponent->SyncFromPlayerState();
+		CameraStateComponent->RefreshPerspectiveVisuals();
+	}
 }
 
 void AYanPawn::OnDeathFinished(AActor* OwningActor)
@@ -316,6 +338,11 @@ void AYanPawn::PawnClientRestart()
 		SetupPlayerInputComponent(InputComponent);
 	}
 
+	if (CameraStateComponent)
+	{
+		CameraStateComponent->SyncFromPlayerState();
+	}
+
 	ActivateGameplayCamera();
 }
 
@@ -333,6 +360,12 @@ void AYanPawn::NotifyRestarted()
 {
 	Super::NotifyRestarted();
 
+	if (CameraStateComponent)
+	{
+		CameraStateComponent->SyncFromPlayerState();
+		CameraStateComponent->RefreshPerspectiveVisuals();
+	}
+
 	OnPawnRestarted();
 }
 
@@ -344,10 +377,17 @@ void AYanPawn::ActivateGameplayCamera()
 		return;
 	}
 
-	// 相机求值属本地视图行为：组件不自动激活，由拥有端在此接管取景，
-	// 使 CameraAsset 内的 Rig 参与求值，视场角等镜头参数方能生效
+	// 相机求值属本地视图行为：使用 AGameplayCameraManager 时由其统一托管四层混合栈，
+	// 否则回退到旧式组件独立激活路径
 	if (UGameplayCameraComponent* GameplayCamera = FindComponentByClass<UGameplayCameraComponent>())
 	{
+		if (Cast<AGameplayCameraManager>(PlayerController->PlayerCameraManager) != nullptr)
+		{
+			GameplayCamera->bRunStandaloneCameraSystem = false;
+			PlayerController->SetViewTarget(this);
+			return;
+		}
+
 		GameplayCamera->ActivateCameraForPlayerController(PlayerController);
 	}
 }
