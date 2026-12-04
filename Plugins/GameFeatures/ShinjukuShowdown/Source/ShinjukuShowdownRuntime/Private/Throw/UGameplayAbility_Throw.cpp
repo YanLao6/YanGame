@@ -7,10 +7,8 @@
 #include "TargetingSystem/TargetingPreset.h"
 #include "TargetingSystem/TargetingSubsystem.h"
 #include "Throw/MoverContextualAnimSceneActorComponent.h"
-#include "Throw/ThrowTargetingSelection.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(UGameplayAbility_Throw)
-#include UE_INLINE_GENERATED_CPP_BY_NAME(ThrowTargetingSelection)
 
 UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_Ability_ShinjukuShowdown_Throw, "Ability.ShinjukuShowdown.Throw");
 
@@ -21,9 +19,6 @@ UGameplayAbility_Throw::UGameplayAbility_Throw(const FObjectInitializer& ObjectI
 	NetExecutionPolicy = EGameplayAbilityNetExecutionPolicy::LocalPredicted;
 	ActivationPolicy   = EModularAbilityActivationPolicy::OnInputTriggered;
 	SetAssetTags(FGameplayTagContainer(TAG_Ability_ShinjukuShowdown_Throw));
-
-	TargetingPreset = CreateDefaultSubobject<UTargetingPreset>(TEXT("ThrowTargetingPreset"));
-	TargetingPreset->GetMutableTargetingTaskSet().Tasks.Add(CreateDefaultSubobject<UThrowTargetingSelection>(TEXT("ThrowTargetingSelection")));
 }
 
 bool UGameplayAbility_Throw::CanActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayTagContainer* SourceTags, const FGameplayTagContainer* TargetTags, FGameplayTagContainer* OptionalRelevantTags) const
@@ -72,8 +67,11 @@ void UGameplayAbility_Throw::ActivateAbility(const FGameplayAbilitySpecHandle Ha
 	}
 
 	FTargetingSourceContext SourceContext;
-	SourceContext.SourceActor                                                  = Primary;
-	const FTargetingRequestHandle RequestHandle                                = UTargetingSubsystem::MakeTargetRequestHandle(TargetingPreset, SourceContext);
+	SourceContext.SourceActor = Primary;
+	SourceContext.SourceObject = SceneAsset;
+	const FTargetingRequestHandle RequestHandle = UTargetingSubsystem::MakeTargetRequestHandle(TargetingPreset, SourceContext);
+
+	// 查询结果只在完成回调中读取，请求由 TargetingSubsystem 在完成后释放。
 	FTargetingImmediateTaskData::FindOrAdd(RequestHandle).bReleaseOnCompletion = true;
 	Targeting->ExecuteTargetingRequestWithHandle(RequestHandle, FTargetingRequestDelegate::CreateUObject(this, &ThisClass::OnTargetingCompleted, RequestSerial));
 }
@@ -82,6 +80,7 @@ void UGameplayAbility_Throw::EndAbility(const FGameplayAbilitySpecHandle Handle,
 {
 	if (HasAuthority(&ActivationInfo))
 	{
+		// 先解绑，再取消场景；CAS 离场可能同步广播，不能重入当前能力的结束流程。
 		UMoverContextualAnimSceneActorComponent* SceneComponent = ActiveSceneComponent.Get();
 		UnbindSceneCallbacks();
 		if (bWasCancelled && IsValid(SceneComponent))
@@ -135,10 +134,10 @@ void UGameplayAbility_Throw::OnTargetingCompleted(const FTargetingRequestHandle 
 	const bool                       bMatchesAvatar = IsValid(Primary) && SourceContext && SourceContext->SourceActor == Primary;
 	if (const UTargetingSubsystem* Targeting = bMatchesAvatar ? UTargetingSubsystem::GetTargetingSubsystem(Primary) : nullptr)
 	{
-		TArray<AActor*> Candidates;
-		Targeting->GetTargetingResultsActors(RequestHandle, Candidates);
-		// 客户端只检查是否有可用目标；服务器用自己的查询结果发起场景。
-		if (APawn* Secondary = FindThrowTarget(*Primary, Candidates);
+		TArray<AActor*> Targets;
+		Targeting->GetTargetingResultsActors(RequestHandle, Targets);
+		// Preset 已完成过滤与排序；服务端只用自己的首选结果发起场景。
+		if (APawn* Secondary = Targets.IsEmpty() ? nullptr : Cast<APawn>(Targets[0]);
 			Secondary && (!Primary->HasAuthority() || TryStartThrow(*Primary, *Secondary)))
 		{
 			return;
@@ -152,72 +151,6 @@ void UGameplayAbility_Throw::OnTargetingCompleted(const FTargetingRequestHandle 
 		// 本地选人失败不会结束服务器上可能已经成功的投技。
 		EndAbility(GetCurrentAbilitySpecHandle(), ActorInfo, ActivationInfo, HasAuthority(&ActivationInfo), true);
 	}
-}
-
-APawn* UGameplayAbility_Throw::FindThrowTarget(const APawn& Primary, const TArray<AActor*>& Candidates) const
-{
-	const UMoverContextualAnimSceneActorComponent* PrimaryComponent = Primary.FindComponentByClass<UMoverContextualAnimSceneActorComponent>();
-	if (!IsValid(SceneAsset) || !IsValid(PrimaryComponent) || !PrimaryComponent->CanStartAlignedScene(SceneAsset, SceneAsset->GetPrimaryRole()))
-	{
-		return nullptr;
-	}
-
-	const FName PrimaryRole   = SceneAsset->GetPrimaryRole();
-	FName       SecondaryRole = NAME_None;
-	if (const UContextualAnimRolesAsset* RolesAsset = SceneAsset->GetRolesAsset())
-	{
-		for (const FContextualAnimRoleDefinition& RoleDef : RolesAsset->Roles)
-		{
-			if (RoleDef.Name != PrimaryRole)
-			{
-				SecondaryRole = RoleDef.Name;
-				break;
-			}
-		}
-	}
-
-	const FVector Origin                 = Primary.GetActorLocation();
-	const FVector Forward2D              = Primary.GetActorForwardVector().GetSafeNormal2D();
-	const bool    bUseServerLeeway       = Primary.HasAuthority() && !Primary.IsLocallyControlled();
-	const double  RangeCm                = bUseServerLeeway ? UThrowTargetingSelection::ServerRangeCm : UThrowTargetingSelection::ClientRangeCm;
-	const double  RangeSquared           = FMath::Square(RangeCm);
-	const double  MinForwardDot          = bUseServerLeeway ? -0.15 : 0.0;
-	double        NearestDistanceSquared = RangeSquared;
-	APawn*        Secondary              = nullptr;
-	for (AActor* Candidate : Candidates)
-	{
-		APawn* Player = Cast<APawn>(Candidate);
-		if (!IsValid(Player) || Player == &Primary)
-		{
-			continue;
-		}
-
-		// 客户端可能看不到远端玩家的 Controller，此时用 PlayerState 识别候选玩家。
-		if (!Player->IsPlayerControlled() && (Primary.HasAuthority() || !Player->GetPlayerState()))
-		{
-			continue;
-		}
-
-		const FVector Delta           = Player->GetActorLocation() - Origin;
-		const double  DistanceSquared = Delta.SizeSquared();
-		if (const FVector Direction2D = Delta.GetSafeNormal2D();
-			Direction2D.IsNearlyZero() || FVector::DotProduct(Forward2D, Direction2D) <= MinForwardDot || DistanceSquared > RangeSquared ||
-			(Secondary && DistanceSquared >= NearestDistanceSquared))
-		{
-			continue;
-		}
-
-		if (const UMoverContextualAnimSceneActorComponent* SecondaryComponent = Player->FindComponentByClass<UMoverContextualAnimSceneActorComponent>();
-			!IsValid(SecondaryComponent) || !SecondaryComponent->CanStartAlignedScene(SceneAsset, SecondaryRole))
-		{
-			continue;
-		}
-
-		Secondary              = Player;
-		NearestDistanceSquared = DistanceSquared;
-	}
-
-	return Secondary;
 }
 
 bool UGameplayAbility_Throw::TryStartThrow(APawn& Primary, APawn& Secondary)

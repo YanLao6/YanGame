@@ -13,14 +13,15 @@ class UMoverContextualAnimSceneActorComponent;
 class UTargetingPreset;
 struct FTargetingRequestHandle;
 
-/** 
- * 客户端检查投技目标，服务器独立选人并发起双人对齐和 Contextual Animation。
+/**
+ * 输入触发的本地预测投技。客户端只检查是否存在可用目标，服务端独立选人并发起双人对齐。
+ * 对齐和 Contextual Animation（CAS）由场景组件负责；能力根据施术者离场或对齐中止收尾。
  */
 UCLASS(MinimalAPI, Blueprintable)
 class UGameplayAbility_Throw : public UYanGameplayAbility
 {
 	GENERATED_BODY()
-
+	
 public:
 	UE_API explicit UGameplayAbility_Throw(const FObjectInitializer& ObjectInitializer);
 
@@ -38,18 +39,23 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Throw")
 	TObjectPtr<UContextualAnimSceneAsset> SceneAsset;
 
+	/** 投技选人规则，按资产中配置的顺序执行选取、过滤和排序。 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Throw")
+	TObjectPtr<UTargetingPreset> TargetingPreset;
+
 private:
+	// 施术者离开当前 CAS 时，正常结束能力。
 	UFUNCTION()
 	void OnPrimaryLeftScene(UContextualAnimSceneActorComponent* SceneActorComponent);
 
+	// 接到场景组件的对齐中止通知时，以取消状态结束能力。
 	void   OnSceneAlignmentAborted();
 	void   UnbindSceneCallbacks();
-	void   OnTargetingCompleted(FTargetingRequestHandle RequestHandle, uint32 RequestSerial);
-	APawn* FindThrowTarget(const APawn& Primary, const TArray<AActor*>& Candidates) const;
-	bool   TryStartThrow(APawn& Primary, APawn& Secondary);
 
-	UPROPERTY()
-	TObjectPtr<UTargetingPreset> TargetingPreset;
+	// 只处理属于当前激活和当前 Avatar 的选人结果。
+	void   OnTargetingCompleted(FTargetingRequestHandle RequestHandle, uint32 RequestSerial);
+	// 在权威端为双方创建 CAS 绑定，并提交对齐请求。
+	bool   TryStartThrow(APawn& Primary, APawn& Secondary);
 
 	TWeakObjectPtr<UMoverContextualAnimSceneActorComponent> ActiveSceneComponent;
 	FDelegateHandle                                         AlignmentAbortedHandle;

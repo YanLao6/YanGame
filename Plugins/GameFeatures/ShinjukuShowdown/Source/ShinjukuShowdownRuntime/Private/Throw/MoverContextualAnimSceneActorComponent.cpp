@@ -158,6 +158,7 @@ void UMoverContextualAnimSceneActorComponent::ApplyAlignmentPresentation(const F
 		RestoreAlignedSceneCollision();
 	}
 
+	// 观察到仿真已离开场景模式后，让仍停在零播放速率的蒙太奇继续推进。
 	if (bUsesAlignedSceneCollision && bHasQueuedMoverRootMotion && bAsyncSimDrivenMontageActive && OwnerAnimInstance.IsValid())
 	{
 		const FContextualAnimSceneBinding* Binding = Bindings.FindBindingByActor(GetOwner());
@@ -251,6 +252,7 @@ bool UMoverContextualAnimSceneActorComponent::StartAlignedScene(const FContextua
 		return false;
 	}
 
+	// 先屏蔽双方胶囊之间的碰撞，再检查目标位姿是否被阻挡；未能为双方入队时恢复碰撞。
 	bool bAlignmentScheduled = false;
 	ON_SCOPE_EXIT
 	{
@@ -313,6 +315,7 @@ void UMoverContextualAnimSceneActorComponent::TryStartAlignedScene()
 	const uint32                             SceneId = PendingSceneBindings.GetID();
 	if (Partner && HasAlignedScene(SceneMover.Get(), SceneId) && HasAlignedScene(Partner->SceneMover.Get(), SceneId))
 	{
+		// 先取走绑定，再清理等待状态：此时不应按挂起请求释放移动模式，也要保留场景碰撞。
 		FContextualAnimSceneBindings SceneBindings = MoveTemp(PendingSceneBindings);
 		PendingSceneBindings.Reset();
 		ClearPendingAlignment(false);
