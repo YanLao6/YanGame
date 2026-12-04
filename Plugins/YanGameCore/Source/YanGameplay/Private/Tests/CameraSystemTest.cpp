@@ -3,10 +3,18 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Actions/AimAtActorCameraAction.h"
+#include "Animation/AnimNotifyQueue.h"
 #include "Camera/CameraCatalogDataAsset.h"
+#include "Camera/CameraCueLibrary.h"
 #include "Camera/CameraGameplayTags.h"
 #include "Camera/CameraStateComponent.h"
 #include "Camera/GameplayCameraManager.h"
+#include "Camera/Notifies/AnimNotifyState_CameraShot.h"
+#include "Camera/Notifies/AnimNotify_CameraShake.h"
+#include "Camera/Tasks/AbilityTask_ApplyCameraModifier.h"
+#include "Camera/Tasks/AbilityTask_PlayCameraShot.h"
+#include "Camera/Tasks/AbilityTask_SetCameraParameters.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Core/CameraRigAsset.h"
 #include "Core/CameraShakeAsset.h"
 #include "Engine/Engine.h"
@@ -282,6 +290,116 @@ bool FCameraHeroOrientationSyncTest::RunTest(const FString& Parameters)
 	CameraState->SetPreferredPerspective(ECameraPerspective::ThirdPerson);
 	TestEqual(TEXT("切回 3P 自动恢复 FaceMovement"), InputComp->OrientationMode, EYanOrientationMode::FaceMovement);
 
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCameraAnimNotifyIsolationTest, "YanGame.Camera.Notify.ConcurrentShotIsolation", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCameraAnimNotifyIsolationTest::RunTest(const FString& Parameters)
+{
+	CameraSystemTest::FScopedTestWorld TestWorld;
+	if (!TestNotNull(TEXT("测试世界创建成功"), TestWorld.World))
+	{
+		return false;
+	}
+
+	AHeroPawn* PawnA = TestWorld.World->SpawnActor<AHeroPawn>();
+	AHeroPawn* PawnB = TestWorld.World->SpawnActor<AHeroPawn>();
+	if (!TestNotNull(TEXT("PawnA 有效"), PawnA) || !TestNotNull(TEXT("PawnB 有效"), PawnB))
+	{
+		return false;
+	}
+
+	UCameraCatalogDataAsset* Catalog = NewObject<UCameraCatalogDataAsset>(TestWorld.World);
+	FCameraShotConfig ExecConfig;
+	ExecConfig.DefaultLayer = ECameraShotLayer::Main;
+	ExecConfig.DefaultPriority = 100;
+	ExecConfig.ForcedPerspective = ECameraForcedPerspectivePolicy::ForceThirdPerson;
+	Catalog->ShotConfigs.Add(CameraGameplayTags::Camera_Shot_Execution_Orbit, ExecConfig);
+
+	PawnA->GetCameraStateComponent()->SetCameraCatalog(Catalog);
+	PawnB->GetCameraStateComponent()->SetCameraCatalog(Catalog);
+	PawnA->GetCameraStateComponent()->SetPreferredPerspective(ECameraPerspective::FirstPerson);
+	PawnB->GetCameraStateComponent()->SetPreferredPerspective(ECameraPerspective::FirstPerson);
+
+	UAnimNotifyState_CameraShot* SharedNotifyState = NewObject<UAnimNotifyState_CameraShot>();
+	SharedNotifyState->ShotTag = CameraGameplayTags::Camera_Shot_Execution_Orbit;
+	SharedNotifyState->bAutoResolveContextualTarget = false;
+
+	const FAnimNotifyEventReference DummyRef;
+	SharedNotifyState->NotifyBegin(PawnA->SkeletalMesh, nullptr, 1.0f, DummyRef);
+	SharedNotifyState->NotifyBegin(PawnB->SkeletalMesh, nullptr, 1.0f, DummyRef);
+
+	TestEqual(TEXT("PawnA 激活共享处决通知后主运镜生效"), PawnA->GetCameraStateComponent()->GetActiveMainShotTag(), FGameplayTag(CameraGameplayTags::Camera_Shot_Execution_Orbit));
+	TestEqual(TEXT("PawnB 激活共享处决通知后主运镜生效"), PawnB->GetCameraStateComponent()->GetActiveMainShotTag(), FGameplayTag(CameraGameplayTags::Camera_Shot_Execution_Orbit));
+	TestEqual(TEXT("PawnA 被处决运镜强制切至 3P"), PawnA->GetCameraStateComponent()->GetEffectivePerspective(), ECameraPerspective::ThirdPerson);
+	TestEqual(TEXT("PawnB 被处决运镜强制切至 3P"), PawnB->GetCameraStateComponent()->GetEffectivePerspective(), ECameraPerspective::ThirdPerson);
+
+	// 结束 PawnA 不得误回收 PawnB
+	SharedNotifyState->NotifyEnd(PawnA->SkeletalMesh, nullptr, DummyRef);
+	TestFalse(TEXT("PawnA 结束通知后主运镜已回收"), PawnA->GetCameraStateComponent()->GetActiveMainShotTag().IsValid());
+	TestEqual(TEXT("PawnA 结束通知后恢复偏好 1P"), PawnA->GetCameraStateComponent()->GetEffectivePerspective(), ECameraPerspective::FirstPerson);
+	TestEqual(TEXT("PawnB 仍独立保持处决运镜"), PawnB->GetCameraStateComponent()->GetActiveMainShotTag(), FGameplayTag(CameraGameplayTags::Camera_Shot_Execution_Orbit));
+	TestEqual(TEXT("PawnB 仍独立保持 3P"), PawnB->GetCameraStateComponent()->GetEffectivePerspective(), ECameraPerspective::ThirdPerson);
+
+	SharedNotifyState->NotifyEnd(PawnB->SkeletalMesh, nullptr, DummyRef);
+	TestFalse(TEXT("PawnB 结束通知后主运镜已回收"), PawnB->GetCameraStateComponent()->GetActiveMainShotTag().IsValid());
+	TestEqual(TEXT("PawnB 结束通知后恢复偏好 1P"), PawnB->GetCameraStateComponent()->GetEffectivePerspective(), ECameraPerspective::FirstPerson);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCameraCueViewedFilterTest, "YanGame.Camera.Cue.ViewedTargetFilter", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCameraCueViewedFilterTest::RunTest(const FString& Parameters)
+{
+	CameraSystemTest::FScopedTestWorld TestWorld;
+	if (!TestNotNull(TEXT("测试世界创建成功"), TestWorld.World))
+	{
+		return false;
+	}
+
+	AYanPlayerController* ViewerPC = TestWorld.World->SpawnActor<AYanPlayerController>();
+	AGameplayCameraManager* CameraManager = TestWorld.World->SpawnActor<AGameplayCameraManager>();
+	AHeroPawn* ViewedPawn = TestWorld.World->SpawnActor<AHeroPawn>();
+	AHeroPawn* UnviewedPawn = TestWorld.World->SpawnActor<AHeroPawn>();
+	if (!TestNotNull(TEXT("对象创建成功"), ViewerPC) || !TestNotNull(TEXT("Manager 有效"), CameraManager)
+		|| !TestNotNull(TEXT("ViewedPawn 有效"), ViewedPawn) || !TestNotNull(TEXT("UnviewedPawn 有效"), UnviewedPawn))
+	{
+		return false;
+	}
+
+	ULocalPlayer* TestLocalPlayer = NewObject<ULocalPlayer>(GEngine);
+	ViewerPC->Player = TestLocalPlayer;
+	ViewerPC->PlayerCameraManager = CameraManager;
+	CameraManager->InitializeFor(ViewerPC);
+	CameraManager->SetViewTarget(ViewedPawn);
+
+	UCameraCatalogDataAsset* Catalog = NewObject<UCameraCatalogDataAsset>(TestWorld.World);
+	FCameraShotConfig TransientModConfig;
+	TransientModConfig.DefaultLayer = ECameraShotLayer::Global;
+	Catalog->ShotConfigs.Add(CameraGameplayTags::Camera_Modifier_Sprint, TransientModConfig);
+
+	ViewedPawn->GetCameraStateComponent()->SetCameraCatalog(Catalog);
+	UnviewedPawn->GetCameraStateComponent()->SetCameraCatalog(Catalog);
+
+	const bool bUnviewedTriggered = UCameraCueLibrary::PlayCameraImpulseForViewedTarget(
+		UnviewedPawn,
+		FGameplayTag(),
+		1.0f,
+		CameraGameplayTags::Camera_Modifier_Sprint,
+		0.1f);
+	TestFalse(TEXT("未被本地观看的角色不会触发冲击反馈"), bUnviewedTriggered);
+
+	const bool bViewedTriggered = UCameraCueLibrary::PlayCameraImpulseForViewedTarget(
+		ViewedPawn,
+		FGameplayTag(),
+		1.0f,
+		CameraGameplayTags::Camera_Modifier_Sprint,
+		0.1f);
+	TestTrue(TEXT("正被本地观看的角色成功触发冲击修饰器"), bViewedTriggered);
+
+	ViewerPC->Player = nullptr;
 	return true;
 }
 
