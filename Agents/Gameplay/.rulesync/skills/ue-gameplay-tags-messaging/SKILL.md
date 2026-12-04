@@ -33,10 +33,10 @@ claudecode:
 | 请求是关于…… |前往 |
 |---|---|
 | 在 C++ 中声明标签、本机标签宏、模块设置 | [原生标签定义](#native-tag-definitions) |
-| 在`.ini`、[DataAsset] 数据表中声明标签、重命名标签 | [Ini 和数据表标签源](#ini-and-data-table-tag-sources) |
+| 在`.ini`、数据表中声明标签、重命名标签 | [Ini 和数据表标签源](#ini-and-data-table-tag-sources) |
 | 测试标签、容器成员身份、父代与精确 | [匹配语义](#matching-semantics) |
 | 多标签条件，AND/OR/NOT，设计师编写的规则 | [标签查询](#tag-queries) |
-| [Code] 暴露标签、门和由标签构建的状态的Actor | [标签驱动设计](#tag-driven-design) |
+| 暴露标签、门和由标签构建的状态的Actor | [标签驱动设计](#tag-driven-design) |
 | 通过网络发送标签、标签成本、热路径 | [复制和性能](#replication-and-performance) |
 | 在没有硬引用的情况下在系统之间广播事件 | [解耦消息传递](#decoupled-messaging) |
 | 标签选择器、`Categories` 过滤、每团队标签文件 | [编辑器UX和过滤](#editor-ux-and-filtering) |
@@ -51,7 +51,7 @@ claudecode:
 | 本地 |模块中的`UE_DEFINE_GAMEPLAY_TAG*` `.cpp` |标签 C++ 按名称比较 |
 | 默认 ini | `Config/DefaultGameplayTags.ini`、`+GameplayTagList=` |设计师创作的标签 |
 | 额外信息 | `Config/Tags/*.ini` 和插件配置目录 |每个团队或每个插件的标签列表 |
-| [DataAsset] 数据表| `GameplayTagTableList` 中列出的 `FGameplayTagTableRow` 的`UDataTable` |从电子表格批量导入 |
+| 数据表| `GameplayTagTableList` 中列出的 `FGameplayTagTableRow` 的`UDataTable` |从电子表格批量导入 |
 
 `EGameplayTagSourceType`（`Native`、`DefaultTagList`、`TagList`、`RestrictedTagList`、`DataTable`、`Invalid`）在编辑器中命名这些。标签是分层的：注册`MyGame.State.Stunned`隐式注册`MyGame.State`和`MyGame`。
 
@@ -247,7 +247,7 @@ const FGameplayTagQuery BlockedQuery = FGameplayTagQuery::MakeQuery_MatchAnyTags
 
 从任一侧评估 — `Query.Matches(Container)` 或 `Container.MatchesQuery(Query)`。两者都调用同一个评估器。
 
-[Code] 将查询公开为 `UPROPERTY`，设计人员无需额外工作即可获得查询编辑器：
+将查询公开为 `UPROPERTY`，设计人员无需额外工作即可获得查询编辑器：
 
 ```cpp
 UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Gating")
@@ -257,9 +257,9 @@ FGameplayTagQuery ActivationQuery;
 `ReplaceTagsFast(Tags)`和`ReplaceTagFast(Tag)`交换缓存查询的标签字典，而不重建令牌流；新容器的尺寸必须相同。
 
 <a id="tag-driven-design"></a>
-## [Code] 标签驱动设计
+## 标签驱动设计
 
-[Code] 任何拥有标签的东西都应该通过`IGameplayTagAssetInterface`公开它们，这样不相关的系统就可以询问而不需要转换：
+任何拥有标签的东西都应该通过`IGameplayTagAssetInterface`公开它们，这样不相关的系统就可以询问而不需要转换：
 
 ```cpp
 // MyTaggedActor.h
@@ -308,8 +308,8 @@ void AMyTaggedActor::GetOwnedGameplayTags(FGameplayTagContainer& TagContainer) c
 
 - **标签命名状态和类别，而不是对象。** `MyGame.State.Stunned` 和 `MyGame.Damage.Fire` 很好； `MyGame.Actor.Goblin03`是带有标签的类参考。
 - **深度就是查询。** 保持层次结构足够浅，以便 `HasTag(MyGame.Damage)` 是一个有意义的问题。
-- [Code] **创作门，而不是分支。** 公开`FGameplayTagContainer`或`FGameplayTagQuery`属性并让数据决定，而不是`if (Tag == SpecificTag)`链。
-- [Code] **切勿在游戏类型上将标签存储为 `FName` 或 `FString`。** 存储 `FGameplayTag`；它验证、重定向和复制。
+- **创作门，而不是分支。** 公开`FGameplayTagContainer`或`FGameplayTagQuery`属性并让数据决定，而不是`if (Tag == SpecificTag)`链。
+- **切勿在游戏类型上将标签存储为 `FName` 或 `FString`。** 存储 `FGameplayTag`；它验证、重定向和复制。
 
 <a id="replication-and-performance"></a>
 ## 复制和性能
@@ -337,11 +337,11 @@ void AMyTaggedActor::GetOwnedGameplayTags(FGameplayTagContainer& TagContainer) c
 
 | 需要|使用 |
 |---|---|
-| [Code] 一款游戏中的一些已知听众 | `UGameInstanceSubsystem` 或 `UWorldSubsystem` 上的动态多播委托 |
+| 一款游戏中的一些已知听众 | `UGameInstanceSubsystem` 或 `UWorldSubsystem` 上的动态多播委托 |
 | 标签寻址、分层、跨线程、类型化有效负载 | `AsyncMessageSystem`插件（5.8中实验）|
 | 能力激活和GAS周边活动 | `SendGameplayEventToActor` / `RegisterGameplayTagEvent`，由 `ue-gameplay-abilities` 所有 |
 
-[Code] 子系统上的动态多播委托通常就足够了，而且不需要额外的费用：
+子系统上的动态多播委托通常就足够了，而且不需要额外的费用：
 
 ```cpp
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FMyScoreChanged, AActor*, Scorer, int32, NewScore);
@@ -436,7 +436,7 @@ void ApplyElement(UPARAM(meta = (GameplayTagFilter = "MyGame.Damage")) FGameplay
 | `MakeQuery_MatchAnyTagsExact` | `MakeQuery_ExactMatchAnyTags` | `GameplayTagContainer.h:857` |
 | `DEFINE_GAMEPLAY_TAG` / `DECLARE_GAMEPLAY_TAG_EXTERN`（无`UE_`）| `UE_DEFINE_GAMEPLAY_TAG` / `UE_DECLARE_GAMEPLAY_TAG_EXTERN` | `NativeGameplayTags.h:31,41` |
 | `IGameplayTagsModule::Get().GetGameplayTagsManager()` | `UGameplayTagsManager::Get()` |模块仅公开两个变更委托，`GameplayTagsModule.h:47-50` |
-| `UGameplayMessageSubsystem`（Lyra 样本，不是引擎）|[Code] 子系统委托，或 `AsyncMessageSystem` |不存在于`Engine/Source`或`Engine/Plugins`下的任何地方 |
+| `UGameplayMessageSubsystem`（Lyra 样本，不是引擎）|子系统委托，或 `AsyncMessageSystem` |不存在于`Engine/Source`或`Engine/Plugins`下的任何地方 |
 
 <a id="common-mistakes"></a>
 ## 常见错误
@@ -457,7 +457,7 @@ void ApplyElement(UPARAM(meta = (GameplayTagFilter = "MyGame.Damage")) FGameplay
 
 **每帧构建一个 `FGameplayTagQuery`：** `BuildQuery` 发出令牌流。在构造函数或`BeginPlay`中构建它，存储它，并在热路径中调用`Matches`。
 
-**期望 Lyra 消息路由器：** `#include "GameFramework/GameplayMessageSubsystem.h"` 在干净的项目中无法解析 - 该子系统随 Lyra 示例一起提供，而不是引擎。[Code] 使用子系统委托或`AsyncMessageSystem`插件。
+**期望 Lyra 消息路由器：** `#include "GameFramework/GameplayMessageSubsystem.h"` 在干净的项目中无法解析 - 该子系统随 Lyra 示例一起提供，而不是引擎。使用子系统委托或`AsyncMessageSystem`插件。
 
 <a id="related-skills"></a>
 ## 相关技能

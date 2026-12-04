@@ -88,6 +88,8 @@ Desktop.ini
 .gitignore
 .gitattributes
 
+**/.obsidian/*
+
 # Ignore local client state; shared project instructions and .codex sources are versioned
 /Agents/**/temp/*
 

@@ -48,7 +48,6 @@
     },
     "enabledMcpjsonServers": [
       "yan-local",
-      "monolith",
       "rider"
     ],
     "disabledMcpjsonServers": [

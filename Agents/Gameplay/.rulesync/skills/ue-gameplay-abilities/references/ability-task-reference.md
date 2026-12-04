@@ -59,7 +59,7 @@ void UMyAbility::HandleMontageInterrupted()
 }
 ```
 
-[Code] 委托绑定使用`AddDynamic`，因为Ability Task委托是`DECLARE_DYNAMIC_MULTICAST_DELEGATE`
+委托绑定使用`AddDynamic`，因为Ability Task委托是`DECLARE_DYNAMIC_MULTICAST_DELEGATE`
 类型，因此每个绑定函数都需要`UFUNCTION()`。下面的代码片段使用的处理程序是
 在能力的标题中声明如下：
 
@@ -296,8 +296,8 @@ Task->ReadyForActivation();
 `EWaitGameplayTagQueryTriggerCondition` 是`WhenTrue` 或`WhenFalse`。如果查询已经匹配
 当任务激活时，它会立即广播。它的 `Triggered` 委托是 **受保护的**
 会员，`TagCountChanged` 于 `UAbilityTask_WaitGameplayTagCountChanged`
-(`WaitGameplayTagCountChange(OwningAbility, Tag, InOptionalExternalTarget)`)：[DataAsset] 将它们绑定
-Blueprint，或[Code] 来自任务的子类。仅需要回调的纯 C++ 通常更好
+(`WaitGameplayTagCountChange(OwningAbility, Tag, InOptionalExternalTarget)`)：将它们绑定
+Blueprint，或来自任务的子类。仅需要回调的纯 C++ 通常更好
 由 `ASC->RegisterGameplayTagEvent(Tag, EGameplayTagEventType::NewOrRemoved)` 提供服务。
 
 `UAbilityTask_WaitGameplayTagAdded` 和 `UAbilityTask_WaitGameplayTagRemoved`，位于
@@ -314,7 +314,7 @@ Blueprint，或[Code] 来自任务的子类。仅需要回调的纯 C++ 通常�
 ---
 
 <a id="custom-ability-task"></a>
-## [Code] 自定义Ability Task
+## 自定义Ability Task
 
 ```cpp
 // MyAbilityTask_WaitInputRelease.h
@@ -395,7 +395,7 @@ void UMyAbilityTask_WaitInputRelease::OnDestroy(bool bInOwnerFinished)
 }
 ```
 
-[Code] `UAbilityTask` 上的 `AbilitySystemComponent` 是 `TWeakObjectPtr<UAbilitySystemComponent>`，所以总是
+`UAbilityTask` 上的 `AbilitySystemComponent` 是 `TWeakObjectPtr<UAbilitySystemComponent>`，所以总是
 在取消引用之前检查`IsValid()`。 `UAbilityTask::NewTask` 被`static_assert` 屏蔽；
 `NewAbilityTask<T>(OwningAbility, InstanceName)` 是唯一正确的工厂。
 
@@ -426,13 +426,13 @@ ActivateAbility()
 **在`ReadyForActivation()`之后绑定：**一些任务在`Activate()`内部广播（零长度
 `WaitDelay`，标签查询已经为真）。先绑定。
 
-[Code] **能力结束后的广播：** 用以下方式守护每一次广播
+**能力结束后的广播：** 用以下方式守护每一次广播
 `ShouldBroadcastAbilityTaskDelegates()`。
 
-[Code] **没有 `bTickingTask` 的勾选：** 除非 `Activate()` 设置，否则永远不会调用 `TickTask`
+**没有 `bTickingTask` 的勾选：** 除非 `Activate()` 设置，否则永远不会调用 `TickTask`
 `bTickingTask = true`。
 
-[Code] **在动态多播委托上绑定非`UFUNCTION`处理程序：** `AddDynamic`失败
+**在动态多播委托上绑定非`UFUNCTION`处理程序：** `AddDynamic`失败
 如果回调未标记为`UFUNCTION()`，则运行时。
 
 **删除任务：**永远不要`delete`任务。打电话给`EndTask()`，或者让`EndAbility`拆掉它。

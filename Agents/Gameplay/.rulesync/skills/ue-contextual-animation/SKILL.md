@@ -3,8 +3,8 @@ name: ue-contextual-animation
 description: >-
   在编写、配置或调试基于虚幻引擎
   ContextualAnimation（CAS）插件的多角色同步交互动画时使用：处决、开门、上下车、攀爬交互、双人/多人协同动作、对齐与 Motion
-  Warping、[DataAsset] 动态 IK 目标、[DataAsset] 选择条件、多阶段 Section 切换、迟到加入（Late
-  Join）、提前退出（Early Out）、[Code] 动态动画覆写及多人网络同步。当用户提及
+  Warping、动态 IK 目标、选择条件、多阶段 Section 切换、迟到加入（Late
+  Join）、提前退出（Early Out）、动态动画覆写及多人网络同步。当用户提及
   'ContextualAnimation'、'ContextualAnim'、'CAS'、'UContextualAnimSceneAsset'、'UContextualAnimSceneActorComponent'、'UContextualAnimRolesAsset'、'FContextualAnimSceneBindings'、'FContextualAnimSceneBindingContext'、'UContextualAnimSelectionCriterion'、'IContextualAnimActorInterface'、'IContextualAnimOverrideInterface'、'StartContextualAnimScene'、'TransitionContextualAnimScene'、'LateJoinContextualAnimScene'、'EarlyOutContextualAnimScene'、'AnimNotifyState_IKWindow'
   或 'AnimNotifyState_EarlyOutContextualAnimWindow' 时也可使用。底层蒙太奇与动画图参见
   unreal-animation；网络复制与 RPC 机制参见 ue-networking-replication；GAS 技能集成参见

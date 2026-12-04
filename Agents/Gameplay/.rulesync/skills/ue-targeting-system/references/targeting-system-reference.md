@@ -49,7 +49,7 @@
 | `SourceActor` | `TObjectPtr<AActor>` | 发起索敌的 Actor（角色、投射物等） |
 | `InstigatorActor` | `TObjectPtr<AActor>` | 归属施法者（例如投射物的发射者） |
 | `SourceLocation` | `FVector` | 当 `SourceActor` 为空时的回退起点 |
-| `SourceSocketName` | `FName` | 可选 Socket 名（**内置 AOE/Trace 默认不读取，[Code] 需子类覆写 `GetSourceLocation`**） |
+| `SourceSocketName` | `FName` | 可选 Socket 名（**内置 AOE/Trace 默认不读取，需子类覆写 `GetSourceLocation`**） |
 | `SourceObject` | `TObjectPtr<UObject>` | 可选上下文对象（如技能、组件等） |
 
 #### `FTargetingDefaultResultData` & `FTargetingDefaultResultsSet`
@@ -106,7 +106,7 @@
   - `DefaultSourceOffset`、`DefaultSourceRotationOffset`、`bUseRelativeOffset`
   - `bIgnoreSourceActor`、`bIgnoreInstigatorActor`、`bTraceComplex`
   - `HalfExtent`（Box / Cylinder：`X`=半径、`Z`=半高）、`Radius`（`FScalableFloat`）、`HalfHeight`（`FScalableFloat`）、`ComponentTag`（SourceComponent 查找标签）
-- [Code] [DataAsset] **可覆写 `BlueprintNativeEvent`**：
+- **可覆写 `BlueprintNativeEvent`**：
   - `GetSourceLocation`、`GetSourceOffset`、`GetSourceRotation`、`GetSourceRotationOffset`
 
 ### 4.2 `UTargetingSelectionTask_Trace`
@@ -117,7 +117,7 @@
   - `DefaultSweptTraceRadius`、`DefaultSweptTraceCapsuleHalfHeight`、`DefaultSweptTraceBoxHalfExtentX/Y/Z`、`DefaultSweptTraceRotation`
   - `DefaultTraceLength`（默认 `10.0f`，`FScalableFloat`）、`DefaultSourceOffset`、`ExplicitTraceDirection`
   - `bComplexTrace`（默认 `false`）、`bMultiTrace`（默认 `true`，异步模式固定 Multi）、`bIgnoreSourceActor`、`bIgnoreInstigatorActor`
-- [Code] [DataAsset] **可覆写 `BlueprintNativeEvent`**：
+- **可覆写 `BlueprintNativeEvent`**：
   - `GetSourceLocation`、`GetSourceOffset`、`GetTraceDirection`、`GetTraceLength`
   - `GetSweptTraceRadius`、`GetSweptTraceCapsuleHalfHeight`、`GetSweptTraceBoxHalfExtents`、`GetSweptTraceRotation`
   - `GetAdditionalActorsToIgnore`

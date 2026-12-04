@@ -1,7 +1,6 @@
 ---
 name: ue-actor-component-architecture
-description: >-
-  [Code] 编写或调试时使用AActor和UActorComponent
+description: 编写或调试时使用AActor和UActorComponent
   C++：构造函数与BeginPlay、PostInitializeComponents、EndPlay清理、SpawnActor/SpawnActorDeferred/FinishSpawning、
   CreateDefaultSubobject、NewObject +
   RegisterComponent、SetupAttachment/AttachToComponent、勾选组、UChildActorComponent、UINTERFACE、Actor池。当用户提及
@@ -20,7 +19,7 @@ claudecode:
 
 目标引擎：**UE 5.8**。下面的APIs针对5.8头文件进行了验证；旧形式列在“已弃用 - 请勿使用”下。
 
-[Code] 用组件构建Actor：以正确的顺序进行生命周期挂钩、生成（立即、延迟、池化）、组件创建和附件、Tick和 C++ 接口。这里的所有内容都在`CoreUObject`之上的`Engine`模块（`GameFramework/Actor.h`、`Components/ActorComponent.h`、`Components/SceneComponent.h`、`Engine/World.h`）中；游戏模块的Build.cs需要`"Core", "CoreUObject", "Engine"`。
+用组件构建Actor：以正确的顺序进行生命周期挂钩、生成（立即、延迟、池化）、组件创建和附件、Tick和 C++ 接口。这里的所有内容都在`CoreUObject`之上的`Engine`模块（`GameFramework/Actor.h`、`Components/ActorComponent.h`、`Components/SceneComponent.h`、`Engine/World.h`）中；游戏模块的Build.cs需要`"Core", "CoreUObject", "Engine"`。
 
 <a id="context"></a>
 ## 背景
@@ -31,9 +30,9 @@ claudecode:
 
 | 请求是关于…… |前往 |
 |---|---|
-| [Code] 代码所属位置：构造函数、PostInitializeComponents、BeginPlay、EndPlay | [Actor 生命周期](#actor-lifecycle) |
+| 代码所属位置：构造函数、PostInitializeComponents、BeginPlay、EndPlay | [Actor 生命周期](#actor-lifecycle) |
 | 创建、附加、激活组件| [组件系统](#component-system) |
-| [Code] 覆盖组件挂钩（OnRegister、InitializeComponent、TickComponent）| [组件生命周期挂钩](#component-lifecycle-hooks) |
+| 覆盖组件挂钩（OnRegister、InitializeComponent、TickComponent）| [组件生命周期挂钩](#component-lifecycle-hooks) |
 | SpawnActor，延迟生成，池化 | [生成](#spawning) |
 | Tick 组、刻度间隔、先决条件、刻度与计时器 | [Tick](#ticking) |
 | 无需Actor的跨角色能力 | [接口](#interfaces) |
@@ -77,9 +76,9 @@ AActor::Destroyed()                    explicit Destroy() only; not on level str
 ```
 
 <a id="constructor-vs-beginplay"></a>
-### [Code] 构造函数 vs BeginPlay
+### 构造函数 vs BeginPlay
 
-[Code] 构造函数在类默认对象上运行，其中 `GetWorld()` 是 `nullptr`。任何需要世界或其他Actor的东西都在`PostInitializeComponents`（自己的组件）或`BeginPlay`（游戏玩法）中。
+构造函数在类默认对象上运行，其中 `GetWorld()` 是 `nullptr`。任何需要世界或其他Actor的东西都在`PostInitializeComponents`（自己的组件）或`BeginPlay`（游戏玩法）中。
 
 ```cpp
 // MyActor.h
@@ -159,7 +158,7 @@ void AMyActor::EndPlay(const EEndPlayReason::Type EndPlayReason)
 void AMyActor::HandleDeath() { Destroy(); }
 ```
 
-[Code] `EEndPlayReason::Type`（`Engine/EngineTypes.h:3670-3685`）：`Destroyed`、`LevelTransition`、`EndPlayInEditor`、`RemovedFromWorld`、`Quit`。出于各种原因清除计时器并解除委托绑定，然后调用`Super::EndPlay(EndPlayReason)`。
+`EEndPlayReason::Type`（`Engine/EngineTypes.h:3670-3685`）：`Destroyed`、`LevelTransition`、`EndPlayInEditor`、`RemovedFromWorld`、`Quit`。出于各种原因清除计时器并解除委托绑定，然后调用`Super::EndPlay(EndPlayReason)`。
 
 <a id="network-note"></a>
 ### 网络笔记
@@ -178,7 +177,7 @@ void AMyActor::HandleDeath() { Destroy(); }
 内置子类、头文件路径和成员APIs：[references/component-types.md](references/component-types.md)。
 
 <a id="writing-a-component"></a>
-### [Code] 编写组件
+### 编写组件
 
 ```cpp
 // MyHealthComponent.h
@@ -242,7 +241,7 @@ void UMyHealthComponent::ApplyDamage(float Amount)
 }
 ```
 
-[Code] 组件复制：`bReplicates`在`UActorComponent`（`ActorComponent.h:267`）上是私有的；在构造函数中调用 `SetIsReplicatedByDefault(true)` 或稍后调用 `SetIsReplicated(true)`，并且拥有的 Actor 必须进行复制。详情见`ue-networking-replication`。
+组件复制：`bReplicates`在`UActorComponent`（`ActorComponent.h:267`）上是私有的；在构造函数中调用 `SetIsReplicatedByDefault(true)` 或稍后调用 `SetIsReplicated(true)`，并且拥有的 Actor 必须进行复制。详情见`ue-networking-replication`。
 
 <a id="creating-components-at-runtime"></a>
 ### 在运行时创建组件
@@ -287,21 +286,21 @@ void AMyCharacter::EquipWeapon(UStaticMeshComponent* WeaponMesh)
 <a id="activation-actorcomponenth"></a>
 ### 激活（`ActorComponent.h`）
 
-[Code] `uint8 bAutoActivate:1` 是公共的（`:317`）：在构造函数中设置它。运行时：`virtual void Activate(bool bReset = false)`（`:580`）、`virtual void Deactivate()`（`:586`）、`virtual void SetActive(bool bNewActive, bool bReset = false)`（`:594`）、`virtual void ToggleActive()`（`:600`）、 `bool IsActive() const`（`:607`；`bIsActive` 是私有的）。通过覆盖 `virtual bool ShouldActivate() const` (`:807`) 激活门。代表`OnComponentActivated` / `OnComponentDeactivated` (`:559, :563`)。
+`uint8 bAutoActivate:1` 是公共的（`:317`）：在构造函数中设置它。运行时：`virtual void Activate(bool bReset = false)`（`:580`）、`virtual void Deactivate()`（`:586`）、`virtual void SetActive(bool bNewActive, bool bReset = false)`（`:594`）、`virtual void ToggleActive()`（`:600`）、 `bool IsActive() const`（`:607`；`bIsActive` 是私有的）。通过覆盖 `virtual bool ShouldActivate() const` (`:807`) 激活门。代表`OnComponentActivated` / `OnComponentDeactivated` (`:559, :563`)。
 
 <a id="component-lifecycle-hooks"></a>
-## [Code] 组件生命周期挂钩
+## 组件生命周期挂钩
 
-[Code] 在 `UActorComponent` 子类上覆盖这些；签名逐字来自`Components/ActorComponent.h`。
+在 `UActorComponent` 子类上覆盖这些；签名逐字来自`Components/ActorComponent.h`。
 
 | 钩|线路|火灾|
 |---|---|---|
-| [Code] `virtual void OnComponentCreated()` | `:1331` |生成 Actor 时的本机组件；不适用于从关卡加载的组件 |
-| [Code] `virtual void OnRegister()` / `virtual void OnUnregister()` | `:830, :835` |世界各地注册；渲染/物理状态是在 `OnRegister` | 之后创建的
-| [Code] `virtual void InitializeComponent()` / `virtual void UninitializeComponent()` | `:919, :955` |仅当`bWantsInitializeComponent`(`:340`)为真时；每次会话一次 |
-| [Code] `virtual void BeginPlay()` / `virtual void EndPlay(const EEndPlayReason::Type EndPlayReason)` | `:936, :949` |播放开始/停止 |
-| [Code] `virtual void TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)` | `:976` |需要 `PrimaryComponentTick.bCanEverTick` 并注册 |
-| [Code] `virtual void OnComponentDestroyed(bool bDestroyingHierarchy)` | `:1338` |来自 `DestroyComponent` |
+| `virtual void OnComponentCreated()` | `:1331` |生成 Actor 时的本机组件；不适用于从关卡加载的组件 |
+| `virtual void OnRegister()` / `virtual void OnUnregister()` | `:830, :835` |世界各地注册；渲染/物理状态是在 `OnRegister` | 之后创建的
+| `virtual void InitializeComponent()` / `virtual void UninitializeComponent()` | `:919, :955` |仅当`bWantsInitializeComponent`(`:340`)为真时；每次会话一次 |
+| `virtual void BeginPlay()` / `virtual void EndPlay(const EEndPlayReason::Type EndPlayReason)` | `:936, :949` |播放开始/停止 |
+| `virtual void TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)` | `:976` |需要 `PrimaryComponentTick.bCanEverTick` 并注册 |
+| `virtual void OnComponentDestroyed(bool bDestroyingHierarchy)` | `:1338` |来自 `DestroyComponent` |
 | `HasBeenCreated()`、`HasBeenInitialized()`、`HasBegunPlay()`、`IsRegistered()`、`IsBeingDestroyed()` | `:505-520, :1316` |状态查询；位字段是私有的 |
 
 `GetOwner()` (`:538`) 和 `GetOwner<T>()` (`:542`) 返回所属Actor； `GetWorld()` 注册后有效。
@@ -344,14 +343,14 @@ AMyEnemy* AMyEnemySpawner::SpawnEnemyFromData(const FTransform& SpawnTransform, 
 这两个默认值不同：`SpawnActorDeferred` 使用`MultiplyWithRoot`，`FinishSpawning` 使用`OverrideRootScale`。当根组件具有非单位默认比例时，显式传递比例方法。
 
 <a id="object-pooling"></a>
-### [Code] 对象池
+### 对象池
 
-[Code] `SpawnActor`/`Destroy` 弹丸或外壳的搅拌会消耗 GC 时间。相反，停放Actor：隐藏、禁用碰撞和勾选；通过反转重复使用。 `AActor`没有`IsActive()`；使用 `IsHidden()` (`Actor.h:4523`) 作为停放标志。
+`SpawnActor`/`Destroy` 弹丸或外壳的搅拌会消耗 GC 时间。相反，停放Actor：隐藏、禁用碰撞和勾选；通过反转重复使用。 `AActor`没有`IsActive()`；使用 `IsHidden()` (`Actor.h:4523`) 作为停放标志。
 
 完整池角色类（`Acquire`/`Release`，具有 GC 安全存储）：[references/component-types.md](references/component-types.md#actor-pooling)。
 
 <a id="ticking"></a>
-## [Code] Tick
+## Tick
 
 `FTickFunction` 字段 (`Engine/EngineBaseTypes.h`)：`bCanEverTick` (`:213`)、`bStartWithTickEnabled` (`:217`)、`bTickEvenWhenPaused` (`:209`)、`bAllowTickOnDedicatedServer` （`:221`）、`TickGroup`（`:196`）、`EndTickGroup`（`:204`）、`TickInterval`（`:258`）。Actor使用`PrimaryActorTick`（`Actor.h:318`），组件`PrimaryComponentTick`（`ActorComponent.h:177`）。
 
@@ -381,14 +380,14 @@ AMyEnemy::AMyEnemy()
 | 需要|使用 | 代替
 |---|---|
 | 延迟或重复工作| `GetWorldTimerManager().SetTimer(FTimerHandle& InOutHandle, UserClass* InObj, TMethodPtr InTimerMethod, float InRate, bool InbLoop = false, float InFirstDelay = -1.f)` (`TimerManager.h:167`) |
-| [Code] 对状态变化做出反应 |组件上的动态多播委托，绑定在 `PostInitializeComponents` |
+| 对状态变化做出反应 |组件上的动态多播委托，绑定在 `PostInitializeComponents` |
 | 碰撞 | `OnComponentBeginOverlap`、`OnComponentHit`（`PrimitiveComponent.h:1457-1475`）、`OnActorBeginOverlap`（`Actor.h:1368`）；参见`ue-physics-collision`|
 | 廉价的每帧更新|保持勾选状态，但在空闲时使用 `TickInterval` 节流并使用 `SetActorTickEnabled(false)` 禁用 |
 
 <a id="interfaces"></a>
-## [Code] 接口
+## 接口
 
-[Code] 使用 `UINTERFACE` 表示不相关的Actor共享的能力（“可以与之交互”）；当行为拥有状态或需要勾选时使用组件。面向Blueprint的暴露规则（`BlueprintImplementableEvent`、`meta=`说明符、Latent 操作）归`ue-blueprint-cpp-interop`所有。
+使用 `UINTERFACE` 表示不相关的Actor共享的能力（“可以与之交互”）；当行为拥有状态或需要勾选时使用组件。面向Blueprint的暴露规则（`BlueprintImplementableEvent`、`meta=`说明符、Latent 操作）归`ue-blueprint-cpp-interop`所有。
 
 ```cpp
 // MyInteractable.h
@@ -418,7 +417,7 @@ public:
 #undef UE_API
 ```
 
-[Code] 实现者继承两个类`UCLASS(MinimalAPI)`、`class AMyChest : public AActor, public IMyInteractable`，并覆盖`UE_API virtual void OnInteract_Implementation(AActor* InstigatorActor) override;`。调用者永远不会直接调用`OnInteract`：
+实现者继承两个类`UCLASS(MinimalAPI)`、`class AMyChest : public AActor, public IMyInteractable`，并覆盖`UE_API virtual void OnInteract_Implementation(AActor* InstigatorActor) override;`。调用者永远不会直接调用`OnInteract`：
 
 ```cpp
 // Caller (AMyCharacter, declared: void TryInteract(AActor* Target);)
@@ -435,7 +434,7 @@ void AMyCharacter::TryInteract(AActor* Target)
 <a id="composition-patterns"></a>
 ## 组合模式
 
-比起深层层次结构（`AMyCharacter` + `UMyHealthComponent` + `UMyInventoryComponent`），更喜欢扁平角色加组件，[DataAsset] 使用一个类和许多数据资产，而不是每个变体一个子类。组件通过所有者 (`GetOwner()->FindComponentByClass<UMyHealthComponent>()`) 或通过委托进行通信，而不是通过缓存的指向同级的原始指针。[Code] 数据驱动的加载在运行时从数据资产上的`TArray<TSubclassOf<UActorComponent>>`添加组件：
+比起深层层次结构（`AMyCharacter` + `UMyHealthComponent` + `UMyInventoryComponent`），更喜欢扁平角色加组件，使用一个类和许多数据资产，而不是每个变体一个子类。组件通过所有者 (`GetOwner()->FindComponentByClass<UMyHealthComponent>()`) 或通过委托进行通信，而不是通过缓存的指向同级的原始指针。数据驱动的加载在运行时从数据资产上的`TArray<TSubclassOf<UActorComponent>>`添加组件：
 
 ```cpp
 void AMyEnemy::ApplyLoadout(const UMyEnemyData* Data)
@@ -461,12 +460,12 @@ void AMyEnemy::ApplyLoadout(const UMyEnemyData* Data)
 | `PreDuplicate(FObjectDuplicationParameters&)` | `PreDuplicateFromRoot(FObjectDuplicationParameters& DupParams)` | `UE_DEPRECATED(5.6)` 于 `GameFramework/Actor.h:2413` |
 | `Actor->LastRenderTime` | `GetLastRenderTime()` / `SetLastRenderTime(float)` | `UE_DEPRECATED(5.6)` 于 `GameFramework/Actor.h:138` |
 | `NetUpdateFrequency = 30.f`、`MinNetUpdateFrequency = ...`、`NetCullDistanceSquared = ...` | `SetNetUpdateFrequency()`、`SetMinNetUpdateFrequency()`、`SetNetCullDistanceSquared()` | `UE_DEPRECATED(5.5)` 于 `GameFramework/Actor.h:898-909` |
-| [Code] `BeginReplication()` / `EndReplication()` 覆盖 | `OnReplicationStartedForIris` / `OnStopReplicationForIris` / `FillReplicationParams`；参见`ue-networking-replication`| `UE_DEPRECATED(5.7)` 于 `GameFramework/Actor.h:3493-3506` |
+| `BeginReplication()` / `EndReplication()` 覆盖 | `OnReplicationStartedForIris` / `OnStopReplicationForIris` / `FillReplicationParams`；参见`ue-networking-replication`| `UE_DEPRECATED(5.7)` 于 `GameFramework/Actor.h:3493-3506` |
 | `APawn::GetMovementBase()` | `GetMovementBaseObject()` / `GetMovementBaseInterfaceData()`；参见`ue-character-movement` | `UE_DEPRECATED(5.8)` 于 `GameFramework/Pawn.h:59` |
 | `AttachTo(...)`、`K2_AttachTo(...)`、`AttachRootComponentTo(...)` | `AttachToComponent(Parent, FAttachmentTransformRules, SocketName)` | `UE_DEPRECATED(4.17)` 于 `GameFramework/Actor.h:1991`、`Components/SceneComponent.h:740` |
 | `AttachRootComponentToActor(...)` | `AttachToActor(ParentActor, FAttachmentTransformRules, SocketName)` | `UE_DEPRECATED(4.17)` 于 `GameFramework/Actor.h:2018` |
 | `DetachFromParent(bool)`、`DetachRootComponentFromParent(bool)` | `DetachFromComponent(FDetachmentTransformRules)`、`DetachFromActor(FDetachmentTransformRules)` | `UE_DEPRECATED(4.12)` 于 `Components/SceneComponent.h:768`； `UE_DEPRECATED(4.17)` 于 `GameFramework/Actor.h:2045` |
-| [Code] `Comp->bReplicates = true` | `SetIsReplicatedByDefault(true)`（构造函数）或`SetIsReplicated(true)` |私人会员，`Components/ActorComponent.h:264-267` |
+| `Comp->bReplicates = true` | `SetIsReplicatedByDefault(true)`（构造函数）或`SetIsReplicated(true)` |私人会员，`Components/ActorComponent.h:264-267` |
 | `Comp->bCreatedByConstructionScript` | `Comp->CreationMethod == EComponentCreationMethod::UserConstructionScript` 或 `IsCreatedByConstructionScript()` | `@deprecated Replaced by CreationMethod`、`Components/ActorComponent.h:306-310` |
 | `SceneComp->RelativeLocation = ...`、`SceneComp->bVisible = ...`、`SceneComp->AttachParent` | `SetRelativeLocation()`、`SetVisibility()`、`GetAttachParent()` |私人会员，`Components/SceneComponent.h:109-183` |
 | `Actor->bHidden` | `IsHidden()` / `SetActorHiddenInGame(bool)` |私人会员，`GameFramework/Actor.h:365` |
@@ -476,11 +475,11 @@ void AMyEnemy::ApplyLoadout(const UMyEnemyData* Data)
 <a id="common-mistakes"></a>
 ## 常见错误
 
-[Code] **构造函数中的世界访问：** `GetWorld()` 在 CDO 上是 `nullptr`； `SpawnActor`，定时器和查找属于`BeginPlay`，组件绑定在`PostInitializeComponents`。
+**构造函数中的世界访问：** `GetWorld()` 在 CDO 上是 `nullptr`； `SpawnActor`，定时器和查找属于`BeginPlay`，组件绑定在`PostInitializeComponents`。
 
-[Code] **跳过`Super::`：**每个生命周期覆盖都会调用其`Super::`（首先是`BeginPlay`；最后是`EndPlay(EndPlayReason)`）。 `AActor::EndPlay` 是将 `EndPlay` 转发给组件； `RouteEndPlay` 确保不会丢失 `Super::EndPlay` (`Actor.cpp:3230`)。
+**跳过`Super::`：**每个生命周期覆盖都会调用其`Super::`（首先是`BeginPlay`；最后是`EndPlay(EndPlayReason)`）。 `AActor::EndPlay` 是将 `EndPlay` 转发给组件； `RouteEndPlay` 确保不会丢失 `Super::EndPlay` (`Actor.cpp:3230`)。
 
-[Code] **`UPROPERTY` 之外的池化或缓存 Actor：** 普通的 `TArray<AMyProjectile*>` 成员对于 GC 是不可见的；声明`UPROPERTY() TArray<TObjectPtr<AMyProjectile>>`。对于非UObject代码中的非拥有引用，请使用`TWeakObjectPtr<AActor>`并检查`IsValid()`。
+**`UPROPERTY` 之外的池化或缓存 Actor：** 普通的 `TArray<AMyProjectile*>` 成员对于 GC 是不可见的；声明`UPROPERTY() TArray<TObjectPtr<AMyProjectile>>`。对于非UObject代码中的非拥有引用，请使用`TWeakObjectPtr<AActor>`并检查`IsValid()`。
 
 **构造函数中的`AttachToComponent`：**头文件允许在未注册的组件上使用它，但`SetupAttachment`是那里的预期调用（`SceneComponent.h:745-746`）；从`BeginPlay`开始使用`AttachToComponent`并检查其`bool`结果。
 
@@ -490,7 +489,7 @@ void AMyEnemy::ApplyLoadout(const UMyEnemyData* Data)
 
 **直接调用接口方法：** `Target->OnInteract(...)`绕过Blueprint实现者。使用`Implements<UMyInteractable>()`测试，通过`IMyInteractable::Execute_OnInteract(Target, ...)`调用。
 
-[Code] **在`Tick`中轮询：**`if (HealthComp->IsDead())`每一帧都被绑定`OnDeath`替换一次；当不需要每帧工作时，禁用 `SetActorTickEnabled(false)` 勾选。
+**在`Tick`中轮询：**`if (HealthComp->IsDead())`每一帧都被绑定`OnDeath`替换一次；当不需要每帧工作时，禁用 `SetActorTickEnabled(false)` 勾选。
 
 **假设`PostInitializeComponents`中存在儿童Actor：** `UChildActorComponent`孩子们可能会很晚才开始玩耍（`Actor.h:275`）；在`BeginPlay`中或之后阅读`GetChildActor()`。
 

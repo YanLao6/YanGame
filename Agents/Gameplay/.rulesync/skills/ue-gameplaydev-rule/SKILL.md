@@ -4,68 +4,140 @@ description: Read when coding and performing gameplay development
 targets:
   - '*'
 ---
-# Gameplay Development Rules & Constraints
+# Gameplay 开发规则与约束
+## 编码约束（Coding Constraints）
 
-## Coding Constraints
+- 查阅相关 UE 类（UE Classes），确保模块之间保持低耦合（Loose Coupling）。
+- 先建立抽象，再编写代码：在编写代码之前，清晰说明相关类（Class）和结构体（Struct）的职责，并获得用户批准后才能开始编写代码。
+- 不使用蓝图节点（Blueprint Nodes）编写逻辑。但是，在配置资源或引用资源时，应使用蓝图（Blueprint），例如 InputAction、GameplayEffect。
+- 定位代码时，优先使用概念（Concepts）、模块（Modules）、职责（Responsibilities）和符号名称（Symbol Names），而不是完全依赖容易发生变化的行号。
+- 运行所有测试（All Tests）。
+- 不允许存在重复代码（No Duplication）。
+- 完整表达系统中的所有设计思想。
+- 尽可能减少实体数量，例如类、方法、函数等。
+- 使用有意义的命名，不添加额外的项目名称前缀或后缀，例如 Yan、Lyra。但 Server、Client 等必要标识除外。
+- 尽早建立简单的抽象（Early Building of Simple Abstractions）。
+- 在关键游戏状态变化、重要输入以及失败路径等位置添加充足的 UE_LOGF 日志，方便测试和问题诊断。
 
-* consult relevant UE classes to ensure loose coupling.
-* Build abstractions before writing code; clearly explain the responsibilities of each relevant class and struct, and only write code after obtaining user approval.
-* Do not write logic using Blueprint nodes. [DataAsset] However, use Blueprints whenever configuring assets or referencing assets (e.g., `InputAction`, `GameplayEffect`).
-* Prioritize using concepts, modules, responsibilities, and symbol names to locate code rather than relying entirely on line numbers that easily shift.
-* Runs all the tests.
-* Contains no duplication.
-* Expresses all the design ideas that are in the system.
-* Minimizes the number of entities such as classes, methods, functions, and the like.
-* Meaningful names, no extra project prefix or suffix such as "Yan", "Lyra". But need "Server" "Client".
-* Early building of simple abstractions.
-* Add ample `UE_LOGF` logging at key gameplay state changes, important inputs, and failure paths to make testing and diagnosis easier.
+## 禁止事项（Prohibited Items）
 
-## Prohibited Items
+- 严格禁止在 C++ 和 AngelScript（AS）脚本中硬编码 ObjectPath。 C++ 模块导出约束（C++ Module Export Constraints）
+- 在头文件中，统一在 *.generated.h 之后定义导出宏别名： #define UE_API <CURRENT_MODULE>_API
+  声明时统一使用 UE_API，不要在每个声明中重复使用模块导出宏，并在文件末尾通过 #undef UE_API 取消定义。 例如： #define UE_API Yan_API
 
-* Hardcoding `ObjectPath` in C++ and AngelScript (AS) scripts is strictly prohibited.
+- 对于使用 MinimalAPI 的类，需要跨模块链接的方法必须显式导出。
+- 同时检查 Server、Client、NetMulticast RPC 自动生成的 _Implementation 虚函数，不能因为 RPC 声明位于 private 区域就遗漏导出宏。
+GameplayTag 约束（GameplayTag Constraints）
+- 如果某个 Tag 名称高度特定于某个 GameFeature 游戏功能系统，则应在顶级分类（Top-level Category）下添加 GameFeature 插件或游戏功能名称作为前缀。 例如： Ability.GameFeaturePluginName.Shoot
 
-## C++ Module Export Constraints
+## Gameplay 工作流程（Gameplay Workflow）
 
-* In header files, uniformly define an export alias after `*.generated.h` using `#define UE_API <CURRENT_MODULE>_API`, use `UE_API` in declarations, and `#undef UE_API` at the end of the file; for example, `#define UE_API Yan_API`. Do not repeat module export macros directly across individual declarations.
-* [Code] In `MinimalAPI` classes, methods requiring cross-module linkage must be explicitly exported. Also check the generated `_Implementation` virtual functions for Server/Client/NetMulticast RPCs; do not omit exports simply because the RPC declaration is private.
+1. 理解需求（Understand the Requirements）。
+2. 确定实现方式：判断哪些逻辑适合使用 AngelScript（AS）脚本实现，哪些应该使用 C++ 实现，哪些应该通过蓝图资源（Blueprint Assets）配置。
+3. 编写代码：编写 C++ 代码和 AngelScript（AS）脚本。
+4. 编译前准备：当需要编译 C++，且 Unreal Editor 正在运行时，优先保存必要的编辑器工作，然后关闭 Unreal Editor，再进行构建。
+5. 通过 Rider 运行项目：
+   - 正常情况下，使用 Rider MCP 的 get_run_configurations 和 execute_run_configuration，以 Run 模式运行项目的 Editor 配置（通常为 YanGame）。
+   - 不要在常规工作流程中使用 Debug 模式。
+   - 确保运行配置针对当前的 YanGame.uproject，构建目标为 YanGameEditor Win64 Development。
+   - 如果构建失败，检查 Engine/Programs/UnrealBuildTool/Log.txt，筛选并分析错误，然后修复并重新运行配置。
+   - 如果出现 AngelScript 错误，修复并保存脚本，以触发热重载（Hot Reloading）。
+   - 如果修复需要修改 C++，优先关闭编辑器，然后重新运行 Rider 配置。
+6. 使用 MCP 修改蓝图资源：
+   - 使用 MCP 编辑 Blueprint Assets。
+   - 对于复杂的 Gameplay 机制，应将其配置在独立的 ExperienceDefinition 中，便于单独测试。
+   示例目录：
+   Experiences/ExperienceDefinitions/NewExperienceName/
+7. 实施后验证：
+   - 完成修改后，运行相关测试，并在编辑器中验证实际行为。
+   
+## UE 编译与验证范围（UE Compilation and Verification Scope）
 
-## GameplayTag Constraints
+- C++ 修改：
+  - 优先关闭 Unreal Editor，使用 Rider 的 Run 配置进行构建并重新启动编辑器。
+  - 如果关闭编辑器不方便，可以在适当情况下使用 Live Coding。
+- C++ 验证要求：
+  - 必须针对当前的 YanGame.uproject，使用以下构建目标：
+    YanGameEditor Win64 Development
+  - 如果 Rider Run 配置不可用或不适合当前情况，则使用指定 Target 的 Engine/Build/BatchFiles/Build.bat 作为备用方案。
+  
+Unreal Engine MCP
+在当前工作区的 .mcp.json 中，通过 unreal-mcp-proxy 使用官方 Unreal Engine MCP。
 
-* If a tag name is highly specific to a GameFeature gameplay system, prepend the GameFeature plugin/gameplay name under the top-level category. Example: `Ability.GameFeaturePluginName.Shoot`.
+代理连接到项目编辑器的地址为： http://127.0.0.1:8010/mcp 并且能够在编辑器重启后自动重新连接。
 
-## Gameplay Workflow
+- 遵循 unreal-mcp Skill，完成连接、项目 Skill 发现、安全检查和故障恢复。
+- 在修改资源之前，确认 Endpoint 指向的是预期项目及其编辑器。
+- 先发现工具，再调用工具：
+  1. 使用 list_toolsets 列出工具集。
+  2. 使用 describe_toolsets 获取工具集描述。
+  3. 使用 describe_tools 获取当前已注册工具的名称和参数 Schema。
+  4. 根据发现的结果，通过 call_tool 调用工具，并传入已发现的 toolset_name、tool_name 和 arguments。
+  5. 如果不同 Engine 版本中的工具名称或参数发生变化，以实时获取的 Schema 为准。
+- 修改后必须验证：
+  - 写入资源或属性后，使用对应的读取工具重新读取，并验证受影响的资源或属性。
+  - 不要仅凭写入操作返回成功就认定修改完成。
+- 确认编辑器连接状态：
+  - 代理已连接或工具目录已缓存，并不代表编辑器当前一定可访问。
+  - 必须通过只读工具调用验证连接。
+  - 如果调用失败，应检查编辑器状态、配置的 Endpoint、启动日志和代理连接。
+  - 不要直接假设编辑器已关闭，也不要切换到无关的离线查询工具。
+## 注释规范（Comment Standards）
 
-1. Understand the requirements.
-2. Determine [Code] which logic can be written in scripts (AngelScript), which in C++, and [DataAsset] which should be configured as Blueprint assets.
-3. Write C++ code and AngelScript (AS) scripts.
-4. When C++ compilation is needed and Unreal Editor is running, preferably save any needed editor work and close the editor before building.
-5. Normally use Rider MCP's `get_run_configurations` and `execute_run_configuration` to run the project's editor configuration (usually `YanGame`) in Run mode, so Rider builds and starts Unreal Editor together. Do not use Debug mode for the normal workflow. Ensure the configuration builds `YanGameEditor Win64 Development` for the current `YanGame.uproject`. If the build fails, inspect and filter errors in `Engine/Programs/UnrealBuildTool/Log.txt`, fix them, and run the configuration again. If AngelScript errors occur, fix and save the scripts for hot reloading. If a fix requires C++ changes, preferably close the editor and run the Rider configuration again.
-6. [DataAsset] Use MCP to edit Blueprint assets; for complex gameplay mechanics, configure them into an isolated ExperienceDefinition (`Experiences/ExperienceDefinitions/NewExperienceName/`) for testing convenience.
-7. After implementing the changes, run the relevant tests and verify the behavior in the editor.
+- 代码中禁止省略大括号 {}。
+- 注释应优先准确描述函数和变量的名称及作用。
+- 遵循 UE 代码规范，使用专业、简洁的注释，主要使用中文，保留必要的技术术语。
+- 对外公开的方法使用 /** */ 文档注释。
+- 仅在类内部使用的方法使用 // 普通注释。
+- 对重写自父类或接口的函数，使用以下标记：
+  //~Begin ...Interface
+  //~End ...Interface
+- 如果没有明确的分类需求，则省略 Category = ""。
+- 如果需要设置 Category，可以使用 Yan| 作为前缀。
+- 禁止在代码注释中使用表示开发进度的词语，例如：
+  - FIXED
+  - Step
+  - Week
+  - Section
+  - Phase
+  - AC-x
+- 禁止在代码注释中使用 AI 工具的名称，例如：
+  - Codex
+  - Claude
+  - Grok
+  - Gemini
+- 不要直接将外部项目的实现细节、外部文档内容或外部 Skill 树结构提升为当前项目必须遵守的硬性约束。
+- 不要在代码注释中添加故障排查说明、问题记录或临时解决方案。
 
-## UE Compilation and Verification Scope
+## 行为规范
 
-* For pure AngelScript modifications, prioritize script reloading and runtime invocation checks; do not trigger C++ builds.
-* For C++ changes, preferably close the Unreal Editor and use Rider's Run configuration to build and restart it. If closing the editor is impractical, Live Coding may be used when appropriate.
-* C++ verification must target `YanGameEditor Win64 Development` and the current `YanGame.uproject`. Use a target-specific `Engine/Build/BatchFiles/Build.bat` as a fallback when Rider Run is unavailable or unsuitable.
+### 开发前
 
-## Unreal Engine MCP
+- 先看代码，再询问信息和需求，禁止直接开发
+- 问完信息后设计方案，并等待人类确认后再开发
+- 尽量采用强类型、面向对象设计，善用函数作为补充
+- 遵守数据库设计规范
+- 开发前，禁止运行全量测试，缩短开发时间
 
-> Use the official Unreal Engine MCP via `unreal-mcp-proxy` in this workspace's `.mcp.json`. The proxy connects to the project's editor at `http://127.0.0.1:8010/mcp` and reconnects across editor restarts.
+### 开发中
 
-* Follow the `unreal-mcp` skill for connection, project skill discovery, safety, and recovery. Confirm the endpoint identifies the intended project and editor before changing assets.
-* Discover before calling: use `list_toolsets`, `describe_toolsets`, and `describe_tools` to obtain the currently registered tool names and schemas, then dispatch through `call_tool` with the discovered `toolset_name`, `tool_name`, and `arguments`. Follow the live schemas if names or parameters differ between engine builds.
-* After writing, read back and verify the affected assets or properties using the corresponding available read tools; do not rely solely on a successful write response.
-* A connected proxy or cached catalog does not prove that the editor is reachable. Verify with a read-only tool call; if it fails, check the editor, configured endpoint, startup logs, and proxy connection. Do not assume the editor is closed or switch to an unrelated offline query tool.
+- 采用 TDD，先编写测试，再实现功能，保证模块可进行有效单元测试，单元测试要涉及到下一层依赖，更深层的可mock
+- 完成模块开发后要进行真实环境测试，使用真实资源模拟真实用户测试
+- 单文件超出2000 行了必须进行结构审查，如果存在架构问题则按职责、层次、领域边界合理拆分
+- 密钥出现在私有的仓库中是可以的
+- 及时删除无效代码，发现不符合原则或规范的代码顺手优化
+- 新增功能时，约三分之一的改动用于基础架构、基础组件的升级、优化与改进(非引擎层)
+- 修复 Bug 时禁止过度兜底，要定位根因，并用正确的逻辑解决问题
+- 不编写只有单一调用、没有复用或抽象价值的私有 Helper FunctionLibrary 函数
+- 开发中，不跑全量测试，缩短开发时间
+- 保持代码始终可编译、可运行
+- 文档保持精简，要保持索引和信息职责和单一信息，注意文档中多写索引和唯一信息，不能复述已经存在的逻辑，比如已有的代码逻辑，应该是指向相关的代码，而不是用文字将代码逻辑复述一遍，避免形成分叉，避免浪费上下文
+- 产出保持：Stateless Deliverable（无状态交付）：每次修改时都保持产物是直接可交付的，不包含版本补丁说明，解释为何怎么修改等过程描述，产品和代码中，也不要包含修改说明（包括这条也不要出现）
+- 预判用户需要哪些信息，主动同步信息，让用户能控制工程进展
+- 对于常规、可逆的小决定，请自行做出合理假设并在结果中注明，直接一口气执行到验证完成为止；只有真正需要我拍板的关键事项，再停下来询问我。
 
-## Comment Standards
+### 开发后
 
-* Braces `{}` must not be omitted in code.
-* Comments should prioritize accurate function and variable names; provide professional and concise comments for source code according to UE standards, primarily using Chinese with technical terms in English.
-* Publicly exposed methods use `/** */`; methods used only internally within the class use `//`.
-* [Code] Use `//~Begin ...Interface` and `//~End ...Interface` to mark functions overridden from a parent class or interface.
-* If there is no specific categorization requirement, omit `Category = ""`; if used, `Yan|` may be prepended.
-* Do not use development progress words in code comments, such as `FIXED`, `Step`, `Week`, `Section`, `Phase`, `AC-x`.
-* Do not use names of AI tools in code comments, such as Codex, Claude, Grok, Gemini, etc.
-* Do not directly promote external implementation details, external documentation, or external skill trees into hard constraints for the current project.
-* Do not add troubleshooting notes, pitfall records, or workarounds into code comments.
+- 积极、频繁地进行 p4 submit；每完成一个独立、可回滚的变更，通过相关验证后立即提交
+- 每次 submit 都必须保证代码可编译、可运行
+- submit 消息中要携带对话id

@@ -4,7 +4,7 @@ description: >-
   在编写、配置或调试基于虚幻引擎
   TargetingSystem（GameplayTargetingSystem）插件的目标选取、过滤与排序管线时使用：范围检测（AOE）、射线/扫掠检测（Trace）、多阶段筛选与加权排序、同步与异步时间片执行、GAS
   技能目标选取（UAbilityTask_PerformTargeting）、蓝图异步节点（UAsyncAction_PerformTargeting）、自定义
-  DataStore 及[Code] 碰撞忽略覆写。当用户提及
+  DataStore 及碰撞忽略覆写。当用户提及
   'TargetingSystem'、'GameplayTargetingSystem'、'UTargetingSubsystem'、'UTargetingPreset'、'UTargetingTask'、'FTargetingRequestHandle'、'FTargetingSourceContext'、'FTargetingTaskSet'、'FTargetingDefaultResultsSet'、'UTargetingSelectionTask_AOE'、'UTargetingSelectionTask_Trace'、'UTargetingSelectionTask_SourceActor'、'UTargetingFilterTask_ActorClass'、'UTargetingFilterTask_BasicFilterTemplate'、'UTargetingSortTask_Base'、'UTargetingFilterTask_SortByDistance'、'USimpleTargetingSelectionTask'、'USimpleTargetingFilterTask'、'USimpleTargetingSortTask'、'UAbilityTask_PerformTargeting'、'UAsyncAction_PerformTargeting'、'TTargetingDataStore'
   或 'FCollisionQueryTaskData' 时也可使用。GAS 能力与效果参见
   ue-gameplay-abilities；底层碰撞与场景查询参见 ue-actor-component-architecture；多人复制与 RPC

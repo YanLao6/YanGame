@@ -8,18 +8,18 @@ Rules enforced by `get_file_problems` / `lint_files`. Match these before running
 
 | Prefix | Applies To |
 |--------|-----------|
-| `A` | [Code] `AActor` subclasses |
-| `U` | [Code] `UObject` / `UActorComponent` subclasses |
+| `A` | `AActor` subclasses |
+| `U` | `UObject` / `UActorComponent` subclasses |
 | `F` | Structs (`USTRUCT`) |
 | `E` | Enums (`UENUM`) |
-| `I` | [Code] Interfaces (`UINTERFACE`) + their implementation class |
+| `I` | Interfaces (`UINTERFACE`) + their implementation class |
 | `T` | Template classes |
 
 Files: drop the prefix → `AMyActor` → `MyActor.h` / `MyActor.cpp`.
 
 ---
 
-## [Code] Class Skeleton
+## Class Skeleton
 
 ### Header (`.h`)
 
@@ -100,19 +100,19 @@ void AMyActor::DoThing()
 4. Forward-declare in headers; include in `.cpp`
 
 ### API macro
-[Code] Every class that crosses module boundaries needs `<MODULE>_API`:
+Every class that crosses module boundaries needs `<MODULE>_API`:
 ```cpp
 class MYMODULE_API AMyActor : public AActor
 ```
 Missing this = linker error ("unresolved external symbol") when another module uses the class.
 
-### [DataAsset] Visuals belong in Blueprints
+### Visuals belong in Blueprints
 - DO declare component pointers: `TObjectPtr<UStaticMeshComponent> MeshComp`
 - DO `CreateDefaultSubobject` in the constructor
 - DO NOT assign meshes/materials/particles in C++ (`ConstructorHelpers::FObjectFinder` for assets)
 - DO NOT use `FObjectFinder` unless the user explicitly requested it
 
-### [Code] Replication (multiplayer)
+### Replication (multiplayer)
 - Add `DOREPLIFETIME(AMyActor, MyValue)` in `GetLifetimeReplicatedProps` for every `UPROPERTY(Replicated)`
 - Authority guards: `if (!HasAuthority()) return;` before server-only logic
 - Server RPCs: declare `UFUNCTION(Server, Reliable)` + implement `_Implementation` + add `_Validate`
@@ -172,11 +172,11 @@ Wrong versions → build failure. Read `.uproject` `EngineAssociation` first.
 
 | Type | Header | Source |
 |------|--------|--------|
-| [Code] Actor | `Source/<Module>/Public/<Name>.h` | `Source/<Module>/Private/<Name>.cpp` |
-| [Code] Component | `Source/<Module>/Public/Components/<Name>.h` | `Source/<Module>/Private/Components/<Name>.cpp` |
-| [Code] Subsystem | `Source/<Module>/Public/Subsystems/<Name>.h` | `Source/<Module>/Private/Subsystems/<Name>.cpp` |
-| [Code] Interface | `Source/<Module>/Public/<Name>.h` | `Source/<Module>/Private/<Name>.cpp` |
-| [Code] Function Library | `Source/<Module>/Public/<Name>.h` | `Source/<Module>/Private/<Name>.cpp` |
+| Actor | `Source/<Module>/Public/<Name>.h` | `Source/<Module>/Private/<Name>.cpp` |
+| Component | `Source/<Module>/Public/Components/<Name>.h` | `Source/<Module>/Private/Components/<Name>.cpp` |
+| Subsystem | `Source/<Module>/Public/Subsystems/<Name>.h` | `Source/<Module>/Private/Subsystems/<Name>.cpp` |
+| Interface | `Source/<Module>/Public/<Name>.h` | `Source/<Module>/Private/<Name>.cpp` |
+| Function Library | `Source/<Module>/Public/<Name>.h` | `Source/<Module>/Private/<Name>.cpp` |
 | Plugin Module | `Plugins/<Plugin>/Source/<Module>/Public/` | `Plugins/<Plugin>/Source/<Module>/Private/` |
 
 If the project uses a flat structure (`Source/Module/*.h` and `*.cpp` together), follow that instead. `Glob` the module directory first to see which layout it uses.

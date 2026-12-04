@@ -1,7 +1,7 @@
 ---
 name: ue-code-authoring
 description: >-
-  [Code] Use when writing or modifying Unreal Engine C++ — classes, actors,
+  Use when writing or modifying Unreal Engine C++ — classes, actors,
   components, subsystems, interfaces, ability-system (GAS) code, module
   dependencies, reflected UPROPERTY/UFUNCTION API, native gameplay tags, and
   testable gameplay behavior — in a project open in JetBrains Rider. Source
@@ -47,7 +47,7 @@ Before the first build, turn the requested surface into a short literal checklis
 exact declaration or branch that satisfies each item. Do not substitute an equivalent-looking
 abstraction for a named mechanism. In particular:
 
-- [Code] put every requested virtual override and public API declaration in the header, in the requested
+- put every requested virtual override and public API declaration in the header, in the requested
   access section, with the requested metadata on that same declaration;
 - keep requested enum visibility, underlying type, and enumerator names exact;
 - expose requested Blueprint-readable runtime **state** as a reflected `BlueprintReadOnly` property,
@@ -236,15 +236,15 @@ If an item is uncertain, `Read` the relevant declaration or a narrow range aroun
 5. Bind and unbind delegates symmetrically across the component lifecycle.
 6. Keep state-machine logic callable without a world or an ability system when the request asks for isolated testability.
 7. For a new native gameplay tag, find the project's shared tag registry and declare and define the tag there. Consume the shared symbol from gameplay code; do not create a local tag declaration beside one ability or component.
-8. [Code] When a gameplay type must be extended, configured, or instantiated by designers, declare the requested `UCLASS` Blueprint metadata explicitly on that type rather than relying on inherited defaults.
+8. When a gameplay type must be extended, configured, or instantiated by designers, declare the requested `UCLASS` Blueprint metadata explicitly on that type rather than relying on inherited defaults.
 
 ## GAS rules
 
 When adding Gameplay Ability System code, read the nearest existing attribute set, gameplay ability, native tag registration, and cost/cooldown pattern first, and match the project's exact macros and lifecycle hooks.
 
-- [Code] **Attribute sets** — expose requested attributes with the project's accessor macros and Blueprint-readable getters/events. Clamp both in the value-change path and when the maximum changes, so callers never observe an out-of-range value.
-- [Code] **Gameplay abilities** — implement activation failure, cost, cooldown, montage playback, and tag grants through the project's existing ability APIs. A named cost or cooldown must be encoded in ability logic, not only mentioned in a comment or a default.
-- [Code] **Instantiability and costs** — a gameplay ability created for a task must be instantiable; do not mark it abstract unless the request explicitly makes it a base class. Apply a resource cost **exactly once, as a direct additive negative modification to the resource attribute on the ability system component** — not by assigning a cost-effect class, and not by computing and overwriting a new balance (see *Programmatic-use invariants* 2 for why the effect route breaks under bare construction). Check affordability in the activation-gate path and report the standard cost-failure tag. Do not gate a locally predicted spend behind an authority-only check. A balance exactly equal to the requested cost must activate and reach zero; a failed activation must neither spend the resource nor add a cooldown.
+- **Attribute sets** — expose requested attributes with the project's accessor macros and Blueprint-readable getters/events. Clamp both in the value-change path and when the maximum changes, so callers never observe an out-of-range value.
+- **Gameplay abilities** — implement activation failure, cost, cooldown, montage playback, and tag grants through the project's existing ability APIs. A named cost or cooldown must be encoded in ability logic, not only mentioned in a comment or a default.
+- **Instantiability and costs** — a gameplay ability created for a task must be instantiable; do not mark it abstract unless the request explicitly makes it a base class. Apply a resource cost **exactly once, as a direct additive negative modification to the resource attribute on the ability system component** — not by assigning a cost-effect class, and not by computing and overwriting a new balance (see *Programmatic-use invariants* 2 for why the effect route breaks under bare construction). Check affordability in the activation-gate path and report the standard cost-failure tag. Do not gate a locally predicted spend behind an authority-only check. A balance exactly equal to the requested cost must activate and reach zero; a failed activation must neither spend the resource nor add a cooldown.
 - **Gameplay tags** — register new native tags in the same source location and style as their neighbors, using the exact requested tag string.
 - **Effects and handles** — track handles created here, prevent duplicate application on repeated activation or transition, and remove only those handles on teardown/deactivation.
 

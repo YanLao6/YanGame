@@ -51,7 +51,7 @@ bool TryStartTwoActorInteraction(
 
 ## Recipe 2：多角色场景 + 外部 GameplayTags + ExternalWarpTargets
 
-[DataAsset] 当 `RolesAsset` 包含 3 个及以上角色（含 Optional 角色）、需要通过 GameplayTag 参与条件筛选，或在服务端动态覆盖某个 WarpTarget 位置时使用。
+当 `RolesAsset` 包含 3 个及以上角色（含 Optional 角色）、需要通过 GameplayTag 参与条件筛选，或在服务端动态覆盖某个 WarpTarget 位置时使用。
 
 ```cpp
 #include "ContextualAnimSceneAsset.h"
@@ -148,9 +148,9 @@ void UMyInteractionHandler::CancelInteraction(UContextualAnimSceneActorComponent
 
 ---
 
-## [Code] Recipe 4：自定义 C++ Selection Criterion
+## Recipe 4：自定义 C++ Selection Criterion
 
-[Code] 编写可直接在 `FContextualAnimTrack::SelectionCriteria` 面板里[DataAsset] 内联配置的自定义条件（例如要求 Querier 拥有特定 GameplayTag，且高度差在阈值内）。
+编写可直接在 `FContextualAnimTrack::SelectionCriteria` 面板里内联配置的自定义条件（例如要求 Querier 拥有特定 GameplayTag，且高度差在阈值内）。
 
 ```cpp
 // MyContextualAnimCriterion_TagAndHeight.h
@@ -196,9 +196,9 @@ public:
 
 ---
 
-## [Code] Recipe 5：子类化 `UContextualAnimSceneActorComponent`
+## Recipe 5：子类化 `UContextualAnimSceneActorComponent`
 
-[Code] 覆写生命周期虚函数以在进入/退出时挂载业务状态（例如禁用输入、切换相机、阻止某阶段提前离开）。
+覆写生命周期虚函数以在进入/退出时挂载业务状态（例如禁用输入、切换相机、阻止某阶段提前离开）。
 
 ```cpp
 // MyContextualAnimSceneActorComponent.h
@@ -253,9 +253,9 @@ void UMyContextualAnimSceneActorComponent::OnLeaveScene(const FContextualAnimSce
 
 ---
 
-## [Code] Recipe 6：非 `ACharacter` 交互物实现 `IContextualAnimActorInterface`
+## Recipe 6：非 `ACharacter` 交互物实现 `IContextualAnimActorInterface`
 
-[Code] 门、宝箱、载具等不继承 `ACharacter` 的交互物，实现 `IContextualAnimActorInterface` 可明确指定被 CAS 驱动的 `USkeletalMeshComponent`，并支持编辑器预览初始化。
+门、宝箱、载具等不继承 `ACharacter` 的交互物，实现 `IContextualAnimActorInterface` 可明确指定被 CAS 驱动的 `USkeletalMeshComponent`，并支持编辑器预览初始化。
 
 ```cpp
 // MyInteractiveDoor.h
@@ -291,7 +291,7 @@ protected:
 
 ---
 
-## [Code] Recipe 7：实现 `IContextualAnimOverrideInterface` 动态替换动画
+## Recipe 7：实现 `IContextualAnimOverrideInterface` 动态替换动画
 
 根据参与角色的武器/体型在运行时替换对应 Role 的蒙太奇，系统会自动为该 Binding 重新生成对齐和 IK 轨道。
 

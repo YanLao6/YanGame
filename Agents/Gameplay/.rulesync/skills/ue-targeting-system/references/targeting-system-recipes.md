@@ -8,11 +8,11 @@
 
 1. [即时同步执行 TargetingPreset（C++）](#recipe-1-sync)
 2. [异步执行与持续重排队（C++）](#recipe-2-async)
-3. [Code] [自定义 C++ Filter Task（按 GameplayTag / 存活状态过滤）](#recipe-3-filter)
-4. [Code] [自定义 C++ Sort Task（按视锥夹角打分，确保非负）](#recipe-4-sort)
-5. [Code] [自定义 C++ 异步 Selection Task（含 CancelAsync）](#recipe-5-async-selection)
+3. [自定义 C++ Filter Task（按 GameplayTag / 存活状态过滤）](#recipe-3-filter)
+4. [自定义 C++ Sort Task（按视锥夹角打分，确保非负）](#recipe-4-sort)
+5. [自定义 C++ 异步 Selection Task（含 CancelAsync）](#recipe-5-async-selection)
 6. [自定义 DataStore（安全传递跨 Task 上下文）](#recipe-6-datastore)
-7. [Code] [在 GAS GameplayAbility 中使用 TargetingSystem](#recipe-7-gas)
+7. [在 GAS GameplayAbility 中使用 TargetingSystem](#recipe-7-gas)
 8. [预注入初始目标列表仅执行过滤与排序](#recipe-8-preseed)
 
 ---
@@ -83,7 +83,7 @@ void PerformImmediateTargeting(
 ---
 
 <a id="recipe-2-async"></a>
-## [Code] 2. 异步执行与持续重排队（C++）
+## 2. 异步执行与持续重排队（C++）
 
 适合辅助瞄准、锁定指示器、雷达扫描等需要分帧异步运行或每帧持续刷新的场景。
 
@@ -176,9 +176,9 @@ void UMyLockOnComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 ---
 
 <a id="recipe-3-filter"></a>
-## [Code] 3. 自定义 C++ Filter Task（按 GameplayTag 过滤）
+## 3. 自定义 C++ Filter Task（按 GameplayTag 过滤）
 
-[Code] 继承 `UTargetingFilterTask_BasicFilterTemplate`，只需覆写 `ShouldFilterTarget`（返回 `true` 表示剔除）。
+继承 `UTargetingFilterTask_BasicFilterTemplate`，只需覆写 `ShouldFilterTarget`（返回 `true` 表示剔除）。
 
 ```cpp
 #pragma once
@@ -244,9 +244,9 @@ bool UTargetingFilterTask_GameplayTags::ShouldFilterTarget(
 ---
 
 <a id="recipe-4-sort"></a>
-## [Code] 4. 自定义 C++ Sort Task（按视锥夹角打分，确保非负）
+## 4. 自定义 C++ Sort Task（按视锥夹角打分，确保非负）
 
-[Code] 继承 `UTargetingSortTask_Base`。**核心约束：`GetScoreForTarget` 必须返回非负数（≥ 0）**，避免 `HighestScore == 0` 导致归一化失效。
+继承 `UTargetingSortTask_Base`。**核心约束：`GetScoreForTarget` 必须返回非负数（≥ 0）**，避免 `HighestScore == 0` 导致归一化失效。
 
 ```cpp
 #pragma once
@@ -292,9 +292,9 @@ protected:
 ---
 
 <a id="recipe-5-async-selection"></a>
-## [Code] 5. 自定义 C++ 异步 Selection Task（含 CancelAsync）
+## 5. 自定义 C++ 异步 Selection Task（含 CancelAsync）
 
-[Code] 若 Task 需要发起异步物理查询或跨帧处理，必须严格遵循 `Executing` → 异步回调 → `Completed` 状态机，并把挂起句柄存在 DataStore 中而非 Task 成员变量里。
+若 Task 需要发起异步物理查询或跨帧处理，必须严格遵循 `Executing` → 异步回调 → `Completed` 状态机，并把挂起句柄存在 DataStore 中而非 Task 成员变量里。
 
 ```cpp
 // MyAsyncTraceTaskData.h
@@ -421,7 +421,7 @@ if (const FMyAbilityTargetingParams* Params = UE::TargetingSystem::TTargetingDat
 ---
 
 <a id="recipe-7-gas"></a>
-## [Code] 7. 在 GAS GameplayAbility 中使用 TargetingSystem
+## 7. 在 GAS GameplayAbility 中使用 TargetingSystem
 
 ```cpp
 #include "AbilityTasks/AbilityTask_PerformTargeting.h"

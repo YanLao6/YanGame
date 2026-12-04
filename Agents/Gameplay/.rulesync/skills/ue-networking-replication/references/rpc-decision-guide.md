@@ -38,7 +38,7 @@ Must every machine react at the same moment, with no recovery for late joiners?
 ---
 
 <a id="server-rpc"></a>
-## [Code] 服务器RPC
+## 服务器RPC
 
 ```cpp
 // MyWeapon.h
@@ -119,9 +119,9 @@ void AMyWeapon::MulticastSpawnTracer_Implementation(FVector_NetQuantize Start, F
 }
 ```
 
-[Code] `AMyCharacter` 声明服务器端入口点 `void ApplyDamageOnServer(float Damage);` — 请参阅[复制模式，模式 1](replication-patterns.md)。
+`AMyCharacter` 声明服务器端入口点 `void ApplyDamageOnServer(float Damage);` — 请参阅[复制模式，模式 1](replication-patterns.md)。
 
-[Code] 从 `_Validate` 返回 `false` 会关闭调用客户端的连接，因此仅验证合法客户端永远不会违反的内容。拒绝不可能的价值观；不要将`_Validate`用于冷却时间等游戏规则——将它们放在`_Implementation`中。
+从 `_Validate` 返回 `false` 会关闭调用客户端的连接，因此仅验证合法客户端永远不会违反的内容。拒绝不可能的价值观；不要将`_Validate`用于冷却时间等游戏规则——将它们放在`_Implementation`中。
 
 <a id="verbatim-engine-examples"></a>
 ### 逐字引擎示例
@@ -157,7 +157,7 @@ ENGINE_API void ServerUpdateCamera(FVector_NetQuantize CamLoc, int32 CamPitchAnd
 ---
 
 <a id="client-rpc"></a>
-## [Code] 客户端RPC
+## 客户端RPC
 
 `Client` RPC 很少需要`WithValidation`——服务器已经是权威的（一些引擎使用它，例如`ClientSetLocation`、`Controller.h:198-199`）。
 
@@ -185,7 +185,7 @@ void AMyPlayerController::ClientShowMatchResult_Implementation(bool bWon, int32 
 }
 ```
 
-[Code] `AMyHUD` 在其头文件中声明 `void DisplayMatchResult(bool bWon, int32 FinalScore);`； `AHUD` 仅存在于客户端上，因此该路径永远不会在专用服务器上运行。
+`AMyHUD` 在其头文件中声明 `void DisplayMatchResult(bool bWon, int32 FinalScore);`； `AHUD` 仅存在于客户端上，因此该路径永远不会在专用服务器上运行。
 
 <a id="verbatim-engine-examples"></a>
 ### 逐字引擎示例
@@ -223,7 +223,7 @@ ENGINE_API void ClientAckTimeDilation(float TimeDilation, int32 ServerStep);
 ---
 
 <a id="netmulticast-rpc"></a>
-## [Code] NetMulticast RPC
+## NetMulticast RPC
 
 ```cpp
 // MyExplosive.h
@@ -280,7 +280,7 @@ void AMyExplosive::MulticastPlayExplosion_Implementation(FVector_NetQuantize Loc
 }
 ```
 
-[Code] 使用`GetNetMode() != NM_DedicatedServer`而不是`!HasAuthority()`进行防护：监听服务器主机是权限，仍需查看效果。
+使用`GetNetMode() != NM_DedicatedServer`而不是`!HasAuthority()`进行防护：监听服务器主机是权限，仍需查看效果。
 
 多播仅到达与该Actor当前相关的客户端——地图远端的爆炸会被默默地跳过。 Build.cs 需要 `"Niagara"` 来替代 `UNiagaraFunctionLibrary`。
 
@@ -325,7 +325,7 @@ Client calls MyWeapon->ServerFireWeapon(...)
 <a id="client-rpc"></a>
 ### 客户端RPC
 
-[Code] Actor必须解析为一个玩家的连接，这就是为什么大多数 `Client` RPC 都在 `APlayerController` 上声明：
+Actor必须解析为一个玩家的连接，这就是为什么大多数 `Client` RPC 都在 `APlayerController` 上声明：
 
 ```cpp
 // Server-side
@@ -353,7 +353,7 @@ if (AMyPlayerController* PC = Cast<AMyPlayerController>(TargetController))
 它永远不会被发送 - 它只是在该客户端本地运行（`Actor.cpp:5569-5573`，`5587-5592`），因此其他机器永远不会看到它。使用`Server`RPC联系权限，并让权限发出`Client`/`NetMulticast`调用。
 
 <a id="using-netmulticast-for-state"></a>
-### [Code] 使用 NetMulticast 表示状态
+### 使用 NetMulticast 表示状态
 
 ```cpp
 // Wrong: a player joining after this never learns the door is open
@@ -364,10 +364,10 @@ bDoorOpen = true;                                    // server only
 MARK_PROPERTY_DIRTY_FROM_NAME(AMyDoor, bDoorOpen, this); // only if bIsPushBased was set
 ```
 
-[Code] 仅当属性通过 `FDoRepLifetimeParams::bIsPushBased` 声明为基于推送时，才需要 `MARK_PROPERTY_DIRTY_FROM_NAME` 行。它与 Iris 无关，可与经典网络驱动程序配合使用。
+仅当属性通过 `FDoRepLifetimeParams::bIsPushBased` 声明为基于推送时，才需要 `MARK_PROPERTY_DIRTY_FROM_NAME` 行。它与 Iris 无关，可与经典网络驱动程序配合使用。
 
 <a id="server-rpc-without-validation-that-mutates-state"></a>
-### [Code] 服务器RPC未经验证会改变状态
+### 服务器RPC未经验证会改变状态
 
 ```cpp
 // Insecure: the client dictates the quantity
@@ -405,12 +405,12 @@ void ServerRequestPurchase(int32 ItemId);
 ---
 
 <a id="generated-names"></a>
-## [Code] 生成的名称
+## 生成的名称
 
 | 声明|您实施|
 |---|---|
-| [Code] `ServerFireWeapon` (`WithValidation`) | `ServerFireWeapon_Implementation`、`ServerFireWeapon_Validate` |
-| [Code] `ClientShowMatchResult` | `ClientShowMatchResult_Implementation` |
-| [Code] `MulticastPlayExplosion` | `MulticastPlayExplosion_Implementation` |
+| `ServerFireWeapon` (`WithValidation`) | `ServerFireWeapon_Implementation`、`ServerFireWeapon_Validate` |
+| `ClientShowMatchResult` | `ClientShowMatchResult_Implementation` |
+| `MulticastPlayExplosion` | `MulticastPlayExplosion_Implementation` |
 
-[Code] 调用站点始终使用声明的名称；生成的 thunk 决定是路由还是本地运行。切勿为普通名称声明主体 - UHT 生成它。
+调用站点始终使用声明的名称；生成的 thunk 决定是路由还是本地运行。切勿为普通名称声明主体 - UHT 生成它。

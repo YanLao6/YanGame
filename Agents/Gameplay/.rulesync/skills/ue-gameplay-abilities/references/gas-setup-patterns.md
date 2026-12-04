@@ -7,13 +7,13 @@
 ---
 
 <a id="pattern-1-asc-on-playerstate-networked-players"></a>
-## [Code] 模式 1：ASC on PlayerState（联网玩家）
+## 模式 1：ASC on PlayerState（联网玩家）
 
 `APlayerState`比Pawn寿命更长，因此能力授予、主动效果和冷却时间在死亡和
 重生。该角色是*头像*； PlayerState 是*所有者*。
 
 <a id="playerstate"></a>
-### [Code] PlayerState
+### PlayerState
 
 ```cpp
 // MyPlayerState.h
@@ -79,7 +79,7 @@ UAbilitySystemComponent* AMyPlayerState::GetAbilitySystemComponent() const
 ```
 
 <a id="character-avatar"></a>
-### [Code] Character（头像）
+### Character（头像）
 
 ```cpp
 // MyPlayerCharacter.h
@@ -190,7 +190,7 @@ PlayerState拥有的ASC未受到Pawn破坏的影响。新的Pawn只需重新运�
 ---
 
 <a id="pattern-2-asc-on-the-pawn-ai-single-player"></a>
-## [Code] 模式2：ASC在Pawn（AI，单人）
+## 模式2：ASC在Pawn（AI，单人）
 
 ```cpp
 // MyAICharacter.h
@@ -274,9 +274,9 @@ void AMyAICharacter::BeginPlay()
 ---
 
 <a id="attributeset-implementation"></a>
-## [Code] AttributeSet 实现
+## AttributeSet 实现
 
-[Code] 标题形式位于技能的属性集部分。这是匹配的`.cpp`。
+标题形式位于技能的属性集部分。这是匹配的`.cpp`。
 
 ```cpp
 // MyHealthSet.cpp
@@ -339,7 +339,7 @@ void UMyHealthSet::PostGameplayEffectExecute(const FGameplayEffectModCallbackDat
 ---
 
 <a id="attribute-initialization-from-a-curvetable"></a>
-## [DataAsset] 从 CurveTable 进行属性初始化
+## 从 CurveTable 进行属性初始化
 
 `FAttributeSetInitter::InitAttributeSetDefaults` 填充`UCurveTable` 的每个属性，其
 行名称遵循`GroupName.AttributeSetName.AttributeName`，每级一列：
@@ -359,8 +359,8 @@ UAbilitySystemGlobals::Get().GetAttributeSetInitter()->InitAttributeSetDefaults(
     AbilitySystemComponent, FName("Default"), PlayerLevel, true);
 ```
 
-[DataAsset] 表资源本身已在项目设置中注册（请参阅`UGameplayAbilitiesDeveloperSettings`）。
-[DataAsset] `UCurveTable` 的创作由 `ue-data-assets-tables` 涵盖。
+表资源本身已在项目设置中注册（请参阅`UGameplayAbilitiesDeveloperSettings`）。
+`UCurveTable` 的创作由 `ue-data-assets-tables` 涵盖。
 
 ---
 
@@ -394,7 +394,7 @@ GrantedAbilityHandles.Empty();
 ---
 
 <a id="listening-to-tags-and-attributes"></a>
-## [Code] 监听标签和属性
+## 监听标签和属性
 
 标签事件和属性更改委托是 HUD 或控制器通常需要的两个挂钩。
 
@@ -426,7 +426,7 @@ void AMyCharacter::HandleHealthChanged(const FOnAttributeChangeData& Data)
 }
 ```
 
-[Code] 两个代表都是普通的多播代表，因此存储 `FDelegateHandle` 并调用
+两个代表都是普通的多播代表，因此存储 `FDelegateHandle` 并调用
 当监听器消失时，`.Remove(Handle)`在同一个委托上：
 
 ```cpp
@@ -434,7 +434,7 @@ ASC->GetGameplayAttributeValueChangeDelegate(UMyHealthSet::GetHealthAttribute())
     .Remove(HealthChangedDelegateHandle);
 ```
 
-[Code] 在所属类中声明句柄和回调：
+在所属类中声明句柄和回调：
 
 ```cpp
 FDelegateHandle StunnedTagDelegateHandle;

@@ -4,9 +4,9 @@
 Mover 插件的完整、可编译模板（5.8 中的实验）。每个签名都是从 `Plugins/Experimental/Mover/Source/Mover/Public` 下的 5.8 头文件复制的。模块：`"Mover"`。
 
 <a id="1-a-pawn-with-a-character-mover-component-that-produces-input"></a>
-## [Code] 1. 一个带有 Character Mover 组件的 pawn，用于产生输入
+## 1. 一个带有 Character Mover 组件的 pawn，用于产生输入
 
-`UMoverComponent` 在其 `InputProducer` 以及实现该接口的所有者的每个组件上调用 `IMoverInputProducerInterface::ProduceInput`（标题说 `bGatherInputFromAllInputProducerComponents` 对此进行门控，但 5.8 `BeginPlay` 无条件收集它们）。[Code] 在 pawn 本身上实现接口是有效的，因为当未设置且 actor 实现接口 (`MoverComponent.cpp:293`) 时，`UMoverComponent::BeginPlay` 采用拥有的 actor 作为 `InputProducer`。
+`UMoverComponent` 在其 `InputProducer` 以及实现该接口的所有者的每个组件上调用 `IMoverInputProducerInterface::ProduceInput`（标题说 `bGatherInputFromAllInputProducerComponents` 对此进行门控，但 5.8 `BeginPlay` 无条件收集它们）。在 pawn 本身上实现接口是有效的，因为当未设置且 actor 实现接口 (`MoverComponent.cpp:293`) 时，`UMoverComponent::BeginPlay` 采用拥有的 actor 作为 `InputProducer`。
 
 ```cpp
 // MyMoverPawn.h
@@ -155,10 +155,10 @@ void AMyMoverPawn::ProduceInput_Implementation(int32 SimTimeMs, FMoverInputCmdCo
 }
 ```
 
-[Code] `ProduceInput` 仅在控制实例（自治代理或权限）上运行，并且在重新模拟期间**不**重新运行。在这里放置瞄准辅助和锁定；将移动规则置于模式或分层移动中。
+`ProduceInput` 仅在控制实例（自治代理或权限）上运行，并且在重新模拟期间**不**重新运行。在这里放置瞄准辅助和锁定；将移动规则置于模式或分层移动中。
 
 <a id="2-a-custom-movement-mode"></a>
-## [Code] 2.自定义移动模式
+## 2.自定义移动模式
 
 ```cpp
 // MyClimbingMode.h
@@ -330,7 +330,7 @@ static void MyEnterClimbing(UMoverComponent& MoverComp)
 }
 ```
 
-[Code] 仅当 `GenerateMove` 和 `SimulationTick` 不接触任何场景组件时，才在构造函数中设置 `bSupportsAsync = true` — 上面的配方确实如此，因此它必须保持为 false。
+仅当 `GenerateMove` 和 `SimulationTick` 不接触任何场景组件时，才在构造函数中设置 `bSupportsAsync = true` — 上面的配方确实如此，因此它必须保持为 false。
 
 <a id="3-a-custom-sync-state-data-struct"></a>
 ## 3. 自定义同步状态数据结构
@@ -808,7 +808,7 @@ static void MyForceClimbingNow(UMoverComponent& MoverComp)
 ```
 
 <a id="7-a-custom-transition"></a>
-## [Code] 7. 自定义过渡
+## 7. 自定义过渡
 
 ```cpp
 // MyLedgeGrabTransition.h
@@ -873,10 +873,10 @@ void UMyLedgeGrabTransition::Trigger_Implementation(const FSimulationTickParams&
 }
 ```
 
-[DataAsset] 将实例添加到模式的 `Transitions` 数组（模式范围）或 `UMoverComponent::Transitions`（全局）。首先按数组顺序评估模式拥有的转换，在第一次命中时停止。
+将实例添加到模式的 `Transitions` 数组（模式范围）或 `UMoverComponent::Transitions`（全局）。首先按数组顺序评估模式拥有的转换，在第一次命中时停止。
 
 <a id="8-subscribing-to-mover-events"></a>
-## [Code] 8. 订阅Mover活动
+## 8. 订阅Mover活动
 
 `UMoverComponent`上的委托是动态多播的，因此处理程序需要`UFUNCTION()`。
 

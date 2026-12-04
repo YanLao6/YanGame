@@ -10,8 +10,8 @@
 |---|---|
 | 立即返回 | `UFUNCTION(BlueprintCallable)` / `BlueprintPure` |
 | 保持一个执行引脚直到满足条件，Tick驱动 |Latent 操作（`FPendingLatentAction`）|
-| [Code] 当事件到达时触发多个执行引脚之一，可能不止一次 | `UBlueprintAsyncActionBase` |
-| [Code] 执行以上操作即可从Blueprint取消 | `UCancellableAsyncAction` |
+| 当事件到达时触发多个执行引脚之一，可能不止一次 | `UBlueprintAsyncActionBase` |
+| 执行以上操作即可从Blueprint取消 | `UCancellableAsyncAction` |
 | 活动时运行每一帧 |Latent 操作；它的 `UpdateOperation` 每个刻度被调用一次 |
 
 Latent 节点只能存在于事件图中：Blueprint编译器会拒绝其他任何地方的节点，并表示“包含潜在调用，该调用不能存在于事件图之外”。异步操作节点没有这样的限制。
@@ -19,7 +19,7 @@ Latent 节点只能存在于事件图中：Blueprint编译器会拒绝其他任�
 ---
 
 <a id="function-library-implementation"></a>
-## [Code] 函数库实现
+## 函数库实现
 
 ```cpp
 // MyBlueprintLibrary.cpp
@@ -62,7 +62,7 @@ void UMyBlueprintLibrary::TryConsume(int32 Available, int32 Amount, EMyConsumeRe
 }
 ```
 
-[Code] `EGetWorldErrorMode` (`Engine/Engine.h:62`) 具有三个值：`ReturnNull`、`LogAndReturnNull` 和 `Assert`。在库代码中使用`LogAndReturnNull`，以便误用的节点记录而不是崩溃。
+`EGetWorldErrorMode` (`Engine/Engine.h:62`) 具有三个值：`ReturnNull`、`LogAndReturnNull` 和 `Assert`。在库代码中使用`LogAndReturnNull`，以便误用的节点记录而不是崩溃。
 
 引擎使用的其他世界上下文分辨率：`GEngine->GetWorldFromContextObjectChecked(Object)`（当 null 是一个错误时），并采用 `AActor*`/`UActorComponent*` 参数和 `meta=(DefaultToSelf="Target")` 并调用 `Target->GetWorld()`。
 
@@ -72,7 +72,7 @@ void UMyBlueprintLibrary::TryConsume(int32 Available, int32 Amount, EMyConsumeRe
 ## Latent 操作
 
 <a id="the-complete-action-class"></a>
-### [Code] 完整的动作类
+### 完整的动作类
 
 ```cpp
 // MyWaitAction.h
@@ -132,7 +132,7 @@ public:
 | `TriggerLink(ExecutionFunction, LinkID, CallbackTarget)` |触发一个链接并继续运行 |
 | `FinishAndTriggerIf(bool, ExecutionFunction, LinkID, CallbackTarget)` |当条件为真时触发链接并删除操作 |
 
-[Code] 具有多个输出执行引脚的节点使用不同的 `LinkID` 值（分配的图形的 `Linkage` 值）调用`TriggerLink`，并以 `DoneIf(true)` 结束。
+具有多个输出执行引脚的节点使用不同的 `LinkID` 值（分配的图形的 `Linkage` 值）调用`TriggerLink`，并以 `DoneIf(true)` 结束。
 
 <a id="registering-the-action"></a>
 ### 注册动作
@@ -195,12 +195,12 @@ else
 ---
 
 <a id="async-actions"></a>
-## [Code] 异步操作
+## 异步操作
 
 <a id="the-complete-action"></a>
-### [Code] 完整动作
+### 完整动作
 
-[Code] 标题：查看技能正文。实施：
+标题：查看技能正文。实施：
 
 ```cpp
 // MyWaitForHealthAction.cpp
@@ -244,8 +244,8 @@ void UMyWaitForHealthAction::HandleHealthChanged(double NewHealth)
 
 1. 该图调用静态工厂。它执行`NewObject`，存储输入，调用`RegisterWithGameInstance(WorldContextObject)`并返回代理。
 2. 该节点将每个`BlueprintAssignable`委托绑定到其输出执行引脚。
-3. [Code] 节点调用`Activate()`。在那里开始工作，而不是在工厂里——工厂运行时，代表们还没有受到约束。
-4. [Code] 每个完成路径都会广播并调用`SetReadyToDestroy()`。
+3. 节点调用`Activate()`。在那里开始工作，而不是在工厂里——工厂运行时，代表们还没有受到约束。
+4. 每个完成路径都会广播并调用`SetReadyToDestroy()`。
 
 `UBlueprintAsyncActionBase`API（`Kismet/BlueprintAsyncActionBase.h`）：
 
@@ -255,14 +255,14 @@ void UMyWaitForHealthAction::HandleHealthChanged(double NewHealth)
 | `virtual void RegisterWithGameInstance(const UObject* WorldContextObject)` |解析世界，然后注册其游戏实例 |
 | `virtual void RegisterWithGameInstance(UGameInstance* GameInstance)` |当游戏实例已知时受保护的过载 |
 | `virtual void SetReadyToDestroy()` |清除`RF_StrongRefOnFrame`并从游戏实例中取消注册 |
-| [Code] `virtual void BeginDestroy()` |基础覆盖；从任何覆盖调用 `Super::BeginDestroy()` |
+| `virtual void BeginDestroy()` |基础覆盖；从任何覆盖调用 `Super::BeginDestroy()` |
 
 构造函数在每个非 CDO 实例上设置 `RF_StrongRefOnFrame`，这使得未注册的操作仅保持一帧的活动状态。 `bp.MaxAsyncActionCount`（默认 10000，`Private/Kismet/BlueprintAsyncActionBase.cpp`）确保当太多操作同时处于活动状态时 - 从未调用 `SetReadyToDestroy()` 的卡住操作会首先出现在那里。
 
-[Code] 工厂上的`meta=(BlueprintInternalUseOnly="true")`使得Blueprint仅提供代理节点。当存在自定义 K2 节点时，`UCLASS(meta=(HasDedicatedAsyncNode))` 抑制通用 `UK2Node_AsyncAction` 节点，并且 `UCLASS(meta=(ExposedAsyncProxy=AsyncAction))` 添加携带代理对象的输出引脚。
+工厂上的`meta=(BlueprintInternalUseOnly="true")`使得Blueprint仅提供代理节点。当存在自定义 K2 节点时，`UCLASS(meta=(HasDedicatedAsyncNode))` 抑制通用 `UK2Node_AsyncAction` 节点，并且 `UCLASS(meta=(ExposedAsyncProxy=AsyncAction))` 添加携带代理对象的输出引脚。
 
 <a id="cancellable-async-actions"></a>
-### [Code] 可取消的异步操作
+### 可取消的异步操作
 
 ```cpp
 // MyTimedAction.h
@@ -353,6 +353,6 @@ void UMyTimedAction::HandleTimer()
 | `FTimerManager* GetTimerManager() const` |已注册游戏实例的计时器管理器，或 null |
 | `virtual void BeginDestroy()` |首先调用 `Cancel()`，因此收集的操作总是会清理 |
 
-[Code] 因为 `BeginDestroy` 调用 `Cancel`，`Cancel` 覆盖必须安全运行两次，并且在垃圾回收期间安全运行：清除句柄并取消绑定委托，不生成或广播。
+因为 `BeginDestroy` 调用 `Cancel`，`Cancel` 覆盖必须安全运行两次，并且在垃圾回收期间安全运行：清除句柄并取消绑定委托，不生成或广播。
 
-[Code] 始终用`ShouldBroadcastDelegates()`守护广播。在`Cancel()`或`SetReadyToDestroy()`之后，操作未注册，因此广播将驱动设计者已经停止的图表。
+始终用`ShouldBroadcastDelegates()`守护广播。在`Cancel()`或`SetReadyToDestroy()`之后，操作未注册，因此广播将驱动设计者已经停止的图表。
