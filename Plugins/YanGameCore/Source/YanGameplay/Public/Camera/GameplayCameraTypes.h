@@ -75,7 +75,7 @@ struct FCameraShotHandle
 
 	bool IsValid() const
 	{
-		return HandleId != INDEX_NONE;
+		return HandleId != INDEX_NONE && HandleId != 0;
 	}
 
 	void Reset()

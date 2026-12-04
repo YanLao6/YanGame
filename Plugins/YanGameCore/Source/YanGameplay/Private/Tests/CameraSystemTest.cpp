@@ -21,7 +21,9 @@
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
 #include "GameFramework/GameplayCameraComponent.h"
+#include "GameFramework/WorldSettings.h"
 #include "GameMode/YanGameMode.h"
+#include "GameMode/YanGameState.h"
 #include "Hero/HeroPawn.h"
 #include "Hero/YanHeroInputComponent.h"
 #include "Player/YanPlayerController.h"
@@ -44,7 +46,13 @@ namespace CameraSystemTest
 				WorldContext = &GEngine->CreateNewWorldContext(EWorldType::Game);
 				WorldContext->SetCurrentWorld(World);
 				World->InitializeActorsForPlay(FURL());
-				World->BeginPlay();
+				AYanGameState* GameState = World->SpawnActor<AYanGameState>();
+				World->SetGameState(GameState);
+				if (AWorldSettings* Settings = World->GetWorldSettings())
+				{
+					Settings->NotifyBeginPlay();
+					Settings->NotifyMatchStarted();
+				}
 			}
 		}
 
@@ -53,11 +61,11 @@ namespace CameraSystemTest
 			if (World)
 			{
 				World->EndPlay(EEndPlayReason::Destroyed);
+				World->DestroyWorld(/*bInformEngineOfWorld=*/false);
 				if (GEngine)
 				{
 					GEngine->DestroyWorldContext(World);
 				}
-				World->DestroyWorld(/*bInformEngineOfWorld=*/false);
 				World = nullptr;
 			}
 		}

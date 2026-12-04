@@ -317,7 +317,7 @@ private:
 	TArray<FActiveParameterHandleRecord> ActiveParameterHandles;
 
 	int32 NextShotHandleId = 1;
-	int32 NextLocalOnlyEntryId = -1;
+	int32 NextLocalOnlyEntryId = -2;
 
 	TWeakObjectPtr<AYanPlayerState> BoundPlayerState;
 	TWeakObjectPtr<UMoverComponent> BoundMover;
