@@ -367,11 +367,22 @@ void AGameplayCameraManager::SetViewTarget(AActor* NewViewTarget, FViewTargetTra
 		TrackedViewTargetPlayerState.Reset();
 	}
 
-	// 优先走托管 GameplayCameraComponent 激活路径，避免基类退回 FActorCameraEvaluationContext 包装
-	if (TryActivateManagedCameraForActor(EffectiveTarget, TransitionParams))
+	const bool bIsLocalViewer = (PCOwner == nullptr || PCOwner->IsLocalPlayerController());
+	if (!bIsLocalViewer)
 	{
-		ViewTarget.SetNewTarget(EffectiveTarget);
-		BlendParams = FViewTargetTransitionParams();
+		// 远端玩家在权威端仅维护 ViewTarget 与 ClientSetViewTarget 复制，避免抢占共享 Pawn 的托管求值上下文
+		DeactivateActiveManagedCamera(/*bDeactivateAllRigs=*/false);
+		APlayerCameraManager::SetViewTarget(NewViewTarget, FViewTargetTransitionParams());
+	}
+	else if (TryActivateManagedCameraForActor(EffectiveTarget, TransitionParams))
+	{
+		// 走托管 GameplayCameraComponent 路径时同步基类 ViewTarget 与委托，跳过父类 FActorCameraEvaluationContext 包装
+		APlayerCameraManager::SetViewTarget(EffectiveTarget, FViewTargetTransitionParams());
+	}
+	else if (Cast<APlayerState>(EffectiveTarget) != nullptr)
+	{
+		DeactivateActiveManagedCamera(/*bDeactivateAllRigs=*/false);
+		APlayerCameraManager::SetViewTarget(EffectiveTarget, FViewTargetTransitionParams());
 	}
 	else
 	{
@@ -413,22 +424,29 @@ void AGameplayCameraManager::SyncTrackedViewTargetPawn()
 {
 	APawn* OldResolvedPawn = ResolvedViewTargetPawn.Get();
 
+	const bool bIsLocalViewer = (PCOwner == nullptr || PCOwner->IsLocalPlayerController());
+
 	if (const APlayerState* TrackedPS = TrackedViewTargetPlayerState.Get(); IsValid(TrackedPS))
 	{
 		APawn* LatestPawn = ResolvePawnForPlayerState(TrackedPS);
 		const bool bPawnChanged = LatestPawn != OldResolvedPawn;
-		const bool bManagedCameraMissing = IsValid(LatestPawn) && !ActiveManagedCameraComponent.IsValid() && FindManagedGameplayCamera(LatestPawn) != nullptr;
+		const bool bManagedCameraMissing = bIsLocalViewer && IsValid(LatestPawn) && !ActiveManagedCameraComponent.IsValid() && FindManagedGameplayCamera(LatestPawn) != nullptr;
 
 		if (bPawnChanged || bManagedCameraMissing)
 		{
 			UE_LOGF(LogYanCamera, Log, "GameplayCameraManager [%ls] 检测到被观战 PlayerState [%ls] 的 Pawn 变更 [%ls] -> [%ls]，执行热重绑",
 				*GetNameSafe(this), *GetNameSafe(TrackedPS), *GetNameSafe(OldResolvedPawn), *GetNameSafe(LatestPawn));
 
-			if (IsValid(LatestPawn))
+			if (!bIsLocalViewer)
+			{
+				DeactivateActiveManagedCamera(/*bDeactivateAllRigs=*/false);
+				APlayerCameraManager::SetViewTarget(const_cast<APlayerState*>(TrackedPS), FViewTargetTransitionParams());
+			}
+			else if (IsValid(LatestPawn))
 			{
 				if (TryActivateManagedCameraForActor(LatestPawn, FViewTargetTransitionParams()))
 				{
-					ViewTarget.SetNewTarget(LatestPawn);
+					APlayerCameraManager::SetViewTarget(LatestPawn, FViewTargetTransitionParams());
 				}
 				else
 				{
@@ -439,7 +457,7 @@ void AGameplayCameraManager::SyncTrackedViewTargetPawn()
 			else
 			{
 				DeactivateActiveManagedCamera(/*bDeactivateAllRigs=*/false);
-				ViewTarget.SetNewTarget(const_cast<APlayerState*>(TrackedPS));
+				APlayerCameraManager::SetViewTarget(const_cast<APlayerState*>(TrackedPS), FViewTargetTransitionParams());
 			}
 
 			NotifyResolvedViewTargetPawnChanged(OldResolvedPawn, LatestPawn);
@@ -448,7 +466,7 @@ void AGameplayCameraManager::SyncTrackedViewTargetPawn()
 	}
 
 	// 自由视角下，若 SpectatorPawn 晚于 SetViewTarget 生成则自动补挂其托管相机
-	if (PCOwner != nullptr && PCOwner->IsInState(NAME_Spectating))
+	if (bIsLocalViewer && PCOwner != nullptr && PCOwner->IsInState(NAME_Spectating))
 	{
 		if (ASpectatorPawn* SpectatorPawn = PCOwner->GetSpectatorPawn(); IsValid(SpectatorPawn))
 		{
@@ -456,7 +474,7 @@ void AGameplayCameraManager::SyncTrackedViewTargetPawn()
 			{
 				if (TryActivateManagedCameraForActor(SpectatorPawn, FViewTargetTransitionParams()))
 				{
-					ViewTarget.SetNewTarget(SpectatorPawn);
+					APlayerCameraManager::SetViewTarget(SpectatorPawn, FViewTargetTransitionParams());
 					NotifyResolvedViewTargetPawnChanged(OldResolvedPawn, SpectatorPawn);
 				}
 			}

@@ -157,11 +157,14 @@ void UCameraStateComponent::TickComponent(float DeltaTime, ELevelTick TickType, 
 		BindMoverDelegates();
 	}
 
-	// 检测 GAS 锁定标签变化以保持 EffectivePerspective 一致
-	const ECameraPerspective Computed = ComputeEffectivePerspective();
-	if (Computed != EffectivePerspective)
+	if (ShouldLocallyArbitratePerspective())
 	{
-		ReevaluateEffectivePerspective(/*bForceBroadcast=*/false);
+		// 检测 GAS 锁定标签变化以保持 EffectivePerspective 一致
+		const ECameraPerspective Computed = ComputeEffectivePerspective();
+		if (Computed != EffectivePerspective)
+		{
+			ReevaluateEffectivePerspective(/*bForceBroadcast=*/false);
+		}
 	}
 
 	SyncPerspectiveGameplayTags();
@@ -670,6 +673,7 @@ void UCameraStateComponent::OnRep_EffectivePerspective(ECameraPerspective OldEff
 {
 	SyncPerspectiveGameplayTags();
 	RefreshPerspectiveVisuals();
+	SyncActiveModifierRigs();
 
 	const ECameraPerspective LocalViewing = GetLocalViewingPerspective();
 	if (!bHasBroadcastInitialPerspective || LastBroadcastEffectivePerspective != EffectivePerspective || LastBroadcastLocalPerspective != LocalViewing)
@@ -679,6 +683,17 @@ void UCameraStateComponent::OnRep_EffectivePerspective(ECameraPerspective OldEff
 		LastBroadcastLocalPerspective = LocalViewing;
 		OnPerspectiveChanged.Broadcast(EffectivePerspective, LocalViewing);
 	}
+}
+
+bool UCameraStateComponent::ShouldLocallyArbitratePerspective() const
+{
+	const APawn* OwnerPawn = GetPawn<APawn>();
+	if (!OwnerPawn)
+	{
+		return true;
+	}
+
+	return OwnerPawn->HasAuthority() || OwnerPawn->IsLocallyControlled();
 }
 
 ECameraPerspective UCameraStateComponent::ComputeEffectivePerspective() const
@@ -746,9 +761,13 @@ ECameraPerspective UCameraStateComponent::ComputeEffectivePerspective() const
 
 void UCameraStateComponent::ReevaluateEffectivePerspective(bool bForceBroadcast)
 {
-	const ECameraPerspective NewEffective = ComputeEffectivePerspective();
-	const bool bEffectiveChanged = (EffectivePerspective != NewEffective);
-	EffectivePerspective = NewEffective;
+	bool bEffectiveChanged = false;
+	if (ShouldLocallyArbitratePerspective())
+	{
+		const ECameraPerspective NewEffective = ComputeEffectivePerspective();
+		bEffectiveChanged = (EffectivePerspective != NewEffective);
+		EffectivePerspective = NewEffective;
+	}
 
 	SyncPerspectiveGameplayTags();
 	RefreshPerspectiveVisuals();
@@ -840,15 +859,21 @@ bool UCameraStateComponent::ShouldRenderFirstPersonMeshes(ECameraPerspective Loc
 		{
 			if (ViewingManager->HasEvaluatedCameraPose())
 			{
-				FVector EyeLocation = OwnerPawn->GetActorLocation();
+				FVector EyeLocation = OwnerPawn->GetPawnViewLocation();
 				if (const IPerspectiveVisualTarget* VisualTarget = Cast<IPerspectiveVisualTarget>(OwnerPawn))
 				{
 					if (const USkeletalMeshComponent* FPMesh = VisualTarget->GetFirstPersonMesh())
 					{
 						const FName EyeSocket = VisualTarget->GetFirstPersonEyeSocketName();
-						EyeLocation = FPMesh->DoesSocketExist(EyeSocket)
-							? FPMesh->GetSocketLocation(EyeSocket)
-							: FPMesh->GetComponentLocation();
+						static const FName FallbackHeadSocket(TEXT("head"));
+						if (!EyeSocket.IsNone() && FPMesh->DoesSocketExist(EyeSocket))
+						{
+							EyeLocation = FPMesh->GetSocketLocation(EyeSocket);
+						}
+						else if (FPMesh->DoesSocketExist(FallbackHeadSocket))
+						{
+							EyeLocation = FPMesh->GetSocketLocation(FallbackHeadSocket);
+						}
 					}
 				}
 

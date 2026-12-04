@@ -497,6 +497,9 @@ bool FSpectateControllerModesAndStatusTest::RunTest(const FString& Parameters)
 
 	ViewerPC->ChangeState(NAME_Spectating);
 	CameraManager->SetViewTarget(TargetPS);
+	TestEqual(TEXT("SetViewTarget(PlayerState) 同步更新基类 ViewTarget.PlayerState"), CameraManager->ViewTarget.GetPlayerState(), static_cast<APlayerState*>(TargetPS));
+	TestEqual(TEXT("SetViewTarget(PlayerState) 正确解析目标 Pawn"), CameraManager->GetResolvedViewTargetPawn(), static_cast<APawn*>(TargetPawn));
+	TestTrue(TEXT("视角切换防抖冷却标签已注册"), CameraGameplayTags::Cooldown_TogglePerspective.GetTag().IsValid());
 	ViewerPC->SetSpectatorViewMode(ESpectatorViewMode::MirrorTarget);
 	TargetPawn->GetCameraStateComponent()->SetPreferredPerspective(ECameraPerspective::FirstPerson);
 

@@ -12,6 +12,7 @@ namespace CameraGameplayTags
 	UE_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_Perspective_Lock_ThirdPerson);
 
 	UE_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(InputTag_TogglePerspective);
+	UE_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Cooldown_TogglePerspective);
 
 	UE_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Camera_Shot_Execution_Orbit);
 	UE_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Camera_Shot_DomainExpansion);

@@ -8,6 +8,7 @@ namespace CameraGameplayTags
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_Perspective_Lock_ThirdPerson, "State.Perspective.Lock.ThirdPerson", "锁定第三人称视角，阻塞玩家手动切换");
 
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(InputTag_TogglePerspective, "InputTag.TogglePerspective", "切换第一与第三人称视角输入标签");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Cooldown_TogglePerspective, "Cooldown.TogglePerspective", "切换第一与第三人称视角防抖冷却标签");
 
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Camera_Shot_Execution_Orbit, "Camera.Shot.Execution.Orbit", "处决与贴身抓取环绕构图运镜");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Camera_Shot_DomainExpansion, "Camera.Shot.DomainExpansion", "领域展开特写与后处理运镜");

@@ -36,7 +36,7 @@ public:
 		UCameraRigAsset* CameraRig,
 		const FCameraVariableBindingTable& VariableBindings,
 		FName HeadSocketName = TEXT("FPCamera"),
-		FVector EyeOffset = FVector(0.0, 0.0, 64.0),
+		FVector EyeOffset = FVector::ZeroVector,
 		float DefaultFOV = 90.0f,
 		float FirstPersonFOV = 78.0f,
 		float FirstPersonScale = 0.65f,

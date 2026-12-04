@@ -229,11 +229,19 @@ namespace
 			EffectiveSocket = VisualTarget->GetFirstPersonEyeSocketName();
 		}
 
+		static const FName FallbackHeadSocket(TEXT("head"));
+		if ((EffectiveSocket.IsNone() || !Mesh->DoesSocketExist(EffectiveSocket)) && Mesh->DoesSocketExist(FallbackHeadSocket))
+		{
+			EffectiveSocket = FallbackHeadSocket;
+		}
+
 		if (EffectiveSocket.IsNone() || !Mesh->DoesSocketExist(EffectiveSocket))
 		{
 			const UCameraStateComponent* StateComp = UCameraStateComponent::FindCameraStateComponent(OwnerActor);
 			const double StanceOffsetZ = StateComp ? static_cast<double>(StateComp->GetStanceCameraOffsetZ()) : 0.0;
-			const FVector Position = Mesh->GetComponentTransform().TransformPosition(EyeOffset);
+			const APawn* OwnerPawn = Cast<APawn>(OwnerActor);
+			const FVector BaseEyeLocation = OwnerPawn ? OwnerPawn->GetPawnViewLocation() : OwnerActor->GetActorLocation();
+			const FVector Position = BaseEyeLocation + OwnerActor->GetActorQuat().RotateVector(EyeOffset);
 			Pose.SetLocation(Position + FVector(0.0, 0.0, StanceOffsetZ));
 			return;
 		}

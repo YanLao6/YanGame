@@ -264,6 +264,9 @@ private:
 	// 仲裁有效视角、同步 GAS 标签并在变更时刷新表现与通知监听方
 	void ReevaluateEffectivePerspective(bool bForceBroadcast = false);
 
+	// 判断当前端是否负责本地仲裁 EffectivePerspective（远端 SimulatedProxy 服从权威复制值）
+	bool ShouldLocallyArbitratePerspective() const;
+
 	// 根据 GAS 视角锁、显式覆写、活跃运镜与偏好计算目标有效视角
 	ECameraPerspective ComputeEffectivePerspective() const;
 
