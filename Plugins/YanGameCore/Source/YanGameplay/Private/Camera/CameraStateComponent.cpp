@@ -185,24 +185,27 @@ void UCameraStateComponent::SetPreferredPerspective(ECameraPerspective NewPerspe
 	const bool bChanged = (PreferredPerspective != NewPerspective);
 	PreferredPerspective = NewPerspective;
 
-	if (AYanPlayerState* YanPS = BoundPlayerState.Get())
-	{
-		YanPS->SetPreferredPerspective(NewPerspective);
-	}
-	else if (const APawn* OwnerPawn = GetPawn<APawn>())
-	{
-		if (AYanPlayerState* CurrentPS = OwnerPawn->GetPlayerState<AYanPlayerState>())
-		{
-			CurrentPS->SetPreferredPerspective(NewPerspective);
-		}
-	}
+	const APawn* OwnerPawn = GetPawn<APawn>();
+	const bool bIsAuthority = (OwnerPawn == nullptr || OwnerPawn->HasAuthority());
 
-	if (const APawn* OwnerPawn = GetPawn<APawn>())
+	if (bIsAuthority)
 	{
-		if (!OwnerPawn->HasAuthority() && OwnerPawn->IsLocallyControlled())
+		if (AYanPlayerState* YanPS = BoundPlayerState.Get())
 		{
-			ServerSetPreferredPerspective(NewPerspective);
+			YanPS->SetPreferredPerspective(NewPerspective);
 		}
+		else if (OwnerPawn)
+		{
+			if (AYanPlayerState* CurrentPS = OwnerPawn->GetPlayerState<AYanPlayerState>())
+			{
+				CurrentPS->SetPreferredPerspective(NewPerspective);
+			}
+		}
+	}
+	else if (OwnerPawn->IsLocallyControlled())
+	{
+		bHasLocalPerspectiveSelection = true;
+		ServerSetPreferredPerspective(NewPerspective);
 	}
 
 	if (bChanged)
@@ -642,7 +645,10 @@ void UCameraStateComponent::SyncFromPlayerState()
 	{
 		BoundPlayerState = CurrentPS;
 		CurrentPS->OnPreferredPerspectiveChanged.AddUniqueDynamic(this, &ThisClass::HandlePlayerStatePreferredPerspectiveChanged);
-		PreferredPerspective = CurrentPS->GetPreferredPerspective();
+		if (!bHasLocalPerspectiveSelection)
+		{
+			PreferredPerspective = CurrentPS->GetPreferredPerspective();
+		}
 		ReevaluateEffectivePerspective(/*bForceBroadcast=*/false);
 	}
 }
@@ -658,6 +664,15 @@ void UCameraStateComponent::UnbindPlayerStateDelegate()
 
 void UCameraStateComponent::HandlePlayerStatePreferredPerspectiveChanged(ECameraPerspective NewPerspective)
 {
+	if (const APawn* OwnerPawn = GetPawn<APawn>())
+	{
+		// 本地主控端已有主动选择时忽略 PlayerState 延迟到达的旧复制回包，避免快速切换视角回弹
+		if (!OwnerPawn->HasAuthority() && OwnerPawn->IsLocallyControlled() && bHasLocalPerspectiveSelection)
+		{
+			return;
+		}
+	}
+
 	PreferredPerspective = NewPerspective;
 	ReevaluateEffectivePerspective(/*bForceBroadcast=*/false);
 }
@@ -671,6 +686,15 @@ void UCameraStateComponent::HandleReplicatedShotsChanged()
 
 void UCameraStateComponent::OnRep_EffectivePerspective(ECameraPerspective OldEffectivePerspective)
 {
+	if (ShouldLocallyArbitratePerspective())
+	{
+		const ECameraPerspective LocalComputed = ComputeEffectivePerspective();
+		if (EffectivePerspective != LocalComputed)
+		{
+			EffectivePerspective = LocalComputed;
+		}
+	}
+
 	SyncPerspectiveGameplayTags();
 	RefreshPerspectiveVisuals();
 	SyncActiveModifierRigs();

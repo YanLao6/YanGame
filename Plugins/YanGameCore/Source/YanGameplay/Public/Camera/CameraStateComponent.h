@@ -347,6 +347,7 @@ private:
 	float CurrentSpeedRatio = 0.0f;
 	float CurrentWallGrindSide = 0.0f;
 	bool bCrouchStance = false;
+	bool bHasLocalPerspectiveSelection = false;
 };
 
 #undef UE_API
