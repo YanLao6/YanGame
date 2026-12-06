@@ -119,6 +119,7 @@ public:
 	//~Begin APlayerController Interface
 	UE_API virtual void SpawnPlayerCameraManager() override;
 	UE_API virtual void PlayerTick(float DeltaTime) override;
+	UE_API virtual void AutoManageActiveCameraTarget(AActor* SuggestedTarget) override;
 	UE_API virtual void BeginSpectatingState() override;
 	UE_API virtual void EndSpectatingState() override;
 	//~End APlayerController Interface
@@ -165,6 +166,12 @@ private:
 	void ApplyApprovedSpectatorViewMode(ESpectatorViewMode ApprovedMode);
 	void ExecuteSpectateKillerOrNextAlive();
 
+	// 切入观战时挑选默认观战对象（优先另一位存活玩家）；无目标时返回 nullptr
+	APlayerState* FindDefaultSpectateTargetPlayerState();
+
+	// 本地进入 FreeCamera 前，把 SpectatorPawn 与 ControlRotation 对齐到当前观看视角
+	void SeedFreeCameraTransformFromCurrentView();
+
 	UFUNCTION(Server, Reliable)
 	UE_API void ServerEnterSpectate();
 
@@ -210,6 +217,9 @@ private:
 
 	// 进入观战前所控 Pawn，退出观战时优先恢复对它的控制
 	TWeakObjectPtr<APawn> SpectateReturnPawn;
+
+	// 进入观战前临时保留原 Pawn 的 ASC 与队伍属性，退出回到原 Pawn 后恢复原值
+	bool bSavedRetainAbilitySystemOnReturnPawn = false;
 
 	// 重新绑定队伍变更监听，并在队伍确实变化时广播
 	void BroadcastOnPlayerStateChanged();

@@ -13,6 +13,7 @@
 #include "GameMode/ModularExperienceGameState.h"
 #include "GameMode/YanGameMode.h"
 #include "Hero/YanHealthComponent.h"
+#include "Hero/YanPawn.h"
 #include "ModularTeams.h"
 #include "Net/UnrealNetwork.h"
 #include "Player/YanPlayerState.h"
@@ -39,6 +40,21 @@ namespace
 		}
 
 		return FText::FromString(TagString);
+	}
+
+	APawn* ResolvePawnForSpectateTarget(const APlayerState* TargetPlayerState)
+	{
+		if (!IsValid(TargetPlayerState))
+		{
+			return nullptr;
+		}
+		if (APawn* DirectPawn = TargetPlayerState->GetPawn(); IsValid(DirectPawn))
+		{
+			return DirectPawn;
+		}
+		const AController* TargetController = Cast<AController>(TargetPlayerState->GetOwner());
+		APawn* ControllerPawn = TargetController ? TargetController->GetPawn() : nullptr;
+		return IsValid(ControllerPawn) ? ControllerPawn : nullptr;
 	}
 }
 
@@ -198,8 +214,55 @@ void AYanPlayerController::FollowSpectateTargetWithSpectatorPawn(const APawn* Ta
 	Spectator->SetActorLocation(TargetPawn->GetActorLocation(), /*bSweep=*/false, /*OutSweepHitResult=*/nullptr, ETeleportType::TeleportPhysics);
 }
 
+static FVector ResolveCurrentCameraLocation(const APlayerCameraManager* CameraManager)
+{
+	if (CameraManager == nullptr)
+	{
+		return FVector::ZeroVector;
+	}
+
+	FVector CameraLoc = CameraManager->GetCameraLocation();
+	if (const AGameplayCameraManager* GameplayCameraManager = Cast<AGameplayCameraManager>(CameraManager);
+		GameplayCameraManager != nullptr && GameplayCameraManager->HasEvaluatedCameraPose() && CameraLoc.IsNearlyZero())
+	{
+		CameraLoc = GameplayCameraManager->GetLastEvaluatedCameraLocation();
+	}
+	return CameraLoc;
+}
+
+void AYanPlayerController::AutoManageActiveCameraTarget(AActor* SuggestedTarget)
+{
+	// 客户端进入他人观战时，ClientSetViewTarget 可能先于复制下来的 OnRep_Pawn(nullptr) 执行；
+	// 此时绝不能让引擎默认的 AutoManageActiveCameraTarget(this) 把 ViewTarget 覆盖回本地 SpectatorPawn。
+	const bool bTargetsSelfOrSpectator = SuggestedTarget == this
+		|| (IsValid(GetSpectatorPawn()) && SuggestedTarget == GetSpectatorPawn());
+	if (IsSpectating() && bTargetsSelfOrSpectator)
+	{
+		if (GetSpectateTargetPlayerState() != nullptr
+			|| (IsValid(GetSpectatorPawn()) && GetViewTarget() == GetSpectatorPawn()))
+		{
+			return;
+		}
+	}
+
+	Super::AutoManageActiveCameraTarget(SuggestedTarget);
+}
+
 void AYanPlayerController::BeginSpectatingState()
 {
+	if (const APawn* PreviousPawn = GetPawn())
+	{
+		SetSpawnLocation(PreviousPawn->GetActorLocation());
+	}
+	else if (IsLocalController())
+	{
+		const FVector FallbackLoc = ResolveCurrentCameraLocation(PlayerCameraManager);
+		if (!FallbackLoc.IsNearlyZero())
+		{
+			SetSpawnLocation(FallbackLoc);
+		}
+	}
+
 	Super::BeginSpectatingState();
 
 	BindCameraManagerDelegates();
@@ -278,6 +341,16 @@ void AYanPlayerController::AuthEnterSpectate()
 	}
 
 	SpectateReturnPawn = GetPawn();
+	bSavedRetainAbilitySystemOnReturnPawn = false;
+	if (AYanPawn* ReturnYanPawn = Cast<AYanPawn>(SpectateReturnPawn.Get()))
+	{
+		bSavedRetainAbilitySystemOnReturnPawn = ReturnYanPawn->bRetainAbilitySystemOnUnpossess;
+		ReturnYanPawn->bRetainAbilitySystemOnUnpossess = true;
+	}
+	if (const APawn* CurrentPawn = SpectateReturnPawn.Get())
+	{
+		SetSpawnLocation(CurrentPawn->GetActorLocation());
+	}
 
 	// 与 StartSpectatingOnly 相反：本状态可逆，须放行后续的重生请求
 	bPlayerIsWaiting = true;
@@ -286,7 +359,49 @@ void AYanPlayerController::AuthEnterSpectate()
 	ChangeState(NAME_Spectating);
 	ClientGotoState(NAME_Spectating);
 
+	if (APlayerState* DefaultTarget = FindDefaultSpectateTargetPlayerState())
+	{
+		SetViewTarget(DefaultTarget);
+		AuthSetSpectatorViewMode(ESpectatorViewMode::MirrorTarget);
+	}
+	else
+	{
+		AuthSetSpectatorViewMode(ESpectatorViewMode::FreeCamera);
+	}
+
 	UE_LOGF(LogYanCamera, Log, "YanPlayerController [%ls] 进入观战状态", *GetNameSafe(this));
+}
+
+APlayerState* AYanPlayerController::FindDefaultSpectateTargetPlayerState()
+{
+	APlayerState* Candidate = GetNextViewablePlayer(+1);
+	if (!IsValid(Candidate) || Candidate == PlayerState)
+	{
+		return nullptr;
+	}
+	return ResolvePawnForSpectateTarget(Candidate) != nullptr ? Candidate : nullptr;
+}
+
+void AYanPlayerController::SeedFreeCameraTransformFromCurrentView()
+{
+	if (!IsLocalController() || PlayerCameraManager == nullptr)
+	{
+		return;
+	}
+
+	const FVector CameraLoc = ResolveCurrentCameraLocation(PlayerCameraManager);
+	FRotator CameraRot = PlayerCameraManager->GetCameraRotation();
+
+	CameraRot.Pitch = FMath::Clamp(FRotator::NormalizeAxis(CameraRot.Pitch), -89.0f, 89.0f);
+	CameraRot.Yaw = FRotator::ClampAxis(CameraRot.Yaw);
+	CameraRot.Roll = 0.0f;
+
+	SetControlRotation(CameraRot);
+	SetInitialLocationAndRotation(CameraLoc, CameraRot);
+	if (ASpectatorPawn* Spectator = GetSpectatorPawn(); IsValid(Spectator))
+	{
+		Spectator->SetActorLocation(CameraLoc, /*bSweep=*/false, /*OutSweepHitResult=*/nullptr, ETeleportType::TeleportPhysics);
+	}
 }
 
 void AYanPlayerController::AuthLeaveSpectate()
@@ -297,7 +412,14 @@ void AYanPlayerController::AuthLeaveSpectate()
 	}
 
 	APawn* ReturnPawn = SpectateReturnPawn.Get();
+	const bool bRestoreRetainAbilitySystem = bSavedRetainAbilitySystemOnReturnPawn;
 	SpectateReturnPawn.Reset();
+	bSavedRetainAbilitySystemOnReturnPawn = false;
+
+	if (AYanPawn* ReturnYanPawn = Cast<AYanPawn>(ReturnPawn))
+	{
+		ReturnYanPawn->bRetainAbilitySystemOnUnpossess = bRestoreRetainAbilitySystem;
+	}
 
 	// Possess 内部会切回 Playing 并驱动客户端 ClientRestart，无需手动切状态
 	if (IsValid(ReturnPawn) && ReturnPawn->GetController() == nullptr)
@@ -448,13 +570,28 @@ void AYanPlayerController::AuthSetSpectatorViewMode(ESpectatorViewMode Requested
 		}
 	}
 
+	if (ApprovedMode != ESpectatorViewMode::FreeCamera && GetSpectateTargetPlayerState() == nullptr && IsSpectating())
+	{
+		if (APlayerState* DefaultTarget = FindDefaultSpectateTargetPlayerState())
+		{
+			SetViewTarget(DefaultTarget);
+		}
+	}
+
 	if (ApprovedMode == ESpectatorViewMode::FreeCamera)
 	{
-		SetViewTarget(this);
-	}
-	else if (GetSpectateTargetPlayerState() == nullptr && IsSpectating())
-	{
-		ServerViewNextPlayer();
+		// 远程客户端先应用视角采样与状态切换，再切换 ViewTarget，使自由视角恰好停在当前观看位置与朝向
+		if (!IsLocalController())
+		{
+			ClientApplySpectatorViewMode(ApprovedMode);
+			SetViewTarget(this);
+		}
+		else
+		{
+			ApplyApprovedSpectatorViewMode(ApprovedMode);
+			SetViewTarget(this);
+		}
+		return;
 	}
 
 	ApplyApprovedSpectatorViewMode(ApprovedMode);
@@ -472,28 +609,14 @@ void AYanPlayerController::ClientApplySpectatorViewMode_Implementation(ESpectato
 
 void AYanPlayerController::ApplyApprovedSpectatorViewMode(ESpectatorViewMode ApprovedMode)
 {
+	if (ApprovedMode == ESpectatorViewMode::FreeCamera && IsLocalController())
+	{
+		SeedFreeCameraTransformFromCurrentView();
+	}
+
 	if (AGameplayCameraManager* GameplayCameraManager = Cast<AGameplayCameraManager>(PlayerCameraManager))
 	{
 		GameplayCameraManager->SetSpectatorViewMode(ApprovedMode);
-	}
-
-	if (ApprovedMode == ESpectatorViewMode::FreeCamera)
-	{
-		if (GetSpectateTargetPlayerState() != nullptr)
-		{
-			if (HasAuthority())
-			{
-				SetViewTarget(this);
-			}
-			else
-			{
-				ServerViewSelf();
-			}
-		}
-	}
-	else if (GetSpectateTargetPlayerState() == nullptr && IsSpectating())
-	{
-		ServerViewNextPlayer();
 	}
 
 	NotifySpectateStatusChanged();
@@ -586,13 +709,7 @@ void AYanPlayerController::ServerSpectatePlayerState_Implementation(APlayerState
 	}
 
 	// 目标须有存活 Pawn，否则镜头会落到无处可看的 PlayerState 上
-	APawn* TargetPawn = TargetPlayerState->GetPawn();
-	if (!IsValid(TargetPawn))
-	{
-		const AController* TargetController = Cast<AController>(TargetPlayerState->GetOwner());
-		TargetPawn = TargetController ? TargetController->GetPawn() : nullptr;
-	}
-	if (!IsValid(TargetPawn))
+	if (ResolvePawnForSpectateTarget(TargetPlayerState) == nullptr)
 	{
 		return;
 	}

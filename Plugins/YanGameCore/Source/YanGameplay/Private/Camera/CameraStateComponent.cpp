@@ -1057,11 +1057,11 @@ void UCameraStateComponent::SyncActiveModifierRigs()
 		{
 			if (Entry.Layer == ECameraShotLayer::Global)
 			{
-				Instance.RigInstanceID = ViewingManager->StartGlobalCameraModifierRig(Config.CameraRig, Entry.Priority);
+				Instance.RigInstanceID = ViewingManager->StartManagedGlobalModifierRig(Config.CameraRig, Entry.Priority);
 			}
 			else if (Entry.Layer == ECameraShotLayer::Visual)
 			{
-				Instance.RigInstanceID = ViewingManager->StartVisualCameraModifierRig(Config.CameraRig, Entry.Priority);
+				Instance.RigInstanceID = ViewingManager->StartManagedVisualModifierRig(Config.CameraRig, Entry.Priority);
 			}
 		}
 

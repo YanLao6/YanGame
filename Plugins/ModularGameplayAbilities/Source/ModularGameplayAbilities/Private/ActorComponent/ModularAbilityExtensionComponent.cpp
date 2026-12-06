@@ -109,7 +109,8 @@ void UModularAbilityExtensionComponent::UninitializeAbilitySystem()
 
 void UModularAbilityExtensionComponent::HandleControllerChanged()
 {
-	if (AbilitySystemComponent && (AbilitySystemComponent->GetAvatarActor() == GetPawnChecked<APawn>()))
+	APawn* Pawn = GetPawnChecked<APawn>();
+	if (AbilitySystemComponent && (AbilitySystemComponent->GetAvatarActor() == Pawn))
 	{
 		ensure(AbilitySystemComponent->AbilityActorInfo->OwnerActor == AbilitySystemComponent->GetOwnerActor());
 		if (AbilitySystemComponent->GetOwnerActor() == nullptr)
@@ -119,6 +120,27 @@ void UModularAbilityExtensionComponent::HandleControllerChanged()
 		else
 		{
 			AbilitySystemComponent->RefreshAbilityActorInfo();
+		}
+	}
+	else if (Pawn->GetController() != nullptr && HasReachedInitState(ModularGameplayTags::InitState_DataInitialized))
+	{
+		// 复用已有 Pawn 重新 Possess 时，InitState 已停在终态，CheckDefaultInitialization 不会再次触发初始化；
+		// 若此前 UnPossessed 让出了 ASC / AvatarActor，须在此补回与当前 PlayerState ASC 的绑定。
+		AModularPlayerState* ModularPS = GetPlayerState<AModularPlayerState>();
+		const IAbilitySystemInterface* ModularAbilityPS = Cast<IAbilitySystemInterface>(ModularPS);
+		if (ModularPS != nullptr && ModularAbilityPS != nullptr)
+		{
+			if (UModularAbilitySystemComponent* ModularASC = Cast<UModularAbilitySystemComponent>(ModularAbilityPS->GetAbilitySystemComponent()))
+			{
+				if (AbilitySystemComponent == nullptr)
+				{
+					InitializeAbilitySystem(ModularASC, ModularPS);
+				}
+				else if (AbilitySystemComponent == ModularASC && AbilitySystemComponent->GetAvatarActor() != Pawn)
+				{
+					AbilitySystemComponent->InitAbilityActorInfo(ModularPS, Pawn);
+				}
+			}
 		}
 	}
 

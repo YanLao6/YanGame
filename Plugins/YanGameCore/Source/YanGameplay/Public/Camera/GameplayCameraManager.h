@@ -102,6 +102,12 @@ public:
 	/** 停止指定编号的托管镜头动作。 */
 	UE_API bool StopManagedCameraAction(FCameraActionInstanceID ActionID);
 
+	/** 在当前活跃托管相机上下文中启动 Global 修饰器 Rig（无活跃上下文时回退到 NullContext）。 */
+	UE_API FCameraRigInstanceID StartManagedGlobalModifierRig(const UCameraRigAsset* CameraRig, int32 OrderKey = 0);
+
+	/** 在当前活跃托管相机上下文中启动 Visual 修饰器 Rig（无活跃上下文时回退到 NullContext）。 */
+	UE_API FCameraRigInstanceID StartManagedVisualModifierRig(const UCameraRigAsset* CameraRig, int32 OrderKey = 0);
+
 	/** 当前解析出的 ViewTarget Pawn 发生变化时广播。 */
 	UPROPERTY(BlueprintAssignable, Category = "Yan|Camera")
 	FOnResolvedViewTargetChanged OnViewTargetPawnChanged;
@@ -203,6 +209,9 @@ private:
 	// 使用公开序列化接口构造与读取 FCameraActionInstanceID
 	static FCameraActionInstanceID MakeActionInstanceID(uint32 RawId);
 	static uint32 ExtractActionInstanceID(FCameraActionInstanceID InstanceID);
+
+	// 优先把修饰器绑定到已拥有有效 InitialResult 的托管相机上下文，避免 NullContext 首帧命中 warning
+	FCameraRigInstanceID StartManagedModifierRigOnLayer(const UCameraRigAsset* CameraRig, ECameraRigLayer Layer, int32 OrderKey);
 
 	UPROPERTY(Transient)
 	TWeakObjectPtr<APlayerState> TrackedViewTargetPlayerState;

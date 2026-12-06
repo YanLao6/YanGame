@@ -12,12 +12,10 @@ class UPlayerToggleAbility : public UYanGameplayAbility
 	GENERATED_BODY()
 
 protected:
-	virtual void ActivateAbility(FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
-		FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData) override;
-	virtual void InputReleased(FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
-		FGameplayAbilityActivationInfo ActivationInfo) override;
+	virtual void ActivateAbility(FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData) override;
+	virtual void InputReleased(FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, FGameplayAbilityActivationInfo ActivationInfo) override;
 	virtual bool Toggle() PURE_VIRTUAL(UPlayerToggleAbility::Toggle, return false;);
-	bool ToggleWidget(TSubclassOf<UCommonActivatableWidget> WidgetClass, FGameplayTag LayerTag);
+	bool         ToggleWidget(TSubclassOf<UCommonActivatableWidget> WidgetClass, FGameplayTag LayerTag);
 
 private:
 	UPROPERTY(Transient)
@@ -67,4 +65,17 @@ public:
 
 protected:
 	virtual bool Toggle() override;
+};
+
+/** 主动进入观战模式能力；由输入触发，解除当前角色控制并交由观战系统接管。 */
+UCLASS(Blueprintable)
+class UEnterSpectateAbility : public UYanGameplayAbility
+{
+	GENERATED_BODY()
+
+public:
+	UEnterSpectateAbility();
+
+protected:
+	virtual void ActivateAbility(FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData) override;
 };

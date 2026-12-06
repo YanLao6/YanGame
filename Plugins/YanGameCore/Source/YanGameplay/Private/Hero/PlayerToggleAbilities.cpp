@@ -5,6 +5,7 @@
 #include "CommonUIExtensions.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
+#include "Player/YanPlayerController.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PlayerToggleAbilities)
 
@@ -79,4 +80,39 @@ bool UTogglePerspectiveAbility::Toggle()
 
 	CameraState->TogglePreferredPerspective();
 	return true;
+}
+
+UEnterSpectateAbility::UEnterSpectateAbility()
+{
+	NetExecutionPolicy = EGameplayAbilityNetExecutionPolicy::LocalOnly;
+}
+
+void UEnterSpectateAbility::ActivateAbility(
+	FGameplayAbilitySpecHandle Handle,
+	const FGameplayAbilityActorInfo* ActorInfo,
+	FGameplayAbilityActivationInfo ActivationInfo,
+	const FGameplayEventData* TriggerEventData)
+{
+	if (!CommitAbility(Handle, ActorInfo, ActivationInfo))
+	{
+		EndAbility(Handle, ActorInfo, ActivationInfo, /*bReplicateEndAbility=*/false, /*bWasCancelled=*/true);
+		return;
+	}
+
+	if (IsLocallyControlled())
+	{
+		if (AYanPlayerController* PC = ActorInfo ? Cast<AYanPlayerController>(ActorInfo->PlayerController.Get()) : nullptr)
+		{
+			if (!PC->IsSpectating())
+			{
+				PC->EnterSpectate();
+			}
+			else
+			{
+				PC->LeaveSpectate();
+			}
+		}
+	}
+
+	EndAbility(Handle, ActorInfo, ActivationInfo, /*bReplicateEndAbility=*/false, /*bWasCancelled=*/false);
 }

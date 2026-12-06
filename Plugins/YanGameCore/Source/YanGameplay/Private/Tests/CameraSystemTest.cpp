@@ -2,8 +2,10 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "AbilitySystemComponent.h"
 #include "Actions/AimAtActorCameraAction.h"
 #include "Animation/AnimNotifyQueue.h"
+#include "Camera/CameraAssetAuthoringLibrary.h"
 #include "Camera/CameraCatalogDataAsset.h"
 #include "Camera/CameraCueLibrary.h"
 #include "Camera/CameraGameplayTags.h"
@@ -17,6 +19,7 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Core/CameraRigAsset.h"
 #include "Core/CameraShakeAsset.h"
+#include "Core/CameraVariableCollection.h"
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
 #include "Engine/LocalPlayer.h"
@@ -25,8 +28,12 @@
 #include "GameFramework/WorldSettings.h"
 #include "GameMode/YanGameMode.h"
 #include "GameMode/YanGameState.h"
+#include "Hero/HeroCamera.h"
 #include "Hero/HeroPawn.h"
 #include "Hero/YanHeroInputComponent.h"
+#include "Nodes/Common/ArrayCameraNode.h"
+#include "Nodes/Common/DampenPositionCameraNode.h"
+#include "Nodes/Common/DampenRotationCameraNode.h"
 #include "Player/YanPlayerController.h"
 #include "Player/YanPlayerState.h"
 #include "Player/YanSpectatorPawn.h"
@@ -530,5 +537,169 @@ bool FSpectateControllerModesAndStatusTest::RunTest(const FString& Parameters)
 	ViewerPC->Player = nullptr;
 	return true;
 }
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpectateEnterDefaultsAndToggleTest, "YanGame.Camera.Spectate.EnterDefaultsAndToggle", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FSpectateEnterDefaultsAndToggleTest::RunTest(const FString& Parameters)
+{
+	CameraSystemTest::FScopedTestWorld TestWorld;
+	if (!TestNotNull(TEXT("测试世界创建成功"), TestWorld.World))
+	{
+		return false;
+	}
+
+	TestWorld.World->GetWorldSettings()->DefaultGameMode = AYanGameMode::StaticClass();
+	TestWorld.World->SetGameMode(FURL());
+	AYanGameMode* GameMode = TestWorld.World->GetAuthGameMode<AYanGameMode>();
+	AGameStateBase* GameState = TestWorld.World->GetGameState();
+	if (!TestNotNull(TEXT("GameMode 创建成功"), GameMode) || !TestNotNull(TEXT("GameState 存在"), GameState))
+	{
+		return false;
+	}
+
+	AYanPlayerController* PlayerAPC = TestWorld.World->SpawnActor<AYanPlayerController>();
+	AYanPlayerController* PlayerBPC = TestWorld.World->SpawnActor<AYanPlayerController>();
+	if (!PlayerAPC || !PlayerBPC)
+	{
+		return false;
+	}
+	if (!PlayerAPC->PlayerState)
+	{
+		PlayerAPC->InitPlayerState();
+	}
+	if (!PlayerBPC->PlayerState)
+	{
+		PlayerBPC->InitPlayerState();
+	}
+
+	AYanPlayerState* PlayerAPS = PlayerAPC->GetYanPlayerState();
+	AYanPlayerState* PlayerBPS = PlayerBPC->GetYanPlayerState();
+	AHeroPawn* PawnA = TestWorld.World->SpawnActor<AHeroPawn>();
+	AHeroPawn* PawnB = TestWorld.World->SpawnActor<AHeroPawn>();
+	AGameplayCameraManager* CamMgrA = TestWorld.World->SpawnActor<AGameplayCameraManager>();
+
+	if (!PlayerAPS || !PlayerBPS || !PawnA || !PawnB || !CamMgrA)
+	{
+		return false;
+	}
+
+	ULocalPlayer* LocalPlayer = NewObject<ULocalPlayer>(GEngine);
+	PlayerAPC->Player = LocalPlayer;
+	PlayerAPC->PlayerCameraManager = CamMgrA;
+	CamMgrA->InitializeFor(PlayerAPC);
+
+	PlayerAPC->Possess(PawnA);
+	PlayerBPC->Possess(PawnB);
+	if (UAbilitySystemComponent* PlayerAASC = PlayerAPS->GetAbilitySystemComponent())
+	{
+		PlayerAASC->InitAbilityActorInfo(PlayerAPS, PawnA);
+	}
+
+	// 默认偏好视角为第三人称
+	TestEqual(TEXT("默认偏好视角为第三人称"), PlayerAPS->GetPreferredPerspective(), ECameraPerspective::ThirdPerson);
+
+	// 有其他可观战玩家时，主动进入观战默认看对方 MirrorTarget
+	PlayerAPC->EnterSpectate();
+	TestTrue(TEXT("EnterSpectate 成功进入观战"), PlayerAPC->IsSpectating());
+	TestEqual(TEXT("默认锁定另一位玩家为观战目标"), PlayerAPC->GetSpectateTargetPlayerState(), static_cast<APlayerState*>(PlayerBPS));
+	TestEqual(TEXT("默认观战模式为 MirrorTarget"), PlayerAPC->GetSpectatorViewMode(), ESpectatorViewMode::MirrorTarget);
+
+	// 模拟客户端收到 OnRep_Pawn(nullptr) 触发 AutoManageActiveCameraTarget(this)：不能覆盖已锁定的观战目标
+	PlayerAPC->AutoManageActiveCameraTarget(PlayerAPC);
+	TestEqual(TEXT("AutoManageActiveCameraTarget 不得覆盖已追踪玩家 PlayerState"), PlayerAPC->GetSpectateTargetPlayerState(), static_cast<APlayerState*>(PlayerBPS));
+	TestEqual(TEXT("AutoManageActiveCameraTarget 不得覆盖 ViewTarget"), PlayerAPC->GetViewTarget(), static_cast<AActor*>(PawnB));
+
+	// 从观战模式切至游离自由视角
+	PlayerAPC->SpectateFreeCamera();
+	TestEqual(TEXT("SpectateFreeCamera 切换为 FreeCamera"), PlayerAPC->GetSpectatorViewMode(), ESpectatorViewMode::FreeCamera);
+	TestNull(TEXT("FreeCamera 模式下无追踪目标 PlayerState"), PlayerAPC->GetSpectateTargetPlayerState());
+
+	// 退出观战恢复自己原 Pawn，并保留/还原 ASC Avatar 与 bRetainAbilitySystemOnUnpossess
+	PlayerAPC->LeaveSpectate();
+	TestFalse(TEXT("LeaveSpectate 成功退出观战"), PlayerAPC->IsSpectating());
+	TestEqual(TEXT("退出观战回到原 Pawn"), PlayerAPC->GetPawn().Get(), static_cast<APawn*>(PawnA));
+	TestFalse(TEXT("退出观战后还原 bRetainAbilitySystemOnUnpossess"), PawnA->bRetainAbilitySystemOnUnpossess);
+	if (const UAbilitySystemComponent* PlayerAASC = PlayerAPS->GetAbilitySystemComponent())
+	{
+		TestEqual(TEXT("退出观战后 ASC AvatarActor 保持为原 Pawn"), PlayerAASC->GetAvatarActor(), static_cast<AActor*>(PawnA));
+	}
+
+	// 无其他玩家时进入观战回退 FreeCamera
+	GameState->RemovePlayerState(PlayerBPS);
+	TestEqual(TEXT("移除其他玩家后 PlayerArray 仅剩本地玩家"), GameState->PlayerArray.Num(), 1);
+	PlayerAPC->EnterSpectate();
+	TestTrue(TEXT("单人EnterSpectate 仍能进入观战"), PlayerAPC->IsSpectating());
+	TestNull(TEXT("无其他玩家时观战目标为空"), PlayerAPC->GetSpectateTargetPlayerState());
+	TestEqual(TEXT("无其他玩家时回退为 FreeCamera"), PlayerAPC->GetSpectatorViewMode(), ESpectatorViewMode::FreeCamera);
+	PlayerAPC->LeaveSpectate();
+
+	PlayerAPC->Player = nullptr;
+	return true;
+}
+
+#if WITH_EDITOR
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCameraAuthoringResponsiveDampingTest, "YanGame.Camera.Authoring.ResponsiveDamping", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCameraAuthoringResponsiveDampingTest::RunTest(const FString& Parameters)
+{
+	UCameraVariableCollection* VarCollection = NewObject<UCameraVariableCollection>(GetTransientPackage());
+	const FCameraVariableBindingTable Bindings = UCameraAssetAuthoringLibrary::PopulateDefaultVariableCollection(VarCollection);
+
+	UCameraRigAsset* ThirdPersonRig = NewObject<UCameraRigAsset>(GetTransientPackage());
+	TestTrue(TEXT("ConfigureThirdPersonRig 成功"), UCameraAssetAuthoringLibrary::ConfigureThirdPersonRig(ThirdPersonRig, Bindings));
+
+	UArrayCameraNode* ThirdPersonRoot = Cast<UArrayCameraNode>(ThirdPersonRig->RootNode);
+	TestNotNull(TEXT("ThirdPersonRoot 为 ArrayCameraNode"), ThirdPersonRoot);
+	bool bFoundThirdPersonDamping = false;
+	if (ThirdPersonRoot)
+	{
+		for (UCameraNode* Child : ThirdPersonRoot->Children)
+		{
+			if (const UDampenPositionCameraNode* Dampen = Cast<UDampenPositionCameraNode>(Child))
+			{
+				bFoundThirdPersonDamping = true;
+				TestTrue(TEXT("3P 前向阻尼频率 W0 >= 10 rad/s 防止相机定死原地"), Dampen->ForwardDampingFactor.Value >= 10.0f);
+				TestTrue(TEXT("3P 侧向阻尼频率 W0 >= 10 rad/s"), Dampen->LateralDampingFactor.Value >= 10.0f);
+			}
+		}
+	}
+	TestTrue(TEXT("3P Rig 包含 DampenPosition 节点"), bFoundThirdPersonDamping);
+
+	UCameraRigAsset* FreeRig = NewObject<UCameraRigAsset>(GetTransientPackage());
+	TestTrue(TEXT("ConfigureSpectatorFreeRig 成功"), UCameraAssetAuthoringLibrary::ConfigureSpectatorFreeRig(FreeRig));
+
+	UArrayCameraNode* FreeRoot = Cast<UArrayCameraNode>(FreeRig->RootNode);
+	TestNotNull(TEXT("FreeRoot 为 ArrayCameraNode"), FreeRoot);
+	bool bFoundFreeRotation = false;
+	bool bFoundFreePosDamp = false;
+	bool bFoundFreeRotDamp = false;
+	if (FreeRoot)
+	{
+		for (UCameraNode* Child : FreeRoot->Children)
+		{
+			if (const UResolvedViewRotationCameraNode* RotNode = Cast<UResolvedViewRotationCameraNode>(Child))
+			{
+				bFoundFreeRotation = true;
+				TestTrue(TEXT("FreeCamera 旋转节点直接驱动 CameraPose"), RotNode->bApplyToCameraPose);
+			}
+			else if (const UDampenPositionCameraNode* DampenPos = Cast<UDampenPositionCameraNode>(Child))
+			{
+				bFoundFreePosDamp = true;
+				TestTrue(TEXT("FreeCamera 位置阻尼频率 W0 >= 10 rad/s"), DampenPos->ForwardDampingFactor.Value >= 10.0f);
+			}
+			else if (const UDampenRotationCameraNode* DampenRot = Cast<UDampenRotationCameraNode>(Child))
+			{
+				bFoundFreeRotDamp = true;
+				TestTrue(TEXT("FreeCamera 旋转阻尼频率 W0 >= 10 rad/s"), DampenRot->YawDampingFactor.Value >= 10.0f);
+			}
+		}
+	}
+	TestTrue(TEXT("FreeCamera Rig 包含 UResolvedViewRotationCameraNode"), bFoundFreeRotation);
+	TestTrue(TEXT("FreeCamera Rig 包含位置阻尼"), bFoundFreePosDamp);
+	TestTrue(TEXT("FreeCamera Rig 包含旋转阻尼"), bFoundFreeRotDamp);
+
+	return true;
+}
+#endif // WITH_EDITOR
 
 #endif // WITH_DEV_AUTOMATION_TESTS

@@ -53,6 +53,23 @@ namespace
 		return NewVar;
 	}
 
+	template <typename TObjectClass>
+	TObjectClass* CreateRigChildObject(UObject* Outer, const TCHAR* ObjectName, UClass* OverrideClass = nullptr)
+	{
+		const FName DesiredName(ObjectName);
+		if (UObject* Existing = StaticFindObjectFast(nullptr, Outer, DesiredName))
+		{
+			// 若旧子节点仍带 RootSet 或同包残留，直接覆盖同名槽位会在事务内触发 StaticConstructObject_Internal 的 check(!IsRooted())；
+			// 先清除标志并移入 Transient 包，再新建干净子节点。
+			Existing->RemoveFromRoot();
+			Existing->ClearFlags(RF_Public | RF_Standalone);
+			Existing->Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors | REN_NonTransactional | REN_ForceNoResetLoaders);
+		}
+
+		UClass* SpawnClass = OverrideClass ? OverrideClass : TObjectClass::StaticClass();
+		return NewObject<TObjectClass>(Outer, SpawnClass, DesiredName, RF_Transactional);
+	}
+
 	UCameraRigTransition* MakeSmoothTransition(UObject* Outer, float BlendTime)
 	{
 		UCameraRigTransition* Transition = NewObject<UCameraRigTransition>(Outer, NAME_None, RF_Transactional);
@@ -174,12 +191,12 @@ bool UCameraAssetAuthoringLibrary::ConfigureFirstPersonRig(
 
 	CameraRig->Modify();
 
-	UArrayCameraNode* RootArray = NewObject<UArrayCameraNode>(CameraRig, TEXT("RootSequence"), RF_Transactional);
+	UArrayCameraNode* RootArray = CreateRigChildObject<UArrayCameraNode>(CameraRig, TEXT("RootSequence"));
 
 	// 资产侧平滑变量节点（将目标 ADS / 蹲伏偏移平滑到输出变量）
 	if (VariableBindings.TargetADSAlpha && VariableBindings.SmoothedADSAlpha)
 	{
-		UInterpolateCameraVariableNode* ADSInterp = NewObject<UInterpolateCameraVariableNode>(CameraRig, TEXT("InterpolateADS"), RF_Transactional);
+		UInterpolateCameraVariableNode* ADSInterp = CreateRigChildObject<UInterpolateCameraVariableNode>(CameraRig, TEXT("InterpolateADS"));
 		ADSInterp->InputVariable = VariableBindings.TargetADSAlpha;
 		ADSInterp->OutputVariable = VariableBindings.SmoothedADSAlpha;
 		ADSInterp->InterpSpeed = 12.0f;
@@ -188,27 +205,27 @@ bool UCameraAssetAuthoringLibrary::ConfigureFirstPersonRig(
 
 	if (VariableBindings.TargetCrouchOffsetZ && VariableBindings.SmoothedCrouchOffsetZ)
 	{
-		UInterpolateCameraVariableNode* CrouchInterp = NewObject<UInterpolateCameraVariableNode>(CameraRig, TEXT("InterpolateCrouch"), RF_Transactional);
+		UInterpolateCameraVariableNode* CrouchInterp = CreateRigChildObject<UInterpolateCameraVariableNode>(CameraRig, TEXT("InterpolateCrouch"));
 		CrouchInterp->InputVariable = VariableBindings.TargetCrouchOffsetZ;
 		CrouchInterp->OutputVariable = VariableBindings.SmoothedCrouchOffsetZ;
 		CrouchInterp->InterpSpeed = 10.0f;
 		RootArray->Children.Add(CrouchInterp);
 	}
 
-	UFirstPersonHeadCameraNode* HeadNode = NewObject<UFirstPersonHeadCameraNode>(CameraRig, TEXT("FirstPersonHead"), RF_Transactional);
+	UFirstPersonHeadCameraNode* HeadNode = CreateRigChildObject<UFirstPersonHeadCameraNode>(CameraRig, TEXT("FirstPersonHead"));
 	HeadNode->HeadSocketName = HeadSocketName;
 	HeadNode->EyeOffset = EyeOffset;
 	HeadNode->bInheritHeadRotation = false;
 	RootArray->Children.Add(HeadNode);
 
-	UResolvedViewRotationCameraNode* RotationNode = NewObject<UResolvedViewRotationCameraNode>(CameraRig, TEXT("ResolvedViewRotation"), RF_Transactional);
+	UResolvedViewRotationCameraNode* RotationNode = CreateRigChildObject<UResolvedViewRotationCameraNode>(CameraRig, TEXT("ResolvedViewRotation"));
 	RotationNode->SpectatorRotationInterpSpeed = 18.0f;
 	RotationNode->PitchMin = -85.0f;
 	RotationNode->PitchMax = 85.0f;
 	RotationNode->bApplyToCameraPose = true;
 	RootArray->Children.Add(RotationNode);
 
-	UFirstPersonCameraNode* FPNode = NewObject<UFirstPersonCameraNode>(CameraRig, TEXT("FirstPersonRenderParams"), RF_Transactional);
+	UFirstPersonCameraNode* FPNode = CreateRigChildObject<UFirstPersonCameraNode>(CameraRig, TEXT("FirstPersonRenderParams"));
 	FPNode->EnableFirstPerson.Value = true;
 	FPNode->bEnableFirstPersonFieldOfView = true;
 	FPNode->FirstPersonFieldOfView.Value = FirstPersonFOV;
@@ -216,7 +233,7 @@ bool UCameraAssetAuthoringLibrary::ConfigureFirstPersonRig(
 	FPNode->FirstPersonScale.Value = FirstPersonScale;
 	RootArray->Children.Add(FPNode);
 
-	UHeroLensCameraNode* LensNode = NewObject<UHeroLensCameraNode>(CameraRig, TEXT("HeroLens"), RF_Transactional);
+	UHeroLensCameraNode* LensNode = CreateRigChildObject<UHeroLensCameraNode>(CameraRig, TEXT("HeroLens"));
 	LensNode->FieldOfView = DefaultFOV;
 	LensNode->bApplyADSFieldOfView = true;
 	RootArray->Children.Add(LensNode);
@@ -248,11 +265,11 @@ bool UCameraAssetAuthoringLibrary::ConfigureThirdPersonRig(
 
 	CameraRig->Modify();
 
-	UArrayCameraNode* RootArray = NewObject<UArrayCameraNode>(CameraRig, TEXT("RootSequence"), RF_Transactional);
+	UArrayCameraNode* RootArray = CreateRigChildObject<UArrayCameraNode>(CameraRig, TEXT("RootSequence"));
 
 	if (VariableBindings.TargetADSAlpha && VariableBindings.SmoothedADSAlpha)
 	{
-		UInterpolateCameraVariableNode* ADSInterp = NewObject<UInterpolateCameraVariableNode>(CameraRig, TEXT("InterpolateADS"), RF_Transactional);
+		UInterpolateCameraVariableNode* ADSInterp = CreateRigChildObject<UInterpolateCameraVariableNode>(CameraRig, TEXT("InterpolateADS"));
 		ADSInterp->InputVariable = VariableBindings.TargetADSAlpha;
 		ADSInterp->OutputVariable = VariableBindings.SmoothedADSAlpha;
 		ADSInterp->InterpSpeed = 12.0f;
@@ -261,18 +278,18 @@ bool UCameraAssetAuthoringLibrary::ConfigureThirdPersonRig(
 
 	if (VariableBindings.TargetCrouchOffsetZ && VariableBindings.SmoothedCrouchOffsetZ)
 	{
-		UInterpolateCameraVariableNode* CrouchInterp = NewObject<UInterpolateCameraVariableNode>(CameraRig, TEXT("InterpolateCrouch"), RF_Transactional);
+		UInterpolateCameraVariableNode* CrouchInterp = CreateRigChildObject<UInterpolateCameraVariableNode>(CameraRig, TEXT("InterpolateCrouch"));
 		CrouchInterp->InputVariable = VariableBindings.TargetCrouchOffsetZ;
 		CrouchInterp->OutputVariable = VariableBindings.SmoothedCrouchOffsetZ;
 		CrouchInterp->InterpSpeed = 10.0f;
 		RootArray->Children.Add(CrouchInterp);
 	}
 
-	UBoomArmCameraNode* BoomNode = NewObject<UBoomArmCameraNode>(CameraRig, TEXT("ThirdPersonBoomArm"), RF_Transactional);
+	UBoomArmCameraNode* BoomNode = CreateRigChildObject<UBoomArmCameraNode>(CameraRig, TEXT("ThirdPersonBoomArm"));
 	BoomNode->IsEnabled.Value = true;
 	BoomNode->BoomOffset.Value = BoomOffset;
 
-	UResolvedViewRotationCameraNode* InputNode = NewObject<UResolvedViewRotationCameraNode>(CameraRig, TEXT("ResolvedViewRotation"), RF_Transactional);
+	UResolvedViewRotationCameraNode* InputNode = CreateRigChildObject<UResolvedViewRotationCameraNode>(CameraRig, TEXT("ResolvedViewRotation"));
 	InputNode->SpectatorRotationInterpSpeed = 16.0f;
 	InputNode->PitchMin = -80.0f;
 	InputNode->PitchMax = 80.0f;
@@ -280,7 +297,7 @@ bool UCameraAssetAuthoringLibrary::ConfigureThirdPersonRig(
 	BoomNode->InputSlot = InputNode;
 	RootArray->Children.Add(BoomNode);
 
-	UCollisionPushCameraNode* CollisionNode = NewObject<UCollisionPushCameraNode>(CameraRig, TEXT("CollisionPush"), RF_Transactional);
+	UCollisionPushCameraNode* CollisionNode = CreateRigChildObject<UCollisionPushCameraNode>(CameraRig, TEXT("CollisionPush"));
 	CollisionNode->SafePosition = ECollisionSafePosition::Pawn;
 	CollisionNode->SafePositionOffset.Value = FVector(0.0, 0.0, 60.0);
 	CollisionNode->CollisionSphereRadius.Value = CollisionSphereRadius;
@@ -289,14 +306,14 @@ bool UCameraAssetAuthoringLibrary::ConfigureThirdPersonRig(
 
 	if (PositionDamping > 0.0f)
 	{
-		UDampenPositionCameraNode* DampenNode = NewObject<UDampenPositionCameraNode>(CameraRig, TEXT("DampenPosition"), RF_Transactional);
+		UDampenPositionCameraNode* DampenNode = CreateRigChildObject<UDampenPositionCameraNode>(CameraRig, TEXT("DampenPosition"));
 		DampenNode->ForwardDampingFactor.Value = PositionDamping;
 		DampenNode->LateralDampingFactor.Value = PositionDamping;
 		DampenNode->VerticalDampingFactor.Value = PositionDamping * 0.8f;
 		RootArray->Children.Add(DampenNode);
 	}
 
-	UHeroLensCameraNode* LensNode = NewObject<UHeroLensCameraNode>(CameraRig, TEXT("HeroLens"), RF_Transactional);
+	UHeroLensCameraNode* LensNode = CreateRigChildObject<UHeroLensCameraNode>(CameraRig, TEXT("HeroLens"));
 	LensNode->FieldOfView = DefaultFOV;
 	LensNode->bApplyADSFieldOfView = true;
 	RootArray->Children.Add(LensNode);
@@ -326,13 +343,13 @@ bool UCameraAssetAuthoringLibrary::ConfigureSpectatorOrbitRig(
 
 	CameraRig->Modify();
 
-	UArrayCameraNode* RootArray = NewObject<UArrayCameraNode>(CameraRig, TEXT("RootSequence"), RF_Transactional);
+	UArrayCameraNode* RootArray = CreateRigChildObject<UArrayCameraNode>(CameraRig, TEXT("RootSequence"));
 
-	UBoomArmCameraNode* BoomNode = NewObject<UBoomArmCameraNode>(CameraRig, TEXT("SpectatorOrbitBoom"), RF_Transactional);
+	UBoomArmCameraNode* BoomNode = CreateRigChildObject<UBoomArmCameraNode>(CameraRig, TEXT("SpectatorOrbitBoom"));
 	BoomNode->IsEnabled.Value = true;
 	BoomNode->BoomOffset.Value = BoomOffset;
 
-	UResolvedViewRotationCameraNode* InputNode = NewObject<UResolvedViewRotationCameraNode>(CameraRig, TEXT("SpectatorOrbitInput"), RF_Transactional);
+	UResolvedViewRotationCameraNode* InputNode = CreateRigChildObject<UResolvedViewRotationCameraNode>(CameraRig, TEXT("SpectatorOrbitInput"));
 	InputNode->SpectatorRotationInterpSpeed = 14.0f;
 	InputNode->PitchMin = -80.0f;
 	InputNode->PitchMax = 80.0f;
@@ -340,20 +357,23 @@ bool UCameraAssetAuthoringLibrary::ConfigureSpectatorOrbitRig(
 	BoomNode->InputSlot = InputNode;
 	RootArray->Children.Add(BoomNode);
 
-	UCollisionPushCameraNode* CollisionNode = NewObject<UCollisionPushCameraNode>(CameraRig, TEXT("SpectatorCollisionPush"), RF_Transactional);
+	UCollisionPushCameraNode* CollisionNode = CreateRigChildObject<UCollisionPushCameraNode>(CameraRig, TEXT("SpectatorCollisionPush"));
 	CollisionNode->SafePosition = ECollisionSafePosition::Pawn;
 	CollisionNode->SafePositionOffset.Value = FVector(0.0, 0.0, 60.0);
 	CollisionNode->CollisionSphereRadius.Value = CollisionSphereRadius;
 	CollisionNode->CollisionChannel = ECC_Camera;
 	RootArray->Children.Add(CollisionNode);
 
-	UDampenPositionCameraNode* DampenNode = NewObject<UDampenPositionCameraNode>(CameraRig, TEXT("SpectatorDampenPosition"), RF_Transactional);
-	DampenNode->ForwardDampingFactor.Value = PositionDamping;
-	DampenNode->LateralDampingFactor.Value = PositionDamping;
-	DampenNode->VerticalDampingFactor.Value = PositionDamping;
-	RootArray->Children.Add(DampenNode);
+	if (PositionDamping > 0.0f)
+	{
+		UDampenPositionCameraNode* DampenNode = CreateRigChildObject<UDampenPositionCameraNode>(CameraRig, TEXT("SpectatorDampenPosition"));
+		DampenNode->ForwardDampingFactor.Value = PositionDamping;
+		DampenNode->LateralDampingFactor.Value = PositionDamping;
+		DampenNode->VerticalDampingFactor.Value = PositionDamping;
+		RootArray->Children.Add(DampenNode);
+	}
 
-	UFieldOfViewCameraNode* FovNode = NewObject<UFieldOfViewCameraNode>(CameraRig, TEXT("SpectatorFOV"), RF_Transactional);
+	UFieldOfViewCameraNode* FovNode = CreateRigChildObject<UFieldOfViewCameraNode>(CameraRig, TEXT("SpectatorFOV"));
 	FovNode->FieldOfView.Value = 90.0f;
 	RootArray->Children.Add(FovNode);
 
@@ -382,21 +402,35 @@ bool UCameraAssetAuthoringLibrary::ConfigureSpectatorFreeRig(
 
 	CameraRig->Modify();
 
-	UArrayCameraNode* RootArray = NewObject<UArrayCameraNode>(CameraRig, TEXT("RootSequence"), RF_Transactional);
+	UArrayCameraNode* RootArray = CreateRigChildObject<UArrayCameraNode>(CameraRig, TEXT("RootSequence"));
 
-	UDampenPositionCameraNode* DampenPos = NewObject<UDampenPositionCameraNode>(CameraRig, TEXT("FreeCamDampenPosition"), RF_Transactional);
-	DampenPos->ForwardDampingFactor.Value = PositionDamping;
-	DampenPos->LateralDampingFactor.Value = PositionDamping;
-	DampenPos->VerticalDampingFactor.Value = PositionDamping;
-	RootArray->Children.Add(DampenPos);
+	// SpectatorPawn 默认未开启 bUseControllerRotationPitch/Yaw，须由旋转解析节点把 ControlRotation 写入相机姿态
+	UResolvedViewRotationCameraNode* RotationNode = CreateRigChildObject<UResolvedViewRotationCameraNode>(CameraRig, TEXT("FreeCamRotation"));
+	RotationNode->SpectatorRotationInterpSpeed = 0.0f;
+	RotationNode->PitchMin = -89.0f;
+	RotationNode->PitchMax = 89.0f;
+	RotationNode->bApplyToCameraPose = true;
+	RootArray->Children.Add(RotationNode);
 
-	UDampenRotationCameraNode* DampenRot = NewObject<UDampenRotationCameraNode>(CameraRig, TEXT("FreeCamDampenRotation"), RF_Transactional);
-	DampenRot->YawDampingFactor.Value = RotationDamping;
-	DampenRot->PitchDampingFactor.Value = RotationDamping;
-	DampenRot->RollDampingFactor.Value = RotationDamping;
-	RootArray->Children.Add(DampenRot);
+	if (PositionDamping > 0.0f)
+	{
+		UDampenPositionCameraNode* DampenPos = CreateRigChildObject<UDampenPositionCameraNode>(CameraRig, TEXT("FreeCamDampenPosition"));
+		DampenPos->ForwardDampingFactor.Value = PositionDamping;
+		DampenPos->LateralDampingFactor.Value = PositionDamping;
+		DampenPos->VerticalDampingFactor.Value = PositionDamping;
+		RootArray->Children.Add(DampenPos);
+	}
 
-	UFieldOfViewCameraNode* FovNode = NewObject<UFieldOfViewCameraNode>(CameraRig, TEXT("FreeCamFOV"), RF_Transactional);
+	if (RotationDamping > 0.0f)
+	{
+		UDampenRotationCameraNode* DampenRot = CreateRigChildObject<UDampenRotationCameraNode>(CameraRig, TEXT("FreeCamDampenRotation"));
+		DampenRot->YawDampingFactor.Value = RotationDamping;
+		DampenRot->PitchDampingFactor.Value = RotationDamping;
+		DampenRot->RollDampingFactor.Value = RotationDamping;
+		RootArray->Children.Add(DampenRot);
+	}
+
+	UFieldOfViewCameraNode* FovNode = CreateRigChildObject<UFieldOfViewCameraNode>(CameraRig, TEXT("FreeCamFOV"));
 	FovNode->FieldOfView.Value = DefaultFOV;
 	RootArray->Children.Add(FovNode);
 
@@ -429,11 +463,11 @@ bool UCameraAssetAuthoringLibrary::ConfigureModifierRig(
 
 	CameraRig->Modify();
 
-	UArrayCameraNode* RootArray = NewObject<UArrayCameraNode>(CameraRig, TEXT("RootSequence"), RF_Transactional);
+	UArrayCameraNode* RootArray = CreateRigChildObject<UArrayCameraNode>(CameraRig, TEXT("RootSequence"));
 
 	if (!TranslationOffset.IsNearlyZero() || !RotationOffset.IsNearlyZero())
 	{
-		UOffsetCameraNode* OffsetNode = NewObject<UOffsetCameraNode>(CameraRig, TEXT("ModifierOffset"), RF_Transactional);
+		UOffsetCameraNode* OffsetNode = CreateRigChildObject<UOffsetCameraNode>(CameraRig, TEXT("ModifierOffset"));
 		OffsetNode->TranslationOffset.Value = TranslationOffset;
 		OffsetNode->RotationOffset.Value = RotationOffset;
 		OffsetNode->OffsetSpace = ECameraNodeSpace::CameraPose;
@@ -442,14 +476,14 @@ bool UCameraAssetAuthoringLibrary::ConfigureModifierRig(
 
 	if (OverrideFOV > 1.0f)
 	{
-		UFieldOfViewCameraNode* FovNode = NewObject<UFieldOfViewCameraNode>(CameraRig, TEXT("ModifierFOV"), RF_Transactional);
+		UFieldOfViewCameraNode* FovNode = CreateRigChildObject<UFieldOfViewCameraNode>(CameraRig, TEXT("ModifierFOV"));
 		FovNode->FieldOfView.Value = OverrideFOV;
 		RootArray->Children.Add(FovNode);
 	}
 
 	if (bEnablePostProcess)
 	{
-		UPostProcessCameraNode* PPNode = NewObject<UPostProcessCameraNode>(CameraRig, TEXT("ModifierPostProcess"), RF_Transactional);
+		UPostProcessCameraNode* PPNode = CreateRigChildObject<UPostProcessCameraNode>(CameraRig, TEXT("ModifierPostProcess"));
 		if (VignetteIntensity > 0.0f)
 		{
 			PPNode->PostProcessSettings.bOverride_VignetteIntensity = true;
@@ -493,13 +527,13 @@ bool UCameraAssetAuthoringLibrary::ConfigureShotRig(
 
 	CameraRig->Modify();
 
-	UArrayCameraNode* RootArray = NewObject<UArrayCameraNode>(CameraRig, TEXT("RootSequence"), RF_Transactional);
+	UArrayCameraNode* RootArray = CreateRigChildObject<UArrayCameraNode>(CameraRig, TEXT("RootSequence"));
 
-	UBoomArmCameraNode* BoomNode = NewObject<UBoomArmCameraNode>(CameraRig, TEXT("ShotBoomArm"), RF_Transactional);
+	UBoomArmCameraNode* BoomNode = CreateRigChildObject<UBoomArmCameraNode>(CameraRig, TEXT("ShotBoomArm"));
 	BoomNode->IsEnabled.Value = true;
 	BoomNode->BoomOffset.Value = BoomOffset;
 
-	UResolvedViewRotationCameraNode* InputNode = NewObject<UResolvedViewRotationCameraNode>(CameraRig, TEXT("ShotRotationInput"), RF_Transactional);
+	UResolvedViewRotationCameraNode* InputNode = CreateRigChildObject<UResolvedViewRotationCameraNode>(CameraRig, TEXT("ShotRotationInput"));
 	InputNode->SpectatorRotationInterpSpeed = 14.0f;
 	InputNode->bApplyToCameraPose = false;
 	BoomNode->InputSlot = InputNode;
@@ -507,13 +541,13 @@ bool UCameraAssetAuthoringLibrary::ConfigureShotRig(
 
 	if (!RotationOffset.IsNearlyZero())
 	{
-		UOffsetCameraNode* OffsetNode = NewObject<UOffsetCameraNode>(CameraRig, TEXT("ShotRotationOffset"), RF_Transactional);
+		UOffsetCameraNode* OffsetNode = CreateRigChildObject<UOffsetCameraNode>(CameraRig, TEXT("ShotRotationOffset"));
 		OffsetNode->RotationOffset.Value = RotationOffset;
 		OffsetNode->OffsetSpace = ECameraNodeSpace::CameraPose;
 		RootArray->Children.Add(OffsetNode);
 	}
 
-	UCollisionPushCameraNode* CollisionNode = NewObject<UCollisionPushCameraNode>(CameraRig, TEXT("ShotCollisionPush"), RF_Transactional);
+	UCollisionPushCameraNode* CollisionNode = CreateRigChildObject<UCollisionPushCameraNode>(CameraRig, TEXT("ShotCollisionPush"));
 	CollisionNode->SafePosition = ECollisionSafePosition::Pawn;
 	CollisionNode->SafePositionOffset.Value = FVector(0.0, 0.0, 60.0);
 	CollisionNode->CollisionSphereRadius.Value = 12.0f;
@@ -522,20 +556,20 @@ bool UCameraAssetAuthoringLibrary::ConfigureShotRig(
 
 	if (PositionDamping > 0.0f)
 	{
-		UDampenPositionCameraNode* DampenNode = NewObject<UDampenPositionCameraNode>(CameraRig, TEXT("ShotDampenPosition"), RF_Transactional);
+		UDampenPositionCameraNode* DampenNode = CreateRigChildObject<UDampenPositionCameraNode>(CameraRig, TEXT("ShotDampenPosition"));
 		DampenNode->ForwardDampingFactor.Value = PositionDamping;
 		DampenNode->LateralDampingFactor.Value = PositionDamping;
 		DampenNode->VerticalDampingFactor.Value = PositionDamping;
 		RootArray->Children.Add(DampenNode);
 	}
 
-	UFieldOfViewCameraNode* FovNode = NewObject<UFieldOfViewCameraNode>(CameraRig, TEXT("ShotFOV"), RF_Transactional);
+	UFieldOfViewCameraNode* FovNode = CreateRigChildObject<UFieldOfViewCameraNode>(CameraRig, TEXT("ShotFOV"));
 	FovNode->FieldOfView.Value = FieldOfView;
 	RootArray->Children.Add(FovNode);
 
 	if (bEnablePostProcess)
 	{
-		UPostProcessCameraNode* PPNode = NewObject<UPostProcessCameraNode>(CameraRig, TEXT("ShotPostProcess"), RF_Transactional);
+		UPostProcessCameraNode* PPNode = CreateRigChildObject<UPostProcessCameraNode>(CameraRig, TEXT("ShotPostProcess"));
 		if (VignetteIntensity > 0.0f)
 		{
 			PPNode->PostProcessSettings.bOverride_VignetteIntensity = true;
@@ -587,19 +621,19 @@ bool UCameraAssetAuthoringLibrary::ConfigurePerlinShakeAsset(
 
 	ShakeAsset->Modify();
 
-	UShakeCameraNode* EnvelopeNode = NewObject<UShakeCameraNode>(ShakeAsset, EnvelopeClass, TEXT("Envelope"), RF_Transactional);
+	UShakeCameraNode* EnvelopeNode = CreateRigChildObject<UShakeCameraNode>(ShakeAsset, TEXT("Envelope"), EnvelopeClass);
 	SetFloatCameraParamProperty(EnvelopeNode, TEXT("TotalTime"), Duration);
 	SetFloatCameraParamProperty(EnvelopeNode, TEXT("EaseInTime"), EaseInTime);
 	SetFloatCameraParamProperty(EnvelopeNode, TEXT("EaseOutTime"), EaseOutTime);
 
-	UShakeCameraNode* CompositeNode = NewObject<UShakeCameraNode>(ShakeAsset, CompositeClass, TEXT("CompositeShake"), RF_Transactional);
+	UShakeCameraNode* CompositeNode = CreateRigChildObject<UShakeCameraNode>(ShakeAsset, TEXT("CompositeShake"), CompositeClass);
 
-	UShakeCameraNode* LocNode = NewObject<UShakeCameraNode>(ShakeAsset, PerlinLocClass, TEXT("LocationNoise"), RF_Transactional);
+	UShakeCameraNode* LocNode = CreateRigChildObject<UShakeCameraNode>(ShakeAsset, TEXT("LocationNoise"), PerlinLocClass);
 	SetPerlinNoiseProperty(LocNode, TEXT("X"), static_cast<float>(LocationAmplitude.X), LocationFrequency);
 	SetPerlinNoiseProperty(LocNode, TEXT("Y"), static_cast<float>(LocationAmplitude.Y), LocationFrequency);
 	SetPerlinNoiseProperty(LocNode, TEXT("Z"), static_cast<float>(LocationAmplitude.Z), LocationFrequency);
 
-	UShakeCameraNode* RotNode = NewObject<UShakeCameraNode>(ShakeAsset, PerlinRotClass, TEXT("RotationNoise"), RF_Transactional);
+	UShakeCameraNode* RotNode = CreateRigChildObject<UShakeCameraNode>(ShakeAsset, TEXT("RotationNoise"), PerlinRotClass);
 	SetPerlinNoiseProperty(RotNode, TEXT("Pitch"), static_cast<float>(RotationAmplitude.Pitch), RotationFrequency);
 	SetPerlinNoiseProperty(RotNode, TEXT("Yaw"), static_cast<float>(RotationAmplitude.Yaw), RotationFrequency);
 	SetPerlinNoiseProperty(RotNode, TEXT("Roll"), static_cast<float>(RotationAmplitude.Roll), RotationFrequency);
@@ -644,7 +678,7 @@ bool UCameraAssetAuthoringLibrary::ConfigureHeroCameraAsset(
 
 	CameraAsset->Modify();
 
-	UHeroCameraDirector* Director = NewObject<UHeroCameraDirector>(CameraAsset, TEXT("HeroCameraDirector"), RF_Transactional);
+	UHeroCameraDirector* Director = CreateRigChildObject<UHeroCameraDirector>(CameraAsset, TEXT("HeroCameraDirector"));
 	Director->FirstPersonRig = FirstPersonRig;
 	Director->ThirdPersonRig = ThirdPersonRig;
 	Director->SpectatorOrbitRig = SpectatorOrbitRig;
@@ -678,7 +712,7 @@ bool UCameraAssetAuthoringLibrary::ConfigureSingleRigCameraAsset(
 
 	CameraAsset->Modify();
 
-	USingleCameraDirector* Director = NewObject<USingleCameraDirector>(CameraAsset, TEXT("SingleCameraDirector"), RF_Transactional);
+	USingleCameraDirector* Director = CreateRigChildObject<USingleCameraDirector>(CameraAsset, TEXT("SingleCameraDirector"));
 	Director->CameraRig = CameraRig;
 
 	CameraAsset->SetCameraDirector(Director);

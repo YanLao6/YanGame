@@ -46,6 +46,7 @@ public:
 	//~Begin APawn Interface
 	UE_API virtual void PossessedBy(AController* NewController) override;
 	UE_API virtual void UnPossessed() override;
+	UE_API virtual void OnRep_Controller() override;
 	UE_API virtual void OnRep_PlayerState() override;
 	UE_API virtual void PawnClientRestart() override;
 	UE_API virtual UInputComponent* CreatePlayerInputComponent() override;

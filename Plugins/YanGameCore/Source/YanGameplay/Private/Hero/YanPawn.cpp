@@ -260,9 +260,24 @@ void AYanPawn::UnPossessed()
 	ConditionalBroadcastTeamChanged(this, OldTeamID, MyTeamID);
 }
 
+void AYanPawn::OnRep_Controller()
+{
+	Super::OnRep_Controller();
+
+	if (AbilityExtensionComponent)
+	{
+		AbilityExtensionComponent->HandleControllerChanged();
+	}
+}
+
 void AYanPawn::OnRep_PlayerState()
 {
 	Super::OnRep_PlayerState();
+
+	if (AbilityExtensionComponent)
+	{
+		AbilityExtensionComponent->HandleControllerChanged();
+	}
 
 	if (CameraStateComponent)
 	{

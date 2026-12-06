@@ -595,6 +595,40 @@ void AGameplayCameraManager::RefreshPawnCameraState(APawn* Pawn) const
 	}
 }
 
+FCameraRigInstanceID AGameplayCameraManager::StartManagedGlobalModifierRig(const UCameraRigAsset* CameraRig, int32 OrderKey)
+{
+	return StartManagedModifierRigOnLayer(CameraRig, ECameraRigLayer::Global, OrderKey);
+}
+
+FCameraRigInstanceID AGameplayCameraManager::StartManagedVisualModifierRig(const UCameraRigAsset* CameraRig, int32 OrderKey)
+{
+	return StartManagedModifierRigOnLayer(CameraRig, ECameraRigLayer::Visual, OrderKey);
+}
+
+FCameraRigInstanceID AGameplayCameraManager::StartManagedModifierRigOnLayer(const UCameraRigAsset* CameraRig, ECameraRigLayer Layer, int32 OrderKey)
+{
+	if (!CameraRig)
+	{
+		return FCameraRigInstanceID();
+	}
+
+	EnsureCameraSystemInitialized();
+	if (UGameplayCameraComponentBase* ManagedCamera = ActiveManagedCameraComponent.Get())
+	{
+		if (TSharedPtr<UE::Cameras::FCameraEvaluationContext> ActiveContext = ManagedCamera->GetEvaluationContext())
+		{
+			if (ActiveContext->GetInitialResult().bIsValid)
+			{
+				return IGameplayCameraSystemHost::StartCameraModifierRig(CameraRig, ActiveContext, Layer, OrderKey);
+			}
+		}
+	}
+
+	return Layer == ECameraRigLayer::Visual
+		? StartVisualCameraModifierRig(CameraRig, OrderKey)
+		: StartGlobalCameraModifierRig(CameraRig, OrderKey);
+}
+
 int32 AGameplayCameraManager::StartParameterOverrides(const TArray<FCameraParameterOverrideEntry>& Entries)
 {
 	if (Entries.IsEmpty())
