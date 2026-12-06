@@ -53,7 +53,7 @@ namespace
 		return !OutAttackerTarget.ContainsNaN() && !OutVictimTarget.ContainsNaN();
 	}
 
-	// 忽略参与投技的对方 Actor，检查目标位姿是否被场景或其他阻挡几何体占据。
+	// 忽略参与投技的对方 Actor，按与 UWorld::EncroachingBlockingGeometry 一致的缩容容差检查目标位姿是否被阻挡。
 	bool IsTargetTransformBlocked(const UWorld& World, const AActor& Actor, const AActor& IgnoredPartner, const FTransform& TargetTransform)
 	{
 		const UCapsuleComponent* Capsule = Cast<UCapsuleComponent>(Actor.GetRootComponent());
@@ -62,14 +62,20 @@ namespace
 			return true;
 		}
 
+		// 与引擎 CVarEncroachEpsilon（默认 0.15cm）一致，避免贴地站立时胶囊底部与地面产生误判。
+		constexpr float EncroachEpsilon = 0.15f;
 		FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(ThrowAlignmentOverlap), /* bInTraceComplex = */ false, &Actor);
+		FCollisionResponseParams ResponseParams;
+		Capsule->InitSweepCollisionParams(QueryParams, ResponseParams);
 		QueryParams.AddIgnoredActor(&IgnoredPartner);
-		return World.OverlapBlockingTestByProfile(
+
+		return World.OverlapBlockingTestByChannel(
 			TargetTransform.GetLocation(),
 			TargetTransform.GetRotation(),
-			Capsule->GetCollisionProfileName(),
-			Capsule->GetCollisionShape(),
-			QueryParams);
+			Capsule->GetCollisionObjectType(),
+			Capsule->GetCollisionShape(-EncroachEpsilon),
+			QueryParams,
+			ResponseParams);
 	}
 }
 
@@ -352,6 +358,8 @@ bool UGameplayAbility_Throw::TryStartThrow(APawn& Primary, APawn& Secondary)
 	if (IsTargetTransformBlocked(*World, Primary, Secondary, AttackerTarget)
 	    || IsTargetTransformBlocked(*World, Secondary, Primary, VictimTarget))
 	{
+		UE_LOGF(LogContextualAnim, Verbose, "UGameplayAbility_Throw::TryStartThrow blocked by geometry. Primary=%ls Secondary=%ls",
+			*GetNameSafe(&Primary), *GetNameSafe(&Secondary));
 		return false;
 	}
 
