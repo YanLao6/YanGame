@@ -41,6 +41,10 @@ public:
 	/** 首次模拟初始化前扩展组件配置；重复安装同一配置不产生新实例。 */
 	UE_API bool InstallMoverSets(const UPawnDataFragment_MoverSets& Configuration);
 
+	//~Begin UActorComponent Interface
+	UE_API virtual void BeginPlay() override;
+	//~End UActorComponent Interface
+
 	//~Begin UMoverComponent Interface
 	UE_API virtual void GetDefaultInputAndState(FMoverInputCmdContext& OutInputCmd, FMoverSyncState& OutSyncState, FMoverAuxStateContext& OutAuxState) const override;
 	//~End UMoverComponent Interface

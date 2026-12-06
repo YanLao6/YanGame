@@ -52,6 +52,6 @@ bool UThrowTargetingFilter::ShouldFilterTarget(const FTargetingRequestHandle& Ta
 
 	const UMoverContextualAnimSceneActorComponent* PrimaryComponent = Primary->FindComponentByClass<UMoverContextualAnimSceneActorComponent>();
 	const UMoverContextualAnimSceneActorComponent* SecondaryComponent = Secondary->FindComponentByClass<UMoverContextualAnimSceneActorComponent>();
-	return !IsValid(PrimaryComponent) || !PrimaryComponent->CanStartAlignedScene(SceneAsset, PrimaryRole)
-		|| !IsValid(SecondaryComponent) || !SecondaryComponent->CanStartAlignedScene(SceneAsset, SecondaryRole);
+	return !IsValid(PrimaryComponent) || !PrimaryComponent->CanEnterAlignedScene(SceneAsset, PrimaryRole)
+		|| !IsValid(SecondaryComponent) || !SecondaryComponent->CanEnterAlignedScene(SceneAsset, SecondaryRole);
 }

@@ -1,16 +1,77 @@
 #include "Throw/UGameplayAbility_Throw.h"
 
+#include "Animation/AnimInstance.h"
+#include "Animation/AnimMontage.h"
+#include "Components/CapsuleComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "ContextualAnimSceneAsset.h"
 #include "ContextualAnimUtilities.h"
+#include "Engine/World.h"
 #include "GameFramework/Pawn.h"
+#include "MoverMode/ContextualSceneMovement.h"
 #include "NativeGameplayTags.h"
 #include "TargetingSystem/TargetingPreset.h"
 #include "TargetingSystem/TargetingSubsystem.h"
 #include "Throw/MoverContextualAnimSceneActorComponent.h"
+#include "TimerManager.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(UGameplayAbility_Throw)
 
 UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_Ability_ShinjukuShowdown_Throw, "Ability.ShinjukuShowdown.Throw");
+
+namespace
+{
+	constexpr double                       ThrowAlignmentTimeoutSeconds      = 1.0;
+	constexpr float                        ThrowAlignmentPollIntervalSeconds = 0.001f;
+	constexpr FTimerManagerTimerParameters ThrowAlignmentTimerParameters{.bLoop = true, .bMaxOncePerFrame = true};
+
+	FTransform GetRootInScene(const FContextualAnimTrack& Track, const USkeletalMeshComponent& Mesh, const AActor& Actor)
+	{
+		const FTransform MeshToRoot = Mesh.GetComponentTransform().GetRelativeTransform(Actor.GetActorTransform());
+		return MeshToRoot.Inverse() * Track.GetRootTransformAtTime(0.f);
+	}
+
+	// 以受投者的当前位置为锚点，仅旋转场景的水平朝向，使动画中的双人连线与实际连线一致。
+	bool TryCalculateThrowAlignmentTargets(const FTransform& AttackerInScene,
+	                                       const FTransform& VictimInScene,
+	                                       const FVector&    AttackerLocation,
+	                                       const FVector&    VictimLocation,
+	                                       FTransform&       OutAttackerTarget,
+	                                       FTransform&       OutVictimTarget)
+	{
+		const FVector AuthoredDirection = (VictimInScene.GetLocation() - AttackerInScene.GetLocation()).GetSafeNormal2D();
+		const FVector ActualDirection   = (VictimLocation - AttackerLocation).GetSafeNormal2D();
+		if (AuthoredDirection.IsNearlyZero() || ActualDirection.IsNearlyZero())
+		{
+			return false;
+		}
+
+		const FQuat      SceneRotation = FRotator(0.0, ActualDirection.Rotation().Yaw - AuthoredDirection.Rotation().Yaw, 0.0).Quaternion();
+		const FTransform SceneToWorld(SceneRotation, VictimLocation - SceneRotation.RotateVector(VictimInScene.GetLocation()));
+		OutAttackerTarget = AttackerInScene * SceneToWorld;
+		OutVictimTarget   = VictimInScene * SceneToWorld;
+		return !OutAttackerTarget.ContainsNaN() && !OutVictimTarget.ContainsNaN();
+	}
+
+	// 忽略参与投技的对方 Actor，检查目标位姿是否被场景或其他阻挡几何体占据。
+	bool IsTargetTransformBlocked(const UWorld& World, const AActor& Actor, const AActor& IgnoredPartner, const FTransform& TargetTransform)
+	{
+		const UCapsuleComponent* Capsule = Cast<UCapsuleComponent>(Actor.GetRootComponent());
+		if (!Capsule)
+		{
+			return true;
+		}
+
+		FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(ThrowAlignmentOverlap), /* bInTraceComplex = */ false, &Actor);
+		QueryParams.AddIgnoredActor(&IgnoredPartner);
+		return World.OverlapBlockingTestByProfile(
+			TargetTransform.GetLocation(),
+			TargetTransform.GetRotation(),
+			Capsule->GetCollisionProfileName(),
+			Capsule->GetCollisionShape(),
+			QueryParams);
+	}
+}
 
 UGameplayAbility_Throw::UGameplayAbility_Throw(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -35,7 +96,7 @@ bool UGameplayAbility_Throw::CanActivateAbility(const FGameplayAbilitySpecHandle
 	}
 
 	const UMoverContextualAnimSceneActorComponent* PrimaryComponent = Primary->FindComponentByClass<UMoverContextualAnimSceneActorComponent>();
-	return IsValid(PrimaryComponent) && PrimaryComponent->CanStartAlignedScene(SceneAsset, SceneAsset->GetPrimaryRole());
+	return IsValid(PrimaryComponent) && PrimaryComponent->CanEnterAlignedScene(SceneAsset, SceneAsset->GetPrimaryRole());
 }
 
 void UGameplayAbility_Throw::ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData)
@@ -43,6 +104,7 @@ void UGameplayAbility_Throw::ActivateAbility(const FGameplayAbilitySpecHandle Ha
 	const uint32 RequestSerial = ++TargetingRequestSerial;
 	if (HasAuthority(&ActivationInfo))
 	{
+		CancelPendingThrowAlignment();
 		UnbindSceneCallbacks();
 	}
 
@@ -67,7 +129,7 @@ void UGameplayAbility_Throw::ActivateAbility(const FGameplayAbilitySpecHandle Ha
 	}
 
 	FTargetingSourceContext SourceContext;
-	SourceContext.SourceActor = Primary;
+	SourceContext.SourceActor  = Primary;
 	SourceContext.SourceObject = SceneAsset;
 	const FTargetingRequestHandle RequestHandle = UTargetingSubsystem::MakeTargetRequestHandle(TargetingPreset, SourceContext);
 
@@ -80,12 +142,14 @@ void UGameplayAbility_Throw::EndAbility(const FGameplayAbilitySpecHandle Handle,
 {
 	if (HasAuthority(&ActivationInfo))
 	{
+		CancelPendingThrowAlignment();
+
 		// 先解绑，再取消场景；CAS 离场可能同步广播，不能重入当前能力的结束流程。
 		UMoverContextualAnimSceneActorComponent* SceneComponent = ActiveSceneComponent.Get();
 		UnbindSceneCallbacks();
-		if (bWasCancelled && IsValid(SceneComponent))
+		if (bWasCancelled && IsValid(SceneComponent) && SceneComponent->IsInActiveScene())
 		{
-			SceneComponent->CancelAlignedScene();
+			SceneComponent->EarlyOutContextualAnimScene(/* bStopEveryone */ true);
 		}
 	}
 
@@ -101,24 +165,94 @@ void UGameplayAbility_Throw::OnPrimaryLeftScene(UContextualAnimSceneActorCompone
 	}
 }
 
-void UGameplayAbility_Throw::OnSceneAlignmentAborted()
-{
-	if (IsActive())
-	{
-		const FGameplayAbilityActivationInfo ActivationInfo = GetCurrentActivationInfo();
-		EndAbility(GetCurrentAbilitySpecHandle(), GetCurrentActorInfo(), ActivationInfo, HasAuthority(&ActivationInfo), true);
-	}
-}
-
 void UGameplayAbility_Throw::UnbindSceneCallbacks()
 {
 	if (UMoverContextualAnimSceneActorComponent* SceneComponent = ActiveSceneComponent.Get())
 	{
 		SceneComponent->OnLeftSceneDelegate.RemoveDynamic(this, &ThisClass::OnPrimaryLeftScene);
-		SceneComponent->OnAlignmentAborted.Remove(AlignmentAbortedHandle);
 	}
-	AlignmentAbortedHandle.Reset();
 	ActiveSceneComponent.Reset();
+}
+
+void UGameplayAbility_Throw::CancelPendingThrowAlignment()
+{
+	if (const UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(AlignmentTimer);
+	}
+
+	const uint32 SceneId = PendingThrowBindings.GetID();
+	PendingThrowBindings.Reset();
+	AlignmentDeadline = 0.0;
+
+	UMoverContextualAnimSceneActorComponent* PrimaryComp   = PendingPrimaryComponent.Get();
+	UMoverContextualAnimSceneActorComponent* SecondaryComp = PendingSecondaryComponent.Get();
+	PendingPrimaryComponent.Reset();
+	PendingSecondaryComponent.Reset();
+
+	if (SceneId != 0)
+	{
+		if (IsValid(PrimaryComp))
+		{
+			PrimaryComp->CancelAlignedScenePreparation(SceneId);
+		}
+		if (IsValid(SecondaryComp))
+		{
+			SecondaryComp->CancelAlignedScenePreparation(SceneId);
+		}
+	}
+}
+
+void UGameplayAbility_Throw::PollThrowAlignment()
+{
+	UMoverContextualAnimSceneActorComponent* PrimaryComp   = PendingPrimaryComponent.Get();
+	UMoverContextualAnimSceneActorComponent* SecondaryComp = PendingSecondaryComponent.Get();
+	const uint32                             SceneId       = PendingThrowBindings.GetID();
+
+	if (IsValid(PrimaryComp) && IsValid(SecondaryComp)
+	    && PrimaryComp->IsAlignedForScene(SceneId) && SecondaryComp->IsAlignedForScene(SceneId))
+	{
+		if (const UWorld* World = GetWorld())
+		{
+			World->GetTimerManager().ClearTimer(AlignmentTimer);
+		}
+
+		FContextualAnimSceneBindings SceneBindings = MoveTemp(PendingThrowBindings);
+		PendingThrowBindings.Reset();
+		PendingPrimaryComponent.Reset();
+		PendingSecondaryComponent.Reset();
+		AlignmentDeadline = 0.0;
+
+		if (!PrimaryComp->IsInActiveScene() && !SecondaryComp->IsInActiveScene()
+		    && PrimaryComp->StartPreparedContextualAnimScene(SceneBindings))
+		{
+			ActiveSceneComponent = PrimaryComp;
+			PrimaryComp->OnLeftSceneDelegate.AddUniqueDynamic(this, &ThisClass::OnPrimaryLeftScene);
+			return;
+		}
+
+		PrimaryComp->CancelAlignedScenePreparation(SceneId);
+		SecondaryComp->CancelAlignedScenePreparation(SceneId);
+		UE_LOGF(LogContextualAnim, Warning, "UGameplayAbility_Throw::PollThrowAlignment failed to start scene after alignment. SceneId=%u", SceneId);
+		if (IsActive())
+		{
+			const FGameplayAbilityActivationInfo ActivationInfo = GetCurrentActivationInfo();
+			EndAbility(GetCurrentAbilitySpecHandle(), GetCurrentActorInfo(), ActivationInfo, HasAuthority(&ActivationInfo), true);
+		}
+		return;
+	}
+
+	const UWorld* World = GetWorld();
+	if (!IsValid(PrimaryComp) || !IsValid(SecondaryComp) || !World || World->GetTimeSeconds() >= AlignmentDeadline)
+	{
+		UE_LOGF(LogContextualAnim, Warning, "UGameplayAbility_Throw::PollThrowAlignment aborted due to timeout or invalid participant. SceneId=%u", SceneId);
+		CancelPendingThrowAlignment();
+		if (IsActive())
+		{
+			const FGameplayAbilityActivationInfo ActivationInfo = GetCurrentActivationInfo();
+			EndAbility(GetCurrentAbilitySpecHandle(), GetCurrentActorInfo(), ActivationInfo, HasAuthority(&ActivationInfo), true);
+		}
+	}
 }
 
 void UGameplayAbility_Throw::OnTargetingCompleted(const FTargetingRequestHandle RequestHandle, const uint32 RequestSerial)
@@ -155,26 +289,98 @@ void UGameplayAbility_Throw::OnTargetingCompleted(const FTargetingRequestHandle 
 
 bool UGameplayAbility_Throw::TryStartThrow(APawn& Primary, APawn& Secondary)
 {
-	if (!Primary.HasAuthority() || !IsValid(SceneAsset))
+	UWorld* World = Primary.GetWorld();
+	if (!Primary.HasAuthority() || !World || !IsValid(SceneAsset))
 	{
 		return false;
 	}
 
-	UMoverContextualAnimSceneActorComponent* PrimaryComponent = Primary.FindComponentByClass<UMoverContextualAnimSceneActorComponent>();
-	if (!IsValid(PrimaryComponent))
+	UMoverContextualAnimSceneActorComponent* PrimaryComp   = Primary.FindComponentByClass<UMoverContextualAnimSceneActorComponent>();
+	UMoverContextualAnimSceneActorComponent* SecondaryComp = Secondary.FindComponentByClass<UMoverContextualAnimSceneActorComponent>();
+	if (!IsValid(PrimaryComp) || !IsValid(SecondaryComp) || PrimaryComp == SecondaryComp)
 	{
 		return false;
 	}
 
 	FContextualAnimSceneBindings Bindings;
-	if (!UContextualAnimUtilities::BP_CreateContextualAnimSceneBindingsForTwoActors(SceneAsset, FContextualAnimSceneBindingContext(&Primary), FContextualAnimSceneBindingContext(&Secondary), Bindings) || !PrimaryComponent->StartAlignedScene(Bindings))
+	if (!UContextualAnimUtilities::BP_CreateContextualAnimSceneBindingsForTwoActors(
+		    SceneAsset,
+		    FContextualAnimSceneBindingContext(&Primary),
+		    FContextualAnimSceneBindingContext(&Secondary),
+		    Bindings)
+	    || !Bindings.IsValid() || Bindings.Num() != 2)
 	{
 		return false;
 	}
 
-	ActiveSceneComponent = PrimaryComponent;
-	PrimaryComponent->OnLeftSceneDelegate.AddUniqueDynamic(this, &ThisClass::OnPrimaryLeftScene);
-	AlignmentAbortedHandle = PrimaryComponent->OnAlignmentAborted.AddUObject(this, &ThisClass::OnSceneAlignmentAborted);
+	const FContextualAnimSceneBinding* Attacker = Bindings.GetPrimaryBinding();
+	if (!Attacker || Attacker->GetActor() != &Primary)
+	{
+		return false;
+	}
+	const FContextualAnimSceneBinding& Victim       = Bindings.GetBindings()[Attacker == &Bindings.GetBindings()[0] ? 1 : 0];
+	const UContextualAnimSceneAsset*   BoundScene   = Bindings.GetSceneAsset();
+	const FName                        AttackerRole = Bindings.GetRoleFromBinding(*Attacker);
+	const FName                        VictimRole   = Bindings.GetRoleFromBinding(Victim);
+	const USkeletalMeshComponent*      AttackerMesh = Attacker->GetSkeletalMeshComponent();
+	const USkeletalMeshComponent*      VictimMesh   = Victim.GetSkeletalMeshComponent();
+	if (!PrimaryComp->CanEnterAlignedScene(BoundScene, AttackerRole)
+	    || !SecondaryComp->CanEnterAlignedScene(BoundScene, VictimRole)
+	    || !AttackerMesh || !VictimMesh || !AttackerMesh->GetAnimInstance() || !VictimMesh->GetAnimInstance())
+	{
+		return false;
+	}
 
+	const FContextualAnimTrack& AttackerTrack   = Bindings.GetAnimTrackFromBinding(*Attacker);
+	const FContextualAnimTrack& VictimTrack     = Bindings.GetAnimTrackFromBinding(Victim);
+	const auto*                 AttackerMontage = Cast<UAnimMontage>(AttackerTrack.Animation);
+	const auto*                 VictimMontage   = Cast<UAnimMontage>(VictimTrack.Animation);
+	if (!AttackerMontage || !VictimMontage)
+	{
+		return false;
+	}
+
+	const FTransform AttackerInScene = GetRootInScene(AttackerTrack, *AttackerMesh, Primary);
+	const FTransform VictimInScene   = GetRootInScene(VictimTrack, *VictimMesh, Secondary);
+	FTransform       AttackerTarget;
+	FTransform       VictimTarget;
+	if (!TryCalculateThrowAlignmentTargets(AttackerInScene, VictimInScene, Primary.GetActorLocation(), Secondary.GetActorLocation(), AttackerTarget, VictimTarget))
+	{
+		return false;
+	}
+
+	if (IsTargetTransformBlocked(*World, Primary, Secondary, AttackerTarget)
+	    || IsTargetTransformBlocked(*World, Secondary, Primary, VictimTarget))
+	{
+		return false;
+	}
+
+	const uint32 SceneId                = Bindings.GetID();
+	const FName  AttackerModeName       = PrimaryComp->GetMovementModeNameForScene(BoundScene, AttackerRole);
+	const FName  VictimModeName         = SecondaryComp->GetMovementModeNameForScene(BoundScene, VictimRole);
+	const float  SchedulingDelaySeconds = UE::YanMover::ContextualScene::GetEventSchedulingDelaySeconds(&Primary);
+	const float  AttackerDuration       = AttackerMontage->GetPlayLength() / FMath::Max(FMath::Abs(AttackerMontage->RateScale), KINDA_SMALL_NUMBER);
+	const float  VictimDuration         = VictimMontage->GetPlayLength() / FMath::Max(FMath::Abs(VictimMontage->RateScale), KINDA_SMALL_NUMBER);
+	const float  DurationSeconds        = FMath::Max(AttackerDuration, VictimDuration) + SchedulingDelaySeconds + 2.f;
+
+	if (!PrimaryComp->BeginAlignedScenePreparation(SceneId, AttackerModeName, AttackerTarget, DurationSeconds, SchedulingDelaySeconds))
+	{
+		return false;
+	}
+
+	if (!SecondaryComp->BeginAlignedScenePreparation(SceneId, VictimModeName, VictimTarget, DurationSeconds, SchedulingDelaySeconds))
+	{
+		PrimaryComp->CancelAlignedScenePreparation(SceneId);
+		return false;
+	}
+
+	PendingThrowBindings      = MoveTemp(Bindings);
+	PendingPrimaryComponent   = PrimaryComp;
+	PendingSecondaryComponent = SecondaryComp;
+	PendingThrowBindings.FindBindingByActor(&Primary)->GetContext().SetExternalTransform(PrimaryComp->AlignmentOffset * AttackerTarget);
+	PendingThrowBindings.FindBindingByActor(&Secondary)->GetContext().SetExternalTransform(SecondaryComp->AlignmentOffset * VictimTarget);
+
+	AlignmentDeadline = World->GetTimeSeconds() + ThrowAlignmentTimeoutSeconds;
+	World->GetTimerManager().SetTimer(AlignmentTimer, this, &ThisClass::PollThrowAlignment, ThrowAlignmentPollIntervalSeconds, ThrowAlignmentTimerParameters);
 	return true;
 }

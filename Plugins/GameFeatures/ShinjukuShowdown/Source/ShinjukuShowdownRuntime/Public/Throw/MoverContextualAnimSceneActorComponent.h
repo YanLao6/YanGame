@@ -11,7 +11,6 @@
 
 #define UE_API SHINJUKUSHOWDOWNRUNTIME_API
 
-class UCapsuleComponent;
 class UContextualAnimSceneAsset;
 class UMoverComponent;
 
@@ -59,8 +58,9 @@ public:
 };
 
 /**
- * 将双人 Contextual Animation（CAS）接入 ChaosMover：双方先在物理仿真中落位，再播放场景动画。
- * 对齐和播放期间使用专用胶囊碰撞设置，动画的 Root Motion 交由 Mover 驱动。
+ * 单 Actor 粒度的 Contextual Animation（CAS）与 ChaosMover 适配组件：
+ * 负责向异步 Mover 提交单人落位与 SimDriven RootMotion、抑制 CAS 自身的 MontageSync，
+ * 以及在客户端等待参与方物理落位后再播放复制的场景绑定。碰撞行为复用 CAS 资产原生的 CollisionBehaviors。
  */
 UCLASS(MinimalAPI, ClassGroup = (Custom), meta = (BlueprintSpawnableComponent))
 class UMoverContextualAnimSceneActorComponent : public UContextualAnimSceneActorComponent
@@ -80,20 +80,20 @@ public:
 	/** 查询给定 CAS 与 Role 对应的 Mover MovementMode 名称。 */
 	UE_API FName GetMovementModeNameForScene(const UContextualAnimSceneAsset* InSceneAsset = nullptr, FName Role = NAME_None) const;
 
-	/** 是否可参加新的对齐场景，尚在等待 Mover 落位时也不能重复参加。 */
-	UE_API bool CanStartAlignedScene(const UContextualAnimSceneAsset* InSceneAsset = nullptr, FName Role = NAME_None) const;
+	/** 当前 Actor 是否可进入新的预对齐场景（不含跨 Actor 检查）。 */
+	UE_API bool CanEnterAlignedScene(const UContextualAnimSceneAsset* InSceneAsset = nullptr, FName Role = NAME_None) const;
 
-	/**
-	 * 仅权威端可调用，且调用组件必须属于双人绑定的 Primary。
-	 * 返回 true 表示双方对齐请求已入队，不代表 CAS 已开始播放；后续落位失败通过 OnAlignmentAborted 通知。
-	 */
-	UE_API bool StartAlignedScene(const FContextualAnimSceneBindings& InBindings);
+	/** 权威端为当前 Actor 提交单人场景落位请求。 */
+	UE_API bool BeginAlignedScenePreparation(uint32 SceneId, FName ModeName, const FTransform& TargetTransform, float DurationSeconds, float SchedulingDelaySeconds);
 
-	/** 在权威端取消尚未完成的落位，或让正在播放的双方退出场景。 */
-	UE_API void CancelAlignedScene();
+	/** 权威端取消当前 Actor 尚未进场的落位请求并释放场景移动模式。 */
+	UE_API void CancelAlignedScenePreparation(uint32 SceneId);
 
-	/** 对齐阶段尚未进场即失败或超时中断时触发。 */
-	FSimpleMulticastDelegate OnAlignmentAborted;
+	/** 当前 Actor 的 Mover 仿真状态是否已确认落位到指定 SceneId。 */
+	UE_API bool IsAlignedForScene(uint32 SceneId) const;
+
+	/** 权威端在所有参与方完成落位后启动 CAS，并记录 ReplicatedAlignedSceneId 供客户端门控。 */
+	UE_API bool StartPreparedContextualAnimScene(const FContextualAnimSceneBindings& InBindings);
 
 	/** CAS 到 Mover MovementMode 的二维映射数据资产。 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ContextualAnim|Mover")
@@ -105,58 +105,29 @@ protected:
 	UE_API virtual void AddOrUpdateWarpTargets(int32 SectionIdx, int32 AnimSetIdx, const TArray<FContextualAnimWarpPoint>& WarpPoints, const TArray<FContextualAnimWarpTarget>& ExternalWarpTargets) override;
 	UE_API virtual void OnRep_Bindings() override;
 	UE_API virtual void OnLeaveScene(const FContextualAnimSceneBinding& Binding) override;
-	UE_API virtual void SetCollisionState(const FContextualAnimSceneBinding& Binding) override;
-	UE_API virtual void RestoreCollisionState(const FContextualAnimSceneBinding& Binding) override;
 	//~End UContextualAnimSceneActorComponent Interface
 
 private:
+	// 仿真离开场景模式后，恢复仍停在零播放速率的异步蒙太奇。
 	UFUNCTION()
-	void ApplyAlignmentPresentation(const FMoverSyncState& SyncState, const FMoverAuxStateContext& AuxState);
+	void OnMoverPostFinalize(const FMoverSyncState& SyncState, const FMoverAuxStateContext& AuxState);
 
-	UFUNCTION()
-	void OnRep_AlignedSceneCollision();
-
-	void SetAlignedSceneCollision(bool bEnabled);
-	bool ApplyAlignedSceneCollision();
-	void RestoreAlignedSceneCollision();
-	void SetupMoverRootMotionForCurrentBinding();
-	void QueueMoverRootMotion(UMoverComponent& MoverComp, UAnimMontage& AnimMontage, float StartingMontagePosition);
-	void CancelMoverRootMotion();
-	bool ShouldQueueMoverRootMotion() const;
-	// 权威端轮询双方仿真状态，确认同一场景已落位后才启动 CAS。
-	void TryStartAlignedScene();
-	// 客户端等双方的碰撞设置与本地仿真落位就绪后，才处理复制的 CAS 绑定。
+	// 客户端等待所有参与方的本地仿真落位就绪后，再处理复制的 CAS 绑定。
 	void TryPlayReplicatedScene();
+	void SetupMoverRootMotionForCurrentBinding();
+	void CancelMoverRootMotion();
 	void ReleaseSceneMovement(uint32 SceneId);
-	void ClearPendingAlignment(bool bRestoreCollision = true);
-
-	// 仅发起方持有的待启动绑定；双方通过 AlignmentPartner 关联同一次对齐。
-	UPROPERTY(Transient)
-	FContextualAnimSceneBindings PendingSceneBindings;
 
 	// 用于区分需要等待 Mover 落位的复制场景与普通 CAS；0 表示无匹配 ID。
 	UPROPERTY(Transient, Replicated)
 	uint8 ReplicatedAlignedSceneId = 0;
 
-	// 权威端发布的专用碰撞开关；关闭后，本地仍可能等待 Mover 退出场景模式再恢复胶囊。
-	UPROPERTY(Transient, ReplicatedUsing = OnRep_AlignedSceneCollision)
-	bool bReplicatedAlignedSceneCollision = false;
-
-	TWeakObjectPtr<UCapsuleComponent> AlignedSceneCapsule;
-	FName PreviousCapsuleProfile;
-	ECollisionChannel PreviousCapsuleObjectType = ECC_Pawn;
-	ECollisionResponse PreviousCapsuleChannelResponse = ECR_Block;
-	bool bUsesAlignedSceneCollision = false;
-
-	TWeakObjectPtr<UMoverContextualAnimSceneActorComponent> AlignmentPartner;
 	TWeakObjectPtr<UMoverComponent> SceneMover;
-	FTimerHandle AlignmentTimer;
-	double AlignmentDeadline = 0;
-	uint32 PresentationSceneId = 0;
-	bool bPresentationHasRootMotion = false;
-
-	bool bHasQueuedMoverRootMotion = false;
-	bool bAsyncSimDrivenMontageActive = false;
+	FTimerHandle                    ReplicatedSceneWaitTimer;
+	double                          ReplicatedSceneDeadline = 0.0;
+	uint32                          PendingAlignmentSceneId = 0;
+	bool                            bHasQueuedMoverRootMotion = false;
+	bool                            bAsyncSimDrivenMontageActive = false;
 };
 
 #undef UE_API

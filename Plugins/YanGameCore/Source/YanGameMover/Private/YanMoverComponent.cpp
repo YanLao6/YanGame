@@ -21,6 +21,18 @@ UYanMoverComponent::UYanMoverComponent()
 	BackendClass = UYanChaosMoverBackendComponent::StaticClass();
 }
 
+void UYanMoverComponent::BeginPlay()
+{
+	Super::BeginPlay();
+
+	if (IsBackendAsync())
+	{
+		// 异步后端由 UMoverComponent::FlushMontageStates 统一同步所有端蒙太奇，
+		// 移除 UCharacterMoverComponent::OnMoverPostFinalize 避免重复调用 Montage_Play 打断蒙太奇。
+		OnPostFinalize.Remove(this, FName(TEXT("OnMoverPostFinalize")));
+	}
+}
+
 bool UYanMoverComponent::PrepareMovementConfiguration()
 {
 	check(IsInGameThread());

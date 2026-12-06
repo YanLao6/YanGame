@@ -1,12 +1,20 @@
 #include "MoverMode/ContextualSceneMovement.h"
 
+#include "Animation/AnimMontage.h"
+#include "ChaosMover/ChaosMoverActionTypes.h"
 #include "ChaosMover/ChaosMoverSimulation.h"
 #include "ChaosMover/ChaosMoverSimulationTypes.h"
 #include "ChaosMover/Utilities/ChaosMoverQueryUtils.h"
+#include "DefaultMovementSet/LayeredMoves/AnimRootMotionLayeredMove.h"
+#include "Engine/World.h"
 #include "MoveLibrary/FloorQueryUtils.h"
 #include "MoveLibrary/MoverBlackboard.h"
 #include "MoveLibrary/WaterMovementUtils.h"
+#include "MoverComponent.h"
 #include "MoverDataModelTypes.h"
+#include "Physics/NetworkPhysicsComponent.h"
+#include "Physics/NetworkPhysicsSettingsComponent.h"
+#include "PhysicsEngine/PhysicsSettings.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ContextualSceneMovement)
 
@@ -365,5 +373,144 @@ void UContextualSceneExitTransition::Trigger_Implementation(const FSimulationTic
 		Effect->DurationMs  = 0.f;
 		Effect->bPrediction = true;
 		Simulation->QueueInstantMovementEffect_Internal(Effect);
+	}
+}
+
+namespace UE::YanMover::ContextualScene
+{
+	float GetEventSchedulingDelaySeconds(const AActor* Owner)
+	{
+		if (!Owner)
+		{
+			return 0.f;
+		}
+
+		if (const UWorld* World = Owner->GetWorld(); !World || World->GetNetMode() == NM_Standalone)
+		{
+			return 0.f;
+		}
+
+		if (const UNetworkPhysicsSettingsComponent* SettingsComp = Owner->FindComponentByClass<UNetworkPhysicsSettingsComponent>())
+		{
+			return SettingsComp->GetSettings().GeneralSettings.EventSchedulingMinDelaySeconds;
+		}
+
+		return UPhysicsSettings::Get()->PhysicsPrediction.MaxSupportedLatencyPrediction;
+	}
+
+	bool SubmitAlignmentEffect(UMoverComponent& Mover, const FContextualSceneAlignmentEffect& Effect, const float DelaySeconds)
+	{
+		const AActor* Owner = Mover.GetOwner();
+		if (!Owner)
+		{
+			return false;
+		}
+
+		if (UNetworkPhysicsComponent* NetPhysics = Owner->FindComponentByClass<UNetworkPhysicsComponent>())
+		{
+			FChaosMoverInstantMovementEffectAction Action;
+			Action.AuthorStyle = FNetworkPhysicsActionPayload::EActionAuthorStyle::Authority;
+			Action.Effect.InitializeAsScriptStruct(FContextualSceneAlignmentEffect::StaticStruct(), reinterpret_cast<const uint8*>(&Effect));
+			NetPhysics->EnqueueScheduledAction_External(Action, 0u, DelaySeconds, true);
+			return true;
+		}
+
+		if (const UWorld* World = Mover.GetWorld(); World && World->GetNetMode() == NM_Standalone)
+		{
+			Mover.QueueInstantMovementEffect(FQueueInstantMovementEffectParams(MakeShared<FContextualSceneAlignmentEffect>(Effect)));
+			return true;
+		}
+
+		return false;
+	}
+
+	bool IsAlignedToScene(const UMoverComponent* Mover, const uint32 SceneId)
+	{
+		if (!Mover || SceneId == 0)
+		{
+			return false;
+		}
+
+		const FMoverSyncState& SyncState = Mover->GetSyncState();
+		const auto*            Scene     = SyncState.SyncStateCollection.FindDataByType<FContextualSceneMovementState>();
+		// 对齐 Effect 只有在仿真确认落位后才会写入正的 ReleaseTimeMs。
+		return Scene && Scene->SceneId == SceneId && Scene->ReleaseTimeMs > 0
+		       && FContextualSceneMovementState::IsInSceneMode(SyncState);
+	}
+
+	bool QueueSimDrivenAnimRootMotion(UMoverComponent& Mover, UAnimMontage& AnimMontage, const float StartingMontagePosition, float& OutDelaySeconds, bool& bOutUsesSimDriven)
+	{
+		OutDelaySeconds   = 0.f;
+		bOutUsesSimDriven = false;
+
+		if (!Mover.IsBackendAsync())
+		{
+			return false;
+		}
+
+		// 同一时间仅允许一个蒙太奇 RootMotion LayeredMove 生效。
+		Mover.CancelFeaturesWithTag(Mover_AnimRootMotion_Montage, /* bRequireExactMatch= */ false);
+
+		// 引擎中 FLayeredMove_AnimRootMotion_SimDriven::OnStart_Async 未标记 MOVER_API，
+		// 通过 UScriptStruct 在 Mover 模块内构造以避免跨模块直接引用其虚表。
+		const UScriptStruct*                    MoveStruct = nullptr;
+		TSharedPtr<FLayeredMove_AnimRootMotion> AnimRootMotionMove;
+		if (UScriptStruct* SimDrivenStruct = FindObject<UScriptStruct>(nullptr, TEXT("/Script/Mover.LayeredMove_AnimRootMotion_SimDriven")))
+		{
+			void* RawMemory = FMemory::Malloc(SimDrivenStruct->GetStructureSize(), SimDrivenStruct->GetMinAlignment());
+			SimDrivenStruct->InitializeStruct(RawMemory);
+			AnimRootMotionMove = TSharedPtr<FLayeredMove_AnimRootMotion>(
+				static_cast<FLayeredMove_AnimRootMotion*>(RawMemory),
+				[SimDrivenStruct](FLayeredMove_AnimRootMotion* Ptr)
+				{
+					if (Ptr)
+					{
+						SimDrivenStruct->DestroyStruct(Ptr);
+						FMemory::Free(Ptr);
+					}
+				});
+			MoveStruct        = SimDrivenStruct;
+			bOutUsesSimDriven = true;
+		}
+		else
+		{
+			AnimRootMotionMove = MakeShared<FLayeredMove_AnimRootMotion>();
+			MoveStruct         = FLayeredMove_AnimRootMotion::StaticStruct();
+		}
+
+		AnimRootMotionMove->MontageState.Montage                 = &AnimMontage;
+		AnimRootMotionMove->MontageState.PlayRate                = 1.f;
+		AnimRootMotionMove->MontageState.StartingMontagePosition = StartingMontagePosition;
+		AnimRootMotionMove->MontageState.CurrentPosition         = StartingMontagePosition;
+		AnimRootMotionMove->MontageState.BlendOutTimeSeconds     = AnimMontage.GetDefaultBlendOutTime();
+		AnimRootMotionMove->MontageState.bEnableAutoBlendOut     =
+			AnimMontage.CompositeSections.IsEmpty() || AnimMontage.CompositeSections.Last().NextSectionName == NAME_None;
+#if !UE_BUILD_SHIPPING
+		AnimRootMotionMove->MontageState.Debug_MontageName = AnimMontage.GetFName();
+#endif
+
+		const float RemainingUnscaledSeconds = FMath::Max(0.f, AnimMontage.GetPlayLength() - StartingMontagePosition);
+		AnimRootMotionMove->DurationMs       = (RemainingUnscaledSeconds / FMath::Abs(AnimMontage.RateScale)) * 1000.f;
+		AnimRootMotionMove->MixMode          = EMoveMixMode::OverrideAll;
+
+		const AActor* OwnerActor = Mover.GetOwner();
+		if (UNetworkPhysicsComponent* NetPhysics = OwnerActor ? OwnerActor->FindComponentByClass<UNetworkPhysicsComponent>() : nullptr)
+		{
+			FChaosMoverLayeredMoveAction Action;
+			Action.AuthorStyle = FNetworkPhysicsActionPayload::EActionAuthorStyle::Authority;
+			Action.Move.InitializeAsScriptStruct(MoveStruct, reinterpret_cast<const uint8*>(AnimRootMotionMove.Get()));
+
+			OutDelaySeconds = GetEventSchedulingDelaySeconds(OwnerActor);
+			NetPhysics->EnqueueScheduledAction_External(Action, /* SourceId = */ 0u, OutDelaySeconds, /* bReliable = */ true);
+			return true;
+		}
+
+		if (const UWorld* World = Mover.GetWorld(); World && World->GetNetMode() == NM_Standalone)
+		{
+			Mover.QueueLayeredMove(FQueueLayeredMoveParams(AnimRootMotionMove));
+			return true;
+		}
+
+		return false;
 	}
 }

@@ -1,6 +1,8 @@
 #pragma once
 
 #include "Abilities/YanGameplayAbility.h"
+#include "ContextualAnimTypes.h"
+#include "Engine/TimerHandle.h"
 #include "UGameplayAbility_Throw.generated.h"
 
 #define UE_API SHINJUKUSHOWDOWNRUNTIME_API
@@ -14,14 +16,14 @@ class UTargetingPreset;
 struct FTargetingRequestHandle;
 
 /**
- * 输入触发的本地预测投技。客户端只检查是否存在可用目标，服务端独立选人并发起双人对齐。
- * 对齐和 Contextual Animation（CAS）由场景组件负责；能力根据施术者离场或对齐中止收尾。
+ * 输入触发的本地预测投技。客户端只检查是否存在可用目标，服务端独立选人、计算双人对齐位姿，
+ * 等待双方 ChaosMover 确认落位后再启动 Contextual Animation（CAS），并根据施术者离场或对齐中止收尾。
  */
 UCLASS(MinimalAPI, Blueprintable)
 class UGameplayAbility_Throw : public UYanGameplayAbility
 {
 	GENERATED_BODY()
-	
+
 public:
 	UE_API explicit UGameplayAbility_Throw(const FObjectInitializer& ObjectInitializer);
 
@@ -48,17 +50,26 @@ private:
 	UFUNCTION()
 	void OnPrimaryLeftScene(UContextualAnimSceneActorComponent* SceneActorComponent);
 
-	// 接到场景组件的对齐中止通知时，以取消状态结束能力。
-	void   OnSceneAlignmentAborted();
-	void   UnbindSceneCallbacks();
+	void UnbindSceneCallbacks();
+
+	// 权威端轮询双方 ChaosMover 落位状态，就绪后正式启动 CAS，超时或失效时中止。
+	void PollThrowAlignment();
+	// 取消尚未进场的双人落位并清理轮询状态。
+	void CancelPendingThrowAlignment();
 
 	// 只处理属于当前激活和当前 Avatar 的选人结果。
-	void   OnTargetingCompleted(FTargetingRequestHandle RequestHandle, uint32 RequestSerial);
-	// 在权威端为双方创建 CAS 绑定，并提交对齐请求。
-	bool   TryStartThrow(APawn& Primary, APawn& Secondary);
+	void OnTargetingCompleted(FTargetingRequestHandle RequestHandle, uint32 RequestSerial);
+	// 在权威端为双方创建 CAS 绑定、计算对齐位姿并提交双人落位请求。
+	bool TryStartThrow(APawn& Primary, APawn& Secondary);
+
+	UPROPERTY(Transient)
+	FContextualAnimSceneBindings PendingThrowBindings;
 
 	TWeakObjectPtr<UMoverContextualAnimSceneActorComponent> ActiveSceneComponent;
-	FDelegateHandle                                         AlignmentAbortedHandle;
+	TWeakObjectPtr<UMoverContextualAnimSceneActorComponent> PendingPrimaryComponent;
+	TWeakObjectPtr<UMoverContextualAnimSceneActorComponent> PendingSecondaryComponent;
+	FTimerHandle                                            AlignmentTimer;
+	double                                                  AlignmentDeadline = 0.0;
 
 	// 即时请求也可能被子系统排队；旧回调不能结束新一轮激活。
 	uint32 TargetingRequestSerial = 0;

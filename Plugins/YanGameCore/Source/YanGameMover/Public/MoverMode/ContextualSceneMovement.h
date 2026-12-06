@@ -8,6 +8,10 @@
 
 #define UE_API YANGAMEMOVER_API
 
+class AActor;
+class UAnimMontage;
+class UMoverComponent;
+
 /** 本地输入历史中的预测请求，网络序列化时不发送预测位姿。 */
 USTRUCT()
 struct FContextualScenePrediction : public FMoverDataStructBase
@@ -129,5 +133,20 @@ public:
 	UE_API virtual FTransitionEvalResult Evaluate_Implementation(const FSimulationTickParams& Params) const override;
 	UE_API virtual void                  Trigger_Implementation(const FSimulationTickParams& Params) override;
 };
+
+namespace UE::YanMover::ContextualScene
+{
+	/** 获取联网下 Authority sim action 的调度延迟（Standalone 返回 0）。 */
+	UE_API float GetEventSchedulingDelaySeconds(const AActor* Owner);
+
+	/** 通过 ChaosMover Authority sim action 或单机队列提交场景对齐/释放效果。 */
+	UE_API bool SubmitAlignmentEffect(UMoverComponent& Mover, const FContextualSceneAlignmentEffect& Effect, float DelaySeconds = 0.f);
+
+	/** 检查 Mover 仿真同步状态是否已确认落位到指定 SceneId 并处于场景模式。 */
+	UE_API bool IsAlignedToScene(const UMoverComponent* Mover, uint32 SceneId);
+
+	/** 提交异步仿真驱动的蒙太奇 RootMotion LayeredMove。 */
+	UE_API bool QueueSimDrivenAnimRootMotion(UMoverComponent& Mover, UAnimMontage& AnimMontage, float StartingMontagePosition, float& OutDelaySeconds, bool& bOutUsesSimDriven);
+}
 
 #undef UE_API
