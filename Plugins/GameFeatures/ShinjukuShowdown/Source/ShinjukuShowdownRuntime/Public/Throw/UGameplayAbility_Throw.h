@@ -9,10 +9,14 @@
 
 class AActor;
 class APawn;
+class UAbilitySystemComponent;
 class UContextualAnimSceneActorComponent;
 class UContextualAnimSceneAsset;
+class UMoverComponent;
 class UMoverContextualAnimSceneActorComponent;
 class UTargetingPreset;
+struct FMoverAuxStateContext;
+struct FMoverSyncState;
 struct FTargetingRequestHandle;
 
 /**
@@ -50,12 +54,25 @@ private:
 	UFUNCTION()
 	void OnPrimaryLeftScene(UContextualAnimSceneActorComponent* SceneActorComponent);
 
+	// 权威端等待施术者 ChaosMover 推进至客户端按键对应的物理帧后再执行选人。
+	UFUNCTION()
+	void OnMoverPostFinalizeForTargeting(const FMoverSyncState& SyncState, const FMoverAuxStateContext& AuxState);
+
 	void UnbindSceneCallbacks();
 
 	// 权威端轮询双方 ChaosMover 落位状态，就绪后正式启动 CAS，超时或失效时中止。
 	void PollThrowAlignment();
 	// 取消尚未进场的双人落位并清理轮询状态。
 	void CancelPendingThrowAlignment();
+
+	// 权威端收到客户端上报的物理帧戳后，按需等待 Mover 推进到目标帧再执行选人。
+	void OnActivationTargetDataSet(const FGameplayAbilityTargetDataHandle& TargetDataHandle, FGameplayTag ApplicationTag, uint32 RequestSerial);
+	// 等待 TargetData 或物理帧推进超时时的兜底回调，立即按当前位姿执行选人。
+	void OnTargetingSyncTimeout(uint32 RequestSerial);
+	// 清理权威端尚未进入选人阶段的帧对齐等待状态与委托。
+	void CancelPendingTargetingSync();
+	// 发起实际的 TargetingSystem 选人请求。
+	void ExecuteThrowTargeting(uint32 RequestSerial);
 
 	// 只处理属于当前激活和当前 Avatar 的选人结果。
 	void OnTargetingCompleted(FTargetingRequestHandle RequestHandle, uint32 RequestSerial);
@@ -68,8 +85,17 @@ private:
 	TWeakObjectPtr<UMoverContextualAnimSceneActorComponent> ActiveSceneComponent;
 	TWeakObjectPtr<UMoverContextualAnimSceneActorComponent> PendingPrimaryComponent;
 	TWeakObjectPtr<UMoverContextualAnimSceneActorComponent> PendingSecondaryComponent;
+	TWeakObjectPtr<UAbilitySystemComponent>                 PendingTargetDataAbilitySystem;
+	TWeakObjectPtr<UMoverComponent>                         PendingFrameWaitMover;
+	FDelegateHandle                                         PendingTargetDataDelegateHandle;
+	FGameplayAbilitySpecHandle                              PendingTargetDataSpecHandle;
+	FPredictionKey                                          PendingTargetDataPredictionKey;
+	FTimerHandle                                            TargetDataWaitTimer;
+	FTimerHandle                                            FrameWaitTimer;
 	FTimerHandle                                            AlignmentTimer;
-	double                                                  AlignmentDeadline = 0.0;
+	double                                                  AlignmentDeadline             = 0.0;
+	int32                                                   PendingTargetServerFrame      = INDEX_NONE;
+	uint32                                                  PendingTargetingRequestSerial = 0;
 
 	// 即时请求也可能被子系统排队；旧回调不能结束新一轮激活。
 	uint32 TargetingRequestSerial = 0;

@@ -1,5 +1,6 @@
 #include "Throw/UGameplayAbility_Throw.h"
 
+#include "AbilitySystemComponent.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
 #include "Components/CapsuleComponent.h"
@@ -8,11 +9,13 @@
 #include "ContextualAnimUtilities.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
+#include "MoverComponent.h"
 #include "MoverMode/ContextualSceneMovement.h"
 #include "NativeGameplayTags.h"
 #include "TargetingSystem/TargetingPreset.h"
 #include "TargetingSystem/TargetingSubsystem.h"
 #include "Throw/MoverContextualAnimSceneActorComponent.h"
+#include "Throw/ThrowActivationTargetData.h"
 #include "TimerManager.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(UGameplayAbility_Throw)
@@ -24,6 +27,9 @@ namespace
 	constexpr double                       ThrowAlignmentTimeoutSeconds      = 1.0;
 	constexpr float                        ThrowAlignmentPollIntervalSeconds = 0.001f;
 	constexpr FTimerManagerTimerParameters ThrowAlignmentTimerParameters{.bLoop = true, .bMaxOncePerFrame = true};
+	constexpr int32                        MaxTargetServerFrameLead          = 12;
+	constexpr float                        TargetDataWaitTimeoutSeconds      = 0.2f;
+	constexpr float                        FrameWaitTimeoutSeconds           = 0.25f;
 
 	FTransform GetRootInScene(const FContextualAnimTrack& Track, const USkeletalMeshComponent& Mesh, const AActor& Actor)
 	{
@@ -110,6 +116,7 @@ void UGameplayAbility_Throw::ActivateAbility(const FGameplayAbilitySpecHandle Ha
 	const uint32 RequestSerial = ++TargetingRequestSerial;
 	if (HasAuthority(&ActivationInfo))
 	{
+		CancelPendingTargetingSync();
 		CancelPendingThrowAlignment();
 		UnbindSceneCallbacks();
 	}
@@ -127,27 +134,55 @@ void UGameplayAbility_Throw::ActivateAbility(const FGameplayAbilitySpecHandle Ha
 		return;
 	}
 
-	UTargetingSubsystem* Targeting = UTargetingSubsystem::GetTargetingSubsystem(Primary);
-	if (!Targeting)
+	UAbilitySystemComponent* ASC = ActorInfo->AbilitySystemComponent.Get();
+	if (!HasAuthority(&ActivationInfo))
 	{
-		EndAbility(Handle, ActorInfo, ActivationInfo, HasAuthority(&ActivationInfo), true);
+		// 客户端上报按键瞬间已 Finalize 的物理帧号，供权威端对齐后再执行选人。
+		if (IsValid(ASC) && ActorInfo->IsLocallyControlled())
+		{
+			const UMoverComponent* PrimaryMover = Primary->FindComponentByClass<UMoverComponent>();
+			FThrowActivationTargetData* ActivationData = new FThrowActivationTargetData();
+			ActivationData->TargetServerFrame = (IsValid(PrimaryMover) && PrimaryMover->IsBackendAsync())
+				                                    ? PrimaryMover->GetLastTimeStep().ServerFrame
+				                                    : INDEX_NONE;
+
+			FGameplayAbilityTargetDataHandle TargetDataHandle;
+			TargetDataHandle.Add(ActivationData);
+			ASC->CallServerSetReplicatedTargetData(Handle, ActivationInfo.GetActivationPredictionKey(), TargetDataHandle, FGameplayTag(), ASC->ScopedPredictionKey);
+		}
+
+		ExecuteThrowTargeting(RequestSerial);
 		return;
 	}
 
-	FTargetingSourceContext SourceContext;
-	SourceContext.SourceActor  = Primary;
-	SourceContext.SourceObject = SceneAsset;
-	const FTargetingRequestHandle RequestHandle = UTargetingSubsystem::MakeTargetRequestHandle(TargetingPreset, SourceContext);
+	if (ActorInfo->IsLocallyControlled() || !IsValid(ASC))
+	{
+		ExecuteThrowTargeting(RequestSerial);
+		return;
+	}
 
-	// 查询结果只在完成回调中读取，请求由 TargetingSubsystem 在完成后释放。
-	FTargetingImmediateTaskData::FindOrAdd(RequestHandle).bReleaseOnCompletion = true;
-	Targeting->ExecuteTargetingRequestWithHandle(RequestHandle, FTargetingRequestDelegate::CreateUObject(this, &ThisClass::OnTargetingCompleted, RequestSerial));
+	// 远端客户端触发时，权威端先等待客户端物理帧戳到达，再等待 Mover 推进到同一帧。
+	PendingTargetDataAbilitySystem = ASC;
+	PendingTargetDataSpecHandle    = Handle;
+	PendingTargetDataPredictionKey = ActivationInfo.GetActivationPredictionKey();
+	PendingTargetingRequestSerial  = RequestSerial;
+	PendingTargetDataDelegateHandle = ASC->AbilityTargetDataSetDelegate(Handle, PendingTargetDataPredictionKey)
+	                                      .AddUObject(this, &ThisClass::OnActivationTargetDataSet, RequestSerial);
+
+	if (const UWorld* World = GetWorld())
+	{
+		const FTimerDelegate TimeoutDelegate = FTimerDelegate::CreateUObject(this, &ThisClass::OnTargetingSyncTimeout, RequestSerial);
+		World->GetTimerManager().SetTimer(TargetDataWaitTimer, TimeoutDelegate, TargetDataWaitTimeoutSeconds, false);
+	}
+
+	ASC->CallReplicatedTargetDataDelegatesIfSet(Handle, PendingTargetDataPredictionKey);
 }
 
 void UGameplayAbility_Throw::EndAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo, const bool bReplicateEndAbility, const bool bWasCancelled)
 {
 	if (HasAuthority(&ActivationInfo))
 	{
+		CancelPendingTargetingSync();
 		CancelPendingThrowAlignment();
 
 		// 先解绑，再取消场景；CAS 离场可能同步广播，不能重入当前能力的结束流程。
@@ -259,6 +294,176 @@ void UGameplayAbility_Throw::PollThrowAlignment()
 			EndAbility(GetCurrentAbilitySpecHandle(), GetCurrentActorInfo(), ActivationInfo, HasAuthority(&ActivationInfo), true);
 		}
 	}
+}
+
+void UGameplayAbility_Throw::OnMoverPostFinalizeForTargeting(const FMoverSyncState& SyncState, const FMoverAuxStateContext& AuxState)
+{
+	const uint32 RequestSerial = PendingTargetingRequestSerial;
+	if (!IsActive() || RequestSerial == 0 || RequestSerial != TargetingRequestSerial)
+	{
+		CancelPendingTargetingSync();
+		return;
+	}
+
+	const UMoverComponent* PrimaryMover = PendingFrameWaitMover.Get();
+	if (!IsValid(PrimaryMover))
+	{
+		CancelPendingTargetingSync();
+		ExecuteThrowTargeting(RequestSerial);
+		return;
+	}
+
+	if (PrimaryMover->GetLastTimeStep().ServerFrame >= PendingTargetServerFrame)
+	{
+		CancelPendingTargetingSync();
+		ExecuteThrowTargeting(RequestSerial);
+	}
+}
+
+void UGameplayAbility_Throw::OnActivationTargetDataSet(const FGameplayAbilityTargetDataHandle& TargetDataHandle, FGameplayTag ApplicationTag, const uint32 RequestSerial)
+{
+	if (!IsActive() || RequestSerial != TargetingRequestSerial)
+	{
+		return;
+	}
+
+	int32 TargetServerFrame = INDEX_NONE;
+	for (int32 Index = 0; Index < TargetDataHandle.Num(); ++Index)
+	{
+		if (const FGameplayAbilityTargetData* Data = TargetDataHandle.Get(Index);
+			Data && Data->GetScriptStruct() == FThrowActivationTargetData::StaticStruct())
+		{
+			TargetServerFrame = static_cast<const FThrowActivationTargetData*>(Data)->TargetServerFrame;
+			break;
+		}
+	}
+
+	UAbilitySystemComponent*         ASC           = PendingTargetDataAbilitySystem.Get();
+	const FGameplayAbilitySpecHandle SpecHandle    = PendingTargetDataSpecHandle;
+	const FPredictionKey             PredictionKey = PendingTargetDataPredictionKey;
+	CancelPendingTargetingSync();
+	if (IsValid(ASC))
+	{
+		ASC->ConsumeClientReplicatedTargetData(SpecHandle, PredictionKey);
+	}
+
+	const FGameplayAbilityActorInfo* ActorInfo    = GetCurrentActorInfo();
+	APawn*                           Primary      = ActorInfo ? Cast<APawn>(ActorInfo->AvatarActor.Get()) : nullptr;
+	UMoverComponent*                 PrimaryMover = IsValid(Primary) ? Primary->FindComponentByClass<UMoverComponent>() : nullptr;
+	if (!IsValid(PrimaryMover) || !PrimaryMover->IsBackendAsync() || TargetServerFrame == INDEX_NONE)
+	{
+		ExecuteThrowTargeting(RequestSerial);
+		return;
+	}
+
+	const int32 CurrentServerFrame = PrimaryMover->GetLastTimeStep().ServerFrame;
+	if (TargetServerFrame <= CurrentServerFrame)
+	{
+		ExecuteThrowTargeting(RequestSerial);
+		return;
+	}
+
+	const int32 ClampedTargetFrame = FMath::Min(TargetServerFrame, CurrentServerFrame + MaxTargetServerFrameLead);
+	PendingTargetServerFrame       = ClampedTargetFrame;
+	PendingTargetingRequestSerial  = RequestSerial;
+	PendingFrameWaitMover          = PrimaryMover;
+	PrimaryMover->OnPostFinalize.AddUniqueDynamic(this, &ThisClass::OnMoverPostFinalizeForTargeting);
+
+	if (const UWorld* World = GetWorld())
+	{
+		const FTimerDelegate TimeoutDelegate = FTimerDelegate::CreateUObject(this, &ThisClass::OnTargetingSyncTimeout, RequestSerial);
+		World->GetTimerManager().SetTimer(FrameWaitTimer, TimeoutDelegate, FrameWaitTimeoutSeconds, false);
+	}
+
+	UE_LOGF(LogContextualAnim, Verbose,
+		"UGameplayAbility_Throw::OnActivationTargetDataSet waiting for server frame. PredKey=%d CurrentFrame=%d TargetFrame=%d ClampedFrame=%d",
+		PredictionKey.Current, CurrentServerFrame, TargetServerFrame, ClampedTargetFrame);
+}
+
+void UGameplayAbility_Throw::OnTargetingSyncTimeout(const uint32 RequestSerial)
+{
+	if (!IsActive() || RequestSerial != TargetingRequestSerial)
+	{
+		return;
+	}
+
+	UE_LOGF(LogContextualAnim, Warning,
+		"UGameplayAbility_Throw::OnTargetingSyncTimeout fallback to immediate targeting. PendingTargetFrame=%d",
+		PendingTargetServerFrame);
+	CancelPendingTargetingSync();
+	ExecuteThrowTargeting(RequestSerial);
+}
+
+void UGameplayAbility_Throw::CancelPendingTargetingSync()
+{
+	if (const UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(TargetDataWaitTimer);
+		World->GetTimerManager().ClearTimer(FrameWaitTimer);
+	}
+
+	if (UAbilitySystemComponent* ASC = PendingTargetDataAbilitySystem.Get();
+		IsValid(ASC) && PendingTargetDataDelegateHandle.IsValid())
+	{
+		ASC->AbilityTargetDataSetDelegate(PendingTargetDataSpecHandle, PendingTargetDataPredictionKey).Remove(PendingTargetDataDelegateHandle);
+	}
+	PendingTargetDataDelegateHandle.Reset();
+	PendingTargetDataAbilitySystem.Reset();
+	PendingTargetDataSpecHandle    = FGameplayAbilitySpecHandle();
+	PendingTargetDataPredictionKey = FPredictionKey();
+
+	if (UMoverComponent* Mover = PendingFrameWaitMover.Get())
+	{
+		Mover->OnPostFinalize.RemoveDynamic(this, &ThisClass::OnMoverPostFinalizeForTargeting);
+	}
+	PendingFrameWaitMover.Reset();
+	PendingTargetServerFrame      = INDEX_NONE;
+	PendingTargetingRequestSerial = 0;
+}
+
+void UGameplayAbility_Throw::ExecuteThrowTargeting(const uint32 RequestSerial)
+{
+	if (!IsActive() || TargetingRequestSerial != RequestSerial)
+	{
+		return;
+	}
+
+	const FGameplayAbilityActorInfo*     ActorInfo      = GetCurrentActorInfo();
+	const FGameplayAbilityActivationInfo ActivationInfo = GetCurrentActivationInfo();
+	APawn*                               Primary        = ActorInfo ? Cast<APawn>(ActorInfo->AvatarActor.Get()) : nullptr;
+	if (!IsValid(Primary) || !IsValid(SceneAsset) || !IsValid(TargetingPreset))
+	{
+		EndAbility(GetCurrentAbilitySpecHandle(), ActorInfo, ActivationInfo, HasAuthority(&ActivationInfo), true);
+		return;
+	}
+
+	UTargetingSubsystem* Targeting = UTargetingSubsystem::GetTargetingSubsystem(Primary);
+	if (!Targeting)
+	{
+		EndAbility(GetCurrentAbilitySpecHandle(), ActorInfo, ActivationInfo, HasAuthority(&ActivationInfo), true);
+		return;
+	}
+
+	const UMoverComponent* PrimaryMover = Primary->FindComponentByClass<UMoverComponent>();
+	const int32            ServerFrame  = IsValid(PrimaryMover) ? PrimaryMover->GetLastTimeStep().ServerFrame : INDEX_NONE;
+	const FVector          Location     = Primary->GetActorLocation();
+	const FVector          Velocity     = Primary->GetVelocity();
+	UE_LOGF(LogContextualAnim, Verbose,
+		"UGameplayAbility_Throw::ExecuteThrowTargeting Side=%ls PredKey=%d ServerFrame=%d Loc=(%.2f,%.2f,%.2f) Vel=(%.1f,%.1f)",
+		HasAuthority(&ActivationInfo) ? TEXT("Server") : TEXT("Client"),
+		ActivationInfo.GetActivationPredictionKey().Current,
+		ServerFrame,
+		Location.X, Location.Y, Location.Z,
+		Velocity.X, Velocity.Y);
+
+	FTargetingSourceContext SourceContext;
+	SourceContext.SourceActor  = Primary;
+	SourceContext.SourceObject = SceneAsset;
+	const FTargetingRequestHandle RequestHandle = UTargetingSubsystem::MakeTargetRequestHandle(TargetingPreset, SourceContext);
+
+	// 查询结果只在完成回调中读取，请求由 TargetingSubsystem 在完成后释放。
+	FTargetingImmediateTaskData::FindOrAdd(RequestHandle).bReleaseOnCompletion = true;
+	Targeting->ExecuteTargetingRequestWithHandle(RequestHandle, FTargetingRequestDelegate::CreateUObject(this, &ThisClass::OnTargetingCompleted, RequestSerial));
 }
 
 void UGameplayAbility_Throw::OnTargetingCompleted(const FTargetingRequestHandle RequestHandle, const uint32 RequestSerial)
