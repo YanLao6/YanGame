@@ -3,8 +3,119 @@
 #include "ChaosMover/ChaosMoverSimulation.h"
 #include "ChaosMover/ChaosMoverSimulationTypes.h"
 #include "MoverDataModelTypes.h"
+#include "MoverLayeredMove/YanWallGrindMove.h"
+#include "MoverMode/ContextualSceneMovement.h"
+#include "Physics/GenericPhysicsInterface.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ChaosWallDragCarryMode)
+
+namespace
+{
+	FVector ClampCarryVelocityAgainstWorld_PhysicsThread(
+		const UChaosMoverSimulation* Simulation,
+		const FVector& StartLocation,
+		const FVector& DesiredVelocity,
+		const float DeltaSeconds)
+	{
+		if (!Simulation || DeltaSeconds <= UE_SMALL_NUMBER || DesiredVelocity.IsNearlyZero())
+		{
+			return DesiredVelocity;
+		}
+
+		const FChaosMoverSimulationDefaultInputs* SimInputs =
+			Simulation->GetLocalSimInput().FindDataByType<FChaosMoverSimulationDefaultInputs>();
+		if (!SimInputs || !SimInputs->World)
+		{
+			return DesiredVelocity;
+		}
+
+		const FVector StepDelta = DesiredVelocity * static_cast<double>(DeltaSeconds);
+		const double StepDist = StepDelta.Size();
+		if (StepDist <= UE_KINDA_SMALL_NUMBER)
+		{
+			return DesiredVelocity;
+		}
+
+		// 在物理线程对静态墙体与可破坏物执行安全球扫，消除入墙法向分量，防止高速抓持在调度延迟窗口内穿墙。
+		constexpr float ClearanceCm = 4.0f;
+		const float ProbeRadius = FMath::Max(SimInputs->PawnCollisionRadius, 18.0f);
+		const FVector StepDir = StepDelta / StepDist;
+		const FVector SweepEnd = StartLocation + StepDir * (StepDist + static_cast<double>(ClearanceCm));
+
+		FCollisionObjectQueryParams ObjectParams;
+		ObjectParams.AddObjectTypesToQuery(ECC_WorldStatic);
+		ObjectParams.AddObjectTypesToQuery(ECC_Destructible);
+
+		TArray<FHitResult> Hits;
+		if (!Chaos::Private::FGenericPhysicsInterface_Internal::SpherecastMulti(
+				SimInputs->World,
+				ProbeRadius,
+				Hits,
+				StartLocation,
+				SweepEnd,
+				SimInputs->CollisionChannel,
+				SimInputs->CollisionQueryParams,
+				SimInputs->CollisionResponseParams,
+				ObjectParams))
+		{
+			return DesiredVelocity;
+		}
+
+		FVector ClampedVelocity = DesiredVelocity;
+		for (const FHitResult& Hit : Hits)
+		{
+			if (!Hit.bBlockingHit && !Hit.bStartPenetrating)
+			{
+				continue;
+			}
+
+			const FVector HitNormal = Hit.ImpactNormal.GetSafeNormal();
+			if (HitNormal.IsNearlyZero())
+			{
+				continue;
+			}
+
+			const double NormalSpeed = FVector::DotProduct(ClampedVelocity, HitNormal);
+			if (NormalSpeed >= 0.0)
+			{
+				continue;
+			}
+
+			if (Hit.bStartPenetrating)
+			{
+				const double DepenSpeed = FMath::Clamp(static_cast<double>(Hit.PenetrationDepth) / static_cast<double>(DeltaSeconds), 0.0, 250.0);
+				ClampedVelocity = (ClampedVelocity - HitNormal * NormalSpeed) + HitNormal * DepenSpeed;
+			}
+			else
+			{
+				const double SafeApproach = FMath::Max(0.0, static_cast<double>(Hit.Distance) - static_cast<double>(ClearanceCm));
+				const double MaxIntoWallSpeed = SafeApproach / static_cast<double>(DeltaSeconds);
+				if (-NormalSpeed > MaxIntoWallSpeed)
+				{
+					ClampedVelocity -= HitNormal * (NormalSpeed + MaxIntoWallSpeed);
+				}
+			}
+		}
+
+		return ClampedVelocity;
+	}
+
+	FName ResolveCarryExitModeName(const FMoverSyncState& SyncState, const FName FallbackExitMode)
+	{
+		for (const TSharedPtr<FLayeredMoveBase>& Move : SyncState.LayeredMoves.GetActiveMoves())
+		{
+			if (Move && Move->GetScriptStruct() == FYanLayeredMove_WallGrind::StaticStruct())
+			{
+				const FYanLayeredMove_WallGrind& GrindMove = static_cast<const FYanLayeredMove_WallGrind&>(*Move);
+				if (!GrindMove.bSessionEnded && !GrindMove.PreferredGrindMode.IsNone())
+				{
+					return GrindMove.PreferredGrindMode;
+				}
+			}
+		}
+		return FallbackExitMode;
+	}
+}
 
 const FName UChaosWallDragCarryMode::ModeName(TEXT("WallDragCarry"));
 const FName UChaosWallDragCarriedMode::ModeName(TEXT("WallDragCarried"));
@@ -112,6 +223,8 @@ void UChaosWallDragCarryMode::GenerateMove_Implementation(const FMoverSimContext
 		Velocity += GravityDir * GravityDropSpeed;
 	}
 
+	Velocity = ClampCarryVelocityAgainstWorld_PhysicsThread(Simulation, DefaultSync->GetLocation_WorldSpace(), Velocity, DeltaSeconds);
+
 	const float TargetYaw = SteeredDir.GetSafeNormal2D().IsNearlyZero()
 		? DefaultSync->GetOrientation_WorldSpace().Yaw
 		: SteeredDir.GetSafeNormal2D().Rotation().Yaw;
@@ -136,7 +249,7 @@ void UChaosWallDragCarryMode::SimulationTick_Implementation(const FSimulationTic
 			CarryState->Clear();
 			OutputState.SyncState.SyncStateCollection.RemoveDataByType(FWallDragCarrySyncState::StaticStruct());
 		}
-		OutputState.MovementEndState.NextModeName = ExitMovementMode;
+		OutputState.MovementEndState.NextModeName = ResolveCarryExitModeName(OutputState.SyncState, ExitMovementMode);
 		OutputState.MovementEndState.RemainingMs = Params.TimeStep.StepMs;
 		return;
 	}
@@ -182,7 +295,8 @@ void UChaosWallDragCarriedMode::GenerateMove_Implementation(const FMoverSimConte
 	const FVector DesiredAnchor = CarryState->ComputeExtrapolatedAnchor(TimeStep.BaseSimTimeMs);
 	const FVector CurrentLocation = DefaultSync->GetLocation_WorldSpace();
 	const float MaxSpeed = FMath::Max(100.0f, CarryState->Params.VictimFollowMaxSpeed);
-	const FVector TrackingVelocity = ((DesiredAnchor - CurrentLocation) / DeltaSeconds).GetClampedToMaxSize(MaxSpeed);
+	const FVector RawTrackingVelocity = ((DesiredAnchor - CurrentLocation) / DeltaSeconds).GetClampedToMaxSize(MaxSpeed);
+	const FVector TrackingVelocity = ClampCarryVelocityAgainstWorld_PhysicsThread(Simulation, CurrentLocation, RawTrackingVelocity, DeltaSeconds);
 
 	const float DeltaYaw = FRotator::NormalizeAxis(CarryState->TargetFacingYaw - DefaultSync->GetOrientation_WorldSpace().Yaw);
 	const float MaxTurnRate = FMath::Max(1.0f, CarryState->Params.VictimTurnRateDegrees);
@@ -204,7 +318,7 @@ void UChaosWallDragCarriedMode::SimulationTick_Implementation(const FSimulationT
 			CarryState->Clear();
 			OutputState.SyncState.SyncStateCollection.RemoveDataByType(FWallDragCarrySyncState::StaticStruct());
 		}
-		OutputState.MovementEndState.NextModeName = ExitMovementMode;
+		OutputState.MovementEndState.NextModeName = ResolveCarryExitModeName(OutputState.SyncState, ExitMovementMode);
 		OutputState.MovementEndState.RemainingMs = Params.TimeStep.StepMs;
 		return;
 	}
@@ -221,16 +335,34 @@ UChaosWallDragCarryEnterCheck::UChaosWallDragCarryEnterCheck(const FObjectInitia
 FTransitionEvalResult UChaosWallDragCarryEnterCheck::Evaluate_Implementation(const FSimulationTickParams& Params) const
 {
 	const FWallDragCarrySyncState* CarryState = Params.StartState.SyncState.SyncStateCollection.FindDataByType<FWallDragCarrySyncState>();
-	if (!CarryState || !CarryState->IsActive(Params.TimeStep.BaseSimTimeMs))
+	if (CarryState && CarryState->IsActive(Params.TimeStep.BaseSimTimeMs))
 	{
-		return FTransitionEvalResult::NoTransition;
+		const FName TargetMode = (CarryState->Role == EWallDragCarryRole::Attacker) ? AttackerCarryModeName : VictimCarriedModeName;
+		if (TargetMode.IsNone() || Params.StartState.SyncState.MovementMode == TargetMode)
+		{
+			return FTransitionEvalResult::NoTransition;
+		}
+		return FTransitionEvalResult(TargetMode);
 	}
 
-	const FName TargetMode = (CarryState->Role == EWallDragCarryRole::Attacker) ? AttackerCarryModeName : VictimCarriedModeName;
-	if (TargetMode.IsNone() || Params.StartState.SyncState.MovementMode == TargetMode)
+	// 贴面摩擦（墙面/斜墙/地面）活跃期间始终维持其期望模式（如 Falling），
+	// 配合 FYanLayeredMove_WallGrind 暴露的 Mover.DisableLanding，彻底避免被 Walking 地面约束抢占。
+	if (!FContextualSceneMovementState::IsInSceneMode(Params.StartState.SyncState))
 	{
-		return FTransitionEvalResult::NoTransition;
+		for (const TSharedPtr<FLayeredMoveBase>& Move : Params.StartState.SyncState.LayeredMoves.GetActiveMoves())
+		{
+			if (Move && Move->GetScriptStruct() == FYanLayeredMove_WallGrind::StaticStruct())
+			{
+				const FYanLayeredMove_WallGrind& GrindMove = static_cast<const FYanLayeredMove_WallGrind&>(*Move);
+				const bool bStarted = (GrindMove.ServerStepMs <= 0.0) || (Params.TimeStep.ServerFrame >= GrindMove.StartFrame);
+				if (!GrindMove.bSessionEnded && bStarted && !GrindMove.PreferredGrindMode.IsNone()
+					&& Params.StartState.SyncState.MovementMode != GrindMove.PreferredGrindMode)
+				{
+					return FTransitionEvalResult(GrindMove.PreferredGrindMode);
+				}
+			}
+		}
 	}
 
-	return FTransitionEvalResult(TargetMode);
+	return FTransitionEvalResult::NoTransition;
 }

@@ -78,6 +78,10 @@ struct FWallDragSurfaceTraceParams
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan|WallDrag|Trace", meta = (ClampMin = "0"))
 	float Deceleration = 600.0f;
 
+	/** 保底沿面切向初速（cm/s），防止正面垂直撞墙时因切向速度投影接近零而过早截断折线。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan|WallDrag|Trace", meta = (ClampMin = "0", ForceUnits = "cm/s"))
+	float MinEntrySpeed = 0.0f;
+
 	/** 折线总长度硬上限（cm）；同时与理论停止距离取较小值。 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan|WallDrag|Trace", meta = (ClampMin = "50", ForceUnits = "cm"))
 	float MaxDistance = 2400.0f;

@@ -297,6 +297,20 @@ bool UMoverContextualAnimSceneActorComponent::StartExternalTrajectoryContextualA
 	return false;
 }
 
+void UMoverContextualAnimSceneActorComponent::ForceLeaveActiveScene()
+{
+	if (!IsInActiveScene())
+	{
+		return;
+	}
+
+	EarlyOutContextualAnimScene(/*bStopEveryone=*/true);
+	if (IsInActiveScene())
+	{
+		LeaveScene();
+	}
+}
+
 void UMoverContextualAnimSceneActorComponent::OnMoverPostFinalize(const FMoverSyncState& SyncState, const FMoverAuxStateContext&)
 {
 	if (FContextualSceneMovementState::IsInSceneMode(SyncState))
@@ -415,12 +429,29 @@ void UMoverContextualAnimSceneActorComponent::SetupMoverRootMotionForCurrentBind
 	{
 		bExternalTrajectorySceneActive = true;
 		// 外源轨迹模式下由贴面 LayeredMove 驱动胶囊：跳过 SimDriven RootMotion 接管与 PlayRate 锁定，
-		// 若蒙太奇自带 RootMotion 也显式抑制，防止网格体相对胶囊发生漂移。
+		// 显式抑制根运动并关闭实例级自动混出、回链末端段，防止长距离拖行动画在中途触发自然混出离场。
 		if (AnimMontage && OwnerAnimInstance.IsValid())
 		{
 			if (FAnimMontageInstance* MontageInstance = OwnerAnimInstance->GetActiveInstanceForMontage(AnimMontage))
 			{
 				MontageInstance->PushDisableRootMotion();
+				MontageInstance->bEnableAutoBlendOut = false;
+
+				const FName CurrentSection = MontageInstance->GetCurrentSection();
+				const int32 NumSections = AnimMontage->CompositeSections.Num();
+				if (NumSections > 0)
+				{
+					const FName LoopTarget = !CurrentSection.IsNone()
+						? CurrentSection
+						: AnimMontage->CompositeSections[0].SectionName;
+					for (int32 SectionIdx = 0; SectionIdx < NumSections; ++SectionIdx)
+					{
+						if (MontageInstance->GetNextSectionID(SectionIdx) == INDEX_NONE)
+						{
+							MontageInstance->SetNextSectionName(AnimMontage->CompositeSections[SectionIdx].SectionName, LoopTarget);
+						}
+					}
+				}
 			}
 		}
 		return;
@@ -514,19 +545,21 @@ void UMoverContextualAnimSceneActorComponent::MaintainExternalTrajectoryLoop() c
 		return;
 	}
 
-	// 若资产尚未在编辑器配置循环段，在进入 BlendOut 窗口前自动回绕到段首，防止长距离拖行动画提前退出。
+	MontageInstance->bEnableAutoBlendOut = false;
+
+	// 兜底保护：若蒙太奇未配置段循环（或无命名段），确保段回链并在末段前安全回绕。
 	const FName CurrentSection = MontageInstance->GetCurrentSection();
 	if (MontageInstance->GetNextSection() == NAME_None)
 	{
-		const float PlayLength = Montage->GetPlayLength();
-		const float GuardMargin = FMath::Clamp(Montage->BlendOut.GetBlendTime() + 0.05f, 0.08f, FMath::Max(PlayLength * 0.25f, 0.08f));
-		if (PlayLength > GuardMargin && MontageInstance->GetPosition() >= (PlayLength - GuardMargin))
+		if (!CurrentSection.IsNone())
 		{
-			if (!CurrentSection.IsNone())
-			{
-				MontageInstance->JumpToSectionName(CurrentSection);
-			}
-			else
+			MontageInstance->SetNextSectionName(CurrentSection, CurrentSection);
+		}
+		else
+		{
+			const float PlayLength = Montage->GetPlayLength();
+			const float GuardMargin = FMath::Clamp(Montage->BlendOut.GetBlendTime() + 0.05f, 0.08f, FMath::Max(PlayLength * 0.25f, 0.08f));
+			if (PlayLength > GuardMargin && MontageInstance->GetPosition() >= (PlayLength - GuardMargin))
 			{
 				MontageInstance->SetPosition(0.0f);
 			}

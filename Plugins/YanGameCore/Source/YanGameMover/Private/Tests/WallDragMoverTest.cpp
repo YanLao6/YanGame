@@ -351,6 +351,30 @@ bool FWallDragSurfaceTraceGeometryTest::RunTest(const FString& Parameters)
 		Env.DisableActorCollision(CeilingSlab);
 	}
 
+	// 5. 正面垂直撞击长墙 + MinEntrySpeed 保底：切向投影接近零时仍应按保底初速采样完整长折线
+	{
+		AActor* LongWall = Env.SpawnBoxWall(FVector(200.0, 600.0, 150.0), FVector(20.0, 1200.0, 200.0));
+		FWallDragSurfaceTraceParams HeadOnParams = BaseParams;
+		HeadOnParams.MinEntrySpeed = 950.0f;
+		HeadOnParams.Deceleration = 320.0f;
+		HeadOnParams.StepDistance = 60.0f;
+		HeadOnParams.MaxPoints = 24;
+		FWallDragSurfaceTraceResult Result;
+		const bool bTraced = UMoverTargetingLibrary::TraceWallDragSurfacePath(
+			Env.World,
+			FVector(80.0, 0.0, 150.0),
+			FVector(1400.0, 0.001, 0.0),
+			FVector(0.0, 1.0, 0.0),
+			HeadOnParams,
+			{},
+			Result);
+		TestTrue(TEXT("正面垂直撞墙按保底初速采样成功"), bTraced);
+		TestEqual(TEXT("保底初速生效"), Result.EntrySpeed, 950.0f);
+		TestTrue(TEXT("正面垂直撞墙折线采样点数充足"), Result.SurfacePath.Num() >= 12);
+		TestTrue(TEXT("正面垂直撞墙折线覆盖足够滑行距离"), YanWallGrindPath::ComputeTotalLength(Result.SurfacePath) >= 600.0);
+		Env.DisableActorCollision(LongWall);
+	}
+
 	return !HasAnyErrors();
 }
 

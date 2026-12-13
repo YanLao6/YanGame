@@ -437,7 +437,7 @@ bool UMoverTargetingLibrary::TraceWallDragSurfacePathFromHit(
 	}
 
 	OutResult.InitialTangent = InitialTangent;
-	OutResult.EntrySpeed     = FMath::Max(0.0f, static_cast<float>(FVector::DotProduct(MoveVelocity, InitialTangent)));
+	OutResult.EntrySpeed     = FMath::Max(Params.MinEntrySpeed, static_cast<float>(FVector::DotProduct(MoveVelocity, InitialTangent)));
 
 	const double StopDistance = (Params.Deceleration > 0.0f && OutResult.EntrySpeed > 0.0f)
 		? YanWallGrindPath::ComputeStopDistance(OutResult.EntrySpeed, Params.Deceleration)

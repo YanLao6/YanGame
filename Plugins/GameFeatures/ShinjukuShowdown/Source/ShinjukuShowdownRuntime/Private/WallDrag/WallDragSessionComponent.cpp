@@ -611,11 +611,14 @@ void UWallDragSessionComponent::TickCarrying(const float DeltaTime)
 
 	if ((Now - LastAnchorRefreshWorldTime) >= static_cast<double>(Config->CarryAnchorRefreshIntervalSeconds))
 	{
-		LastAnchorRefreshWorldTime = Now;
-		const FVector EffectiveVelocity = AttackerVelocity.SizeSquared() > 100.0
-			? AttackerVelocity
-			: CurrentCarryDirection * static_cast<double>(Config->CarryParams.CarrySpeed);
-		RefreshVictimCarryAnchor(*Attacker, CurrentCarryDirection, EffectiveVelocity);
+		// 仅在攻方已进入物理抓持飞行并具备真实速度后再下发前瞻锚点，避免起飞前覆盖同步初始锚点。
+		const bool bAttackerCarryingInSim = IsValid(AttackerMover.Get())
+			&& AttackerMover->HasGameplayTag(Mover_IsWallDragCarrying, true);
+		if (bAttackerCarryingInSim && AttackerVelocity.SizeSquared() > 100.0)
+		{
+			LastAnchorRefreshWorldTime = Now;
+			RefreshVictimCarryAnchor(*Attacker, CurrentCarryDirection, AttackerVelocity);
+		}
 	}
 
 	FHitResult SurfaceHit;
@@ -632,6 +635,7 @@ void UWallDragSessionComponent::TickCarrying(const float DeltaTime)
 	TraceParams.CapsuleRadius               = VictimRadius;
 	TraceParams.CapsuleHalfHeight           = VictimHalfHeight;
 	TraceParams.Deceleration                = Config->DragDeceleration;
+	TraceParams.MinEntrySpeed               = Config->MinDragEntrySpeed;
 
 	const double EffectiveSpeed = FMath::Max(AttackerVelocity.Size(), static_cast<double>(Config->MinDragEntrySpeed));
 	const FVector MoveVel = (AttackerVelocity.SizeSquared() > 100.0 ? AttackerVelocity.GetSafeNormal() : CurrentCarryDirection) * EffectiveSpeed;
@@ -686,9 +690,61 @@ void UWallDragSessionComponent::RefreshVictimCarryAnchor(const APawn& Attacker, 
 		return;
 	}
 
-	const FVector AnchorLocation = Attacker.GetActorLocation()
+	// 联网模式下守方快照按 EventSchedulingMinDelaySeconds 延迟生效，提前按当前速度补偿这段调度飞行位移；
+	// 同时沿途扫测静态/可破坏墙体，确保前瞻锚点绝不落到墙体背面。
+	const double SchedulingDelaySeconds = (Attacker.GetNetMode() != NM_Standalone)
+		? static_cast<double>(UE::YanMover::ContextualScene::GetEventSchedulingDelaySeconds(ActiveVictim.Get()))
+		: 0.0;
+	const FVector AttackerLocation = Attacker.GetActorLocation();
+	const FVector PredictedAttackerLoc = AttackerLocation + CarryVelocity * SchedulingDelaySeconds;
+	FVector AnchorLocation = PredictedAttackerLoc
 		+ CarryDir * static_cast<double>(Config->CarryVictimForwardOffset)
 		+ FVector::UpVector * static_cast<double>(Config->CarryVictimVerticalOffset);
+	FVector AnchorVelocity = CarryVelocity;
+
+	if (const UWorld* World = GetWorld())
+	{
+		float VictimRadius = 34.0f;
+		float VictimHalfHeight = 90.0f;
+		if (const APawn* VictimPawn = ActiveVictim.Get())
+		{
+			GetPawnCapsuleDimensions(*VictimPawn, VictimRadius, VictimHalfHeight);
+		}
+
+		FCollisionObjectQueryParams ObjectParams;
+		ObjectParams.AddObjectTypesToQuery(ECC_WorldStatic);
+		if (Config->SurfaceTraceParams.bIncludeDestructible)
+		{
+			ObjectParams.AddObjectTypesToQuery(ECC_Destructible);
+		}
+
+		FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(WallDragCarryAnchorClamp), /*bInTraceComplex=*/false);
+		QueryParams.AddIgnoredActor(&Attacker);
+		if (const APawn* VictimPawn = ActiveVictim.Get())
+		{
+			QueryParams.AddIgnoredActor(VictimPawn);
+		}
+
+		FHitResult AnchorHit;
+		if (World->SweepSingleByObjectType(
+			    AnchorHit,
+			    AttackerLocation,
+			    AnchorLocation,
+			    FQuat::Identity,
+			    ObjectParams,
+			    FCollisionShape::MakeSphere(FMath::Max(VictimRadius + 4.0f, 18.0f)),
+			    QueryParams)
+			&& AnchorHit.bBlockingHit)
+		{
+			const FVector HitNormal = AnchorHit.ImpactNormal.GetSafeNormal();
+			AnchorLocation = AnchorHit.Location + HitNormal * 2.0;
+			const double IntoWallSpeed = FVector::DotProduct(AnchorVelocity, HitNormal);
+			if (IntoWallSpeed < 0.0)
+			{
+				AnchorVelocity -= HitNormal * IntoWallSpeed;
+			}
+		}
+	}
 
 	FWallDragCarryControlEffect RefreshEffect;
 	RefreshEffect.SessionId            = ActiveCarrySessionId;
@@ -696,7 +752,7 @@ void UWallDragSessionComponent::RefreshVictimCarryAnchor(const APawn& Attacker, 
 	RefreshEffect.UpdateSequence       = ++CarryUpdateSequence;
 	RefreshEffect.InitialDirection     = CarryDir;
 	RefreshEffect.TargetAnchorLocation = AnchorLocation;
-	RefreshEffect.TargetAnchorVelocity = CarryVelocity;
+	RefreshEffect.TargetAnchorVelocity = AnchorVelocity;
 	RefreshEffect.TargetFacingYaw      = static_cast<float>(CarryDir.Rotation().Yaw);
 	RefreshEffect.Params               = Config->CarryParams;
 
@@ -1068,6 +1124,7 @@ void UWallDragSessionComponent::HandleWallGrindEnded(AActor* Target, const EWall
 		TraceParams.CapsuleRadius               = VictimRadius;
 		TraceParams.CapsuleHalfHeight           = VictimHalfHeight;
 		TraceParams.Deceleration                = Config->DragDeceleration;
+		TraceParams.MinEntrySpeed               = Config->MinDragEntrySpeed;
 
 		FHitResult SyntheticGroundHit;
 		SyntheticGroundHit.bBlockingHit = true;
@@ -1464,31 +1521,34 @@ void UWallDragSessionComponent::ExecuteFlingRelease()
 
 void UWallDragSessionComponent::StopActiveCAS()
 {
-	if (UMoverContextualAnimSceneActorComponent* DragComp = ActiveDragSceneComp.Get())
+	auto ForceStopSceneComponent = [](UMoverContextualAnimSceneActorComponent* Comp)
 	{
-		ActiveDragSceneComp.Reset();
-		if (DragComp->IsInActiveScene())
+		if (IsValid(Comp) && Comp->IsInActiveScene())
 		{
-			DragComp->EarlyOutContextualAnimScene(/*bStopEveryone=*/true);
+			Comp->ForceLeaveActiveScene();
 		}
-	}
-	else
-	{
-		ActiveDragSceneComp.Reset();
-	}
+	};
 
-	if (UMoverContextualAnimSceneActorComponent* FlingComp = ActiveFlingSceneComp.Get())
+	UMoverContextualAnimSceneActorComponent* DragComp = ActiveDragSceneComp.Get();
+	ActiveDragSceneComp.Reset();
+	ForceStopSceneComponent(DragComp);
+
+	UMoverContextualAnimSceneActorComponent* FlingComp = ActiveFlingSceneComp.Get();
+	if (IsValid(FlingComp))
 	{
 		FlingComp->OnLeftSceneDelegate.RemoveDynamic(this, &ThisClass::OnFlingCASLeftScene);
-		ActiveFlingSceneComp.Reset();
-		if (FlingComp->IsInActiveScene())
-		{
-			FlingComp->EarlyOutContextualAnimScene(/*bStopEveryone=*/true);
-		}
 	}
-	else
+	ActiveFlingSceneComp.Reset();
+	ForceStopSceneComponent(FlingComp);
+
+	// 兜底检查攻守双方各自 CAS 组件：即使发起方提前离场导致主组件 IsInActiveScene 为 false，也必须确保守方彻底离场不残留。
+	if (const AActor* Attacker = GetOwner())
 	{
-		ActiveFlingSceneComp.Reset();
+		ForceStopSceneComponent(Attacker->FindComponentByClass<UMoverContextualAnimSceneActorComponent>());
+	}
+	if (const APawn* Victim = ActiveVictim.Get())
+	{
+		ForceStopSceneComponent(Victim->FindComponentByClass<UMoverContextualAnimSceneActorComponent>());
 	}
 }
 

@@ -119,6 +119,9 @@ public:
 	/** 权威端在所有参与方完成落位后启动 RootMotion 驱动的 CAS，并记录 ReplicatedAlignedSceneId 供客户端门控。 */
 	UE_API bool StartPreparedContextualAnimScene(const FContextualAnimSceneBindings& InBindings);
 
+	/** 强制结束当前活跃场景：优先调用 EarlyOut 同步广播全员，若仍残留则回退到基类 LeaveScene 彻底清理。 */
+	UE_API void ForceLeaveActiveScene();
+
 	/** 权威端启动外源轨迹驱动（ExternalTrajectory）的 CAS，跳过场景落位与 RootMotion 接管，按 WallGrindSessionId 门控客户端起播。 */
 	UE_API bool StartExternalTrajectoryContextualAnimScene(const FContextualAnimSceneBindings& InBindings, uint64 WallGrindSessionId);
 

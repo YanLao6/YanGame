@@ -154,8 +154,8 @@ struct FWallDragCarryParams
 	float VictimTurnRateDegrees = 720.0f;
 
 	/** 守方使用旧攻方轨迹快照进行速度外推的最长允许时间（秒）。 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan|WallDrag|Carry", meta = (ClampMin = "0", ClampMax = "0.5", ForceUnits = "s"))
-	float SnapshotExtrapolationMaxSeconds = 0.15f;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan|WallDrag|Carry", meta = (ClampMin = "0", ClampMax = "0.8", ForceUnits = "s"))
+	float SnapshotExtrapolationMaxSeconds = 0.35f;
 
 	UE_API void NetSerialize(FArchive& Ar);
 	UE_API bool operator==(const FWallDragCarryParams& Other) const;

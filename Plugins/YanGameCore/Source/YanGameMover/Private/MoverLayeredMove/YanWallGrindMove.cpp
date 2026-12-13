@@ -76,7 +76,15 @@ bool FYanLayeredMove_WallGrind::EvaluateSurfacePoseAtElapsed(
 
 bool FYanLayeredMove_WallGrind::HasGameplayTag(FGameplayTag TagToFind, bool bExactMatch) const
 {
-	return !bSessionEnded && (bExactMatch ? TagToFind.MatchesTagExact(Mover_IsWallGrinding) : TagToFind.MatchesTag(Mover_IsWallGrinding));
+	if (bSessionEnded)
+	{
+		return false;
+	}
+	if (bExactMatch)
+	{
+		return TagToFind.MatchesTagExact(Mover_IsWallGrinding) || TagToFind.MatchesTagExact(Mover_DisableLanding);
+	}
+	return TagToFind.MatchesTag(Mover_IsWallGrinding) || TagToFind.MatchesTag(Mover_DisableLanding);
 }
 
 void FYanLayeredMove_WallGrind::GetGameplayTags(FGameplayTagContainer& InOutTags) const
@@ -84,6 +92,7 @@ void FYanLayeredMove_WallGrind::GetGameplayTags(FGameplayTagContainer& InOutTags
 	if (!bSessionEnded)
 	{
 		InOutTags.AddTag(Mover_IsWallGrinding);
+		InOutTags.AddTag(Mover_DisableLanding);
 	}
 }
 
@@ -191,9 +200,13 @@ bool FYanLayeredMove_WallGrind::GenerateMove_Async(const FMoverTickStartData& St
 		}
 	}
 
-	OutProposedMove.MixMode        = MixMode;
-	OutProposedMove.PreferredMode  = FMath::IsNearlyZero(ElapsedSinceStartMs) ? PreferredGrindMode : NAME_None;
-	OutProposedMove.LinearVelocity = Velocity;
+	OutProposedMove.MixMode         = MixMode;
+	OutProposedMove.PreferredMode   = (!PreferredGrindMode.IsNone() && StartState.SyncState.MovementMode != PreferredGrindMode)
+		? PreferredGrindMode
+		: NAME_None;
+	OutProposedMove.LinearVelocity  = Velocity;
+	OutProposedMove.bHasDirIntent   = !Velocity.IsNearlyZero();
+	OutProposedMove.DirectionIntent = OutProposedMove.bHasDirIntent ? Velocity.GetSafeNormal() : FVector::ZeroVector;
 
 	if (bControlOrientation)
 	{
