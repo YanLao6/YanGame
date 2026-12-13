@@ -81,13 +81,26 @@ namespace
 
 	FVector ResolveInitialCarryDirection(const APawn& Attacker, const float MaxPitchDegrees)
 	{
+		// 本地控制端直接读即时镜头 ControlRotation；服务端评估远端 ChaosMover 玩家时，
+		// 须从 Mover 输入包读取玩家实时上传的 ControlRotation，避免卡在出生点旋转。
 		FVector RawDir = Attacker.GetActorForwardVector();
-		if (Attacker.GetController() != nullptr)
+		if (Attacker.IsLocallyControlled() && Attacker.GetController() != nullptr)
 		{
 			const FVector ControlDir = Attacker.GetControlRotation().Vector();
 			if (!ControlDir.IsNearlyZero())
 			{
 				RawDir = ControlDir;
+			}
+		}
+		else if (const UMoverComponent* MoverComp = Attacker.FindComponentByClass<UMoverComponent>())
+		{
+			if (const FCharacterDefaultInputs* CharInputs = MoverComp->GetLastInputCmd().InputCollection.FindDataByType<FCharacterDefaultInputs>())
+			{
+				const FVector MoverControlDir = CharInputs->ControlRotation.Vector();
+				if (!MoverControlDir.IsNearlyZero())
+				{
+					RawDir = MoverControlDir;
+				}
 			}
 		}
 		return ClampDirectionPitch(RawDir, MaxPitchDegrees);
@@ -96,6 +109,9 @@ namespace
 	FVector ResolveFallbackSlideDirection(const APawn& Attacker, const UMoverComponent* AttackerMover, const FVector& SurfaceNormal, const FVector& CarryDir)
 	{
 		const FVector UnitNormal = SurfaceNormal.GetSafeNormal();
+		const bool bIsWallSurface = FMath::Abs(UnitNormal.Z) <= 0.65;
+		const FVector RightAxis = FVector::CrossProduct(FVector::UpVector, UnitNormal).GetSafeNormal();
+
 		// 优先读取玩家横向移动输入，允许在垂直撞墙瞬间自主决定向左还是向右滑行。
 		if (IsValid(AttackerMover) && !UnitNormal.IsNearlyZero())
 		{
@@ -105,7 +121,7 @@ namespace
 				if (MoveInput.SizeSquared() > 0.04)
 				{
 					const FVector ProjectedInput = FVector::VectorPlaneProject(MoveInput, UnitNormal).GetSafeNormal();
-					if (!ProjectedInput.IsNearlyZero())
+					if (!ProjectedInput.IsNearlyZero() && (!bIsWallSurface || ProjectedInput.Size2D() >= 0.35))
 					{
 						return ProjectedInput;
 					}
@@ -115,14 +131,29 @@ namespace
 
 		if (!UnitNormal.IsNearlyZero())
 		{
-			const FVector ProjectedCarry = FVector::VectorPlaneProject(CarryDir, UnitNormal).GetSafeNormal();
-			if (!ProjectedCarry.IsNearlyZero())
+			if (bIsWallSurface && !RightAxis.IsNearlyZero())
 			{
-				return ProjectedCarry;
+				// 墙面场景仅当水平冲量有明显沿墙侧向分量时沿该侧滑行，防止微重力 Z 漂移变成垂直砸地/爬天。
+				const FVector CarryHoriz = CarryDir.GetSafeNormal2D();
+				if (!CarryHoriz.IsNearlyZero())
+				{
+					const double AlongWallDot = FVector::DotProduct(CarryHoriz, RightAxis);
+					if (FMath::Abs(AlongWallDot) >= 0.25)
+					{
+						return RightAxis * (AlongWallDot >= 0.0 ? 1.0 : -1.0);
+					}
+				}
+			}
+			else
+			{
+				const FVector ProjectedCarry = FVector::VectorPlaneProject(CarryDir, UnitNormal).GetSafeNormal();
+				if (!ProjectedCarry.IsNearlyZero())
+				{
+					return ProjectedCarry;
+				}
 			}
 		}
 
-		const FVector RightAxis = FVector::CrossProduct(FVector::UpVector, UnitNormal).GetSafeNormal();
 		if (!RightAxis.IsNearlyZero())
 		{
 			const FVector AttackerRight = Attacker.GetActorRightVector().GetSafeNormal2D();
@@ -131,6 +162,32 @@ namespace
 		}
 
 		return FVector::ForwardVector;
+	}
+
+	FVector ClampLaunchUpwardSpeed(const FVector& RawDirection, const double TargetSpeed, const double MaxUpSpeed)
+	{
+		const FVector UnitDir = RawDirection.GetSafeNormal();
+		if (UnitDir.IsNearlyZero() || TargetSpeed <= UE_SMALL_NUMBER)
+		{
+			return FVector::ForwardVector * TargetSpeed;
+		}
+
+		FVector Velocity = UnitDir * TargetSpeed;
+		if (MaxUpSpeed >= 0.0 && Velocity.Z > MaxUpSpeed)
+		{
+			const double ClampedZ = MaxUpSpeed;
+			const double RemainingHorizSq = FMath::Max(0.0, TargetSpeed * TargetSpeed - ClampedZ * ClampedZ);
+			const FVector HorizDir = UnitDir.GetSafeNormal2D();
+			if (!HorizDir.IsNearlyZero())
+			{
+				Velocity = HorizDir * FMath::Sqrt(RemainingHorizSq) + FVector(0.0, 0.0, ClampedZ);
+			}
+			else
+			{
+				Velocity.Z = ClampedZ;
+			}
+		}
+		return Velocity;
 	}
 
 	FTransform GetTrackRootInScene(const FContextualAnimTrack& Track, const USkeletalMeshComponent& Mesh, const AActor& Actor)
@@ -365,72 +422,86 @@ FVector UWallDragSessionComponent::ComputeSafeFlingVelocity(
 	const FVector& SurfaceNormal,
 	const UWallDragConfigDataAsset* Config)
 {
-	const float WallSpeed = Config ? Config->FlingWallLaunchSpeed : 1750.0f;
-	const float AirSpeed  = Config ? Config->FlingAirLaunchSpeed : 1250.0f;
+	const double WallSpeed  = Config ? static_cast<double>(Config->FlingWallLaunchSpeed) : 1400.0;
+	const double AirSpeed   = Config ? static_cast<double>(Config->FlingAirLaunchSpeed) : 1100.0;
+	const double MaxUpSpeed = Config ? static_cast<double>(Config->MaxFlingUpwardSpeed) : 320.0;
 
 	const FVector SafeForward = ForwardOrTangent.GetSafeNormal();
 	const FVector SafeNormal  = SurfaceNormal.GetSafeNormal();
 
 	if (!bFromSurfaceDrag)
 	{
-		const float FwdWeight = Config ? Config->FlingAirForwardWeight : 0.85f;
-		const float UpWeight  = Config ? Config->FlingAirUpwardWeight : 0.35f;
-		const FVector HorizontalFwd = SafeForward.IsNearlyZero() ? FVector::ForwardVector : SafeForward;
-		const FVector LaunchDir = (HorizontalFwd * static_cast<double>(FwdWeight) + FVector::UpVector * static_cast<double>(UpWeight)).GetSafeNormal();
-		return (LaunchDir.IsNearlyZero() ? FVector::ForwardVector : LaunchDir) * static_cast<double>(AirSpeed);
+		const double FwdWeight = Config ? static_cast<double>(Config->FlingAirForwardWeight) : 0.95;
+		const double UpWeight  = Config ? static_cast<double>(Config->FlingAirUpwardWeight) : 0.18;
+		const FVector HorizontalFwd = SafeForward.GetSafeNormal2D().IsNearlyZero() ? FVector::ForwardVector : SafeForward.GetSafeNormal2D();
+		const FVector LaunchDir = (HorizontalFwd * FwdWeight + FVector::UpVector * UpWeight).GetSafeNormal();
+		return ClampLaunchUpwardSpeed(LaunchDir, AirSpeed, MaxUpSpeed);
 	}
 
 	if (SurfaceType == ESurfaceDragType::Ceiling)
 	{
 		const FVector OutNormal = SafeNormal.IsNearlyZero() ? -FVector::UpVector : SafeNormal;
 		const FVector Tangent   = SafeForward.IsNearlyZero() ? FVector::ForwardVector : SafeForward;
-		const float TanWeight   = Config ? Config->FlingWallTangentWeight : 0.65f;
-		const float OutWeight   = FMath::Max(Config ? Config->FlingWallOutwardWeight : 0.55f, 0.70f);
-		FVector LaunchDir       = (Tangent * static_cast<double>(TanWeight) + OutNormal * static_cast<double>(OutWeight)).GetSafeNormal();
+		const double TanWeight  = Config ? static_cast<double>(Config->FlingWallTangentWeight) : 0.72;
+		const double OutWeight  = FMath::Max(Config ? static_cast<double>(Config->FlingWallOutwardWeight) : 0.65, 0.70);
+		FVector LaunchDir       = (Tangent * TanWeight + OutNormal * OutWeight).GetSafeNormal();
 		if (FVector::DotProduct(LaunchDir, OutNormal) < 0.35)
 		{
 			LaunchDir = (LaunchDir + OutNormal * 0.65).GetSafeNormal();
 		}
-		return LaunchDir * static_cast<double>(AirSpeed);
+		return LaunchDir * AirSpeed;
 	}
 
 	if (SurfaceType == ESurfaceDragType::Ground)
 	{
 		const FVector OutNormal = SafeNormal.IsNearlyZero() ? FVector::UpVector : SafeNormal;
 		const FVector Tangent   = SafeForward.IsNearlyZero() ? FVector::ForwardVector : SafeForward;
-		const float TanWeight   = Config ? Config->FlingGroundTangentWeight : 0.65f;
-		const float OutWeight   = Config ? Config->FlingGroundOutwardWeight : 0.70f;
-		FVector LaunchDir       = (Tangent * static_cast<double>(TanWeight) + OutNormal * static_cast<double>(OutWeight)).GetSafeNormal();
-		if (FVector::DotProduct(LaunchDir, OutNormal) < 0.30)
+		const double TanWeight  = Config ? static_cast<double>(Config->FlingGroundTangentWeight) : 0.90;
+		const double OutWeight  = Config ? static_cast<double>(Config->FlingGroundOutwardWeight) : 0.22;
+		FVector LaunchDir       = (Tangent * TanWeight + OutNormal * OutWeight).GetSafeNormal();
+		if (FVector::DotProduct(LaunchDir, OutNormal) < 0.15)
 		{
-			LaunchDir = (LaunchDir + OutNormal * 0.5).GetSafeNormal();
+			LaunchDir = (LaunchDir + OutNormal * 0.30).GetSafeNormal();
 		}
-		return LaunchDir * static_cast<double>(WallSpeed);
+
+		FVector Velocity = ClampLaunchUpwardSpeed(LaunchDir, WallSpeed, MaxUpSpeed);
+		// 上坡斜坡若被水平上限压回坡内，补足最小离坡法向余量避免钻入斜坡。
+		if (FVector::DotProduct(Velocity.GetSafeNormal(), OutNormal) < 0.15)
+		{
+			const FVector MinClearDir = (Tangent * 0.96 + OutNormal * 0.28).GetSafeNormal();
+			Velocity = MinClearDir * WallSpeed;
+		}
+		return Velocity;
 	}
 
-	// Wall / Sloped Wall：保证拥有足够的正外法线分量，绝不把目标甩进墙面。
-	const FVector OutNormal = SafeNormal.IsNearlyZero() ? FVector::RightVector : SafeNormal;
-	const FVector Tangent   = SafeForward.IsNearlyZero() ? FVector::ForwardVector : SafeForward;
-	const float TanWeight   = Config ? Config->FlingWallTangentWeight : 0.65f;
-	const float OutWeight   = Config ? Config->FlingWallOutwardWeight : 0.55f;
-	const float UpWeight    = Config ? Config->FlingWallUpwardWeight : 0.35f;
+	// Wall / Sloped Wall：先用水平切线与表面外法线合成向外抛射方向，再叠加受限微抬量，
+	// 防止末端上倾切线与向上权重叠加导致垂直冲天，同时保证倒斜墙严格朝墙外侧脱出。
+	const FVector OutNormal  = SafeNormal.IsNearlyZero() ? FVector::RightVector : SafeNormal;
+	const FVector Tangent2D  = SafeForward.GetSafeNormal2D().IsNearlyZero()
+		? FVector::CrossProduct(FVector::UpVector, OutNormal).GetSafeNormal()
+		: SafeForward.GetSafeNormal2D();
+	const double TanWeight   = Config ? static_cast<double>(Config->FlingWallTangentWeight) : 0.72;
+	const double OutWeight   = Config ? static_cast<double>(Config->FlingWallOutwardWeight) : 0.65;
+	const double UpWeight    = Config ? static_cast<double>(Config->FlingWallUpwardWeight) : 0.18;
 
-	FVector LaunchDir = (Tangent * static_cast<double>(TanWeight)
-		+ OutNormal * static_cast<double>(OutWeight)
-		+ FVector::UpVector * static_cast<double>(UpWeight)).GetSafeNormal();
-
+	FVector LaunchDir = (Tangent2D * TanWeight + OutNormal * OutWeight + FVector::UpVector * UpWeight).GetSafeNormal();
 	if (LaunchDir.IsNearlyZero())
 	{
 		LaunchDir = OutNormal;
 	}
 	else if (FVector::DotProduct(LaunchDir, OutNormal) < 0.25)
 	{
-		// 严重倒斜墙时 Up 分量可能抵消外法线，强行补足外法线分量以保证严格向墙外甩出。
 		const double Deficit = 0.35 - FVector::DotProduct(LaunchDir, OutNormal);
 		LaunchDir = (LaunchDir + OutNormal * (Deficit + 0.15)).GetSafeNormal();
 	}
 
-	return LaunchDir * static_cast<double>(WallSpeed);
+	FVector Velocity = ClampLaunchUpwardSpeed(LaunchDir, WallSpeed, MaxUpSpeed);
+	if (FVector::DotProduct(Velocity.GetSafeNormal(), OutNormal) < 0.25)
+	{
+		const FVector SafeDir = (Velocity.GetSafeNormal() + OutNormal * 0.35).GetSafeNormal();
+		Velocity = ClampLaunchUpwardSpeed(SafeDir, WallSpeed, MaxUpSpeed);
+	}
+	return Velocity;
 }
 
 bool UWallDragSessionComponent::BeginSession(APawn* InTarget, const UWallDragConfigDataAsset* InConfig)
@@ -469,12 +540,14 @@ bool UWallDragSessionComponent::BeginSession(APawn* InTarget, const UWallDragCon
 	VictimMover                  = TargetMover;
 	AttackerASC                  = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Attacker);
 	VictimASC                    = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(InTarget);
-	ActiveCarrySessionId         = AllocateWallDragSessionId();
-	ActiveWallGrindSessionId     = 0;
-	CarryUpdateSequence          = 1;
-	bHasTransitionedWallToGround = false;
-	bFlingReleased               = false;
-	ActiveSurfaceType            = ESurfaceDragType::Wall;
+	ActiveCarrySessionId           = AllocateWallDragSessionId();
+	ActivePairContactSessionId     = ActiveCarrySessionId;
+	ActiveWallGrindSessionId       = 0;
+	CarryUpdateSequence            = 1;
+	bHasTransitionedWallToGround   = false;
+	bFlingReleased                 = false;
+	bScheduledDeferredContactClear = false;
+	ActiveSurfaceType              = ESurfaceDragType::Wall;
 
 	int32 SyncFrame = INDEX_NONE;
 	double StepMs   = 0.0;
@@ -486,13 +559,19 @@ bool UWallDragSessionComponent::BeginSession(APawn* InTarget, const UWallDragCon
 		+ FVector::UpVector * static_cast<double>(InConfig->CarryVictimVerticalOffset);
 	const FVector InitialAnchorVelocity = CurrentCarryDirection * static_cast<double>(InConfig->CarryParams.CarrySpeed);
 
+	// 抓持飞行的实际超时由服务端 TickCarrying 按 Config->CarryParams.MaxCarryDurationSeconds 精确结算，
+	// 仿真层的 ExpirationSimTimeMs 须预留网络调度冗余，避免物理线程早于 ExecuteFlingRelease 自行退回常规模式。
+	constexpr float CarrySimulationSafetySlackSeconds = 1.5f;
+	FWallDragCarryParams SimCarryParams = InConfig->CarryParams;
+	SimCarryParams.MaxCarryDurationSeconds += CarrySimulationSafetySlackSeconds;
+
 	FWallDragCarryControlEffect AttackerEffect;
 	AttackerEffect.SessionId        = ActiveCarrySessionId;
 	AttackerEffect.Role             = EWallDragCarryRole::Attacker;
 	AttackerEffect.UpdateSequence   = CarryUpdateSequence;
 	AttackerEffect.StartFrame       = SyncFrame;
 	AttackerEffect.InitialDirection = CurrentCarryDirection;
-	AttackerEffect.Params           = InConfig->CarryParams;
+	AttackerEffect.Params           = SimCarryParams;
 
 	FWallDragCarryControlEffect VictimEffect;
 	VictimEffect.SessionId            = ActiveCarrySessionId;
@@ -503,7 +582,7 @@ bool UWallDragSessionComponent::BeginSession(APawn* InTarget, const UWallDragCon
 	VictimEffect.TargetAnchorLocation = InitialAnchorLocation;
 	VictimEffect.TargetAnchorVelocity = InitialAnchorVelocity;
 	VictimEffect.TargetFacingYaw      = static_cast<float>(CurrentCarryDirection.Rotation().Yaw);
-	VictimEffect.Params               = InConfig->CarryParams;
+	VictimEffect.Params               = SimCarryParams;
 
 	const bool bAttackerQueued = UE::YanMover::WallDrag::SubmitCarryControlEffect(*PrimaryMover, AttackerEffect, SyncFrame);
 	const bool bVictimQueued   = UE::YanMover::WallDrag::SubmitCarryControlEffect(*TargetMover, VictimEffect, SyncFrame);
@@ -513,6 +592,7 @@ bool UWallDragSessionComponent::BeginSession(APawn* InTarget, const UWallDragCon
 			bAttackerQueued ? 1 : 0, bVictimQueued ? 1 : 0);
 		SendCarryEndEffects(/*bClearPairContact=*/true);
 		ActiveCarrySessionId = 0;
+		ActivePairContactSessionId = 0;
 		ActiveVictim.Reset();
 		ActiveConfig.Reset();
 		return false;
@@ -690,17 +770,24 @@ void UWallDragSessionComponent::RefreshVictimCarryAnchor(const APawn& Attacker, 
 		return;
 	}
 
-	// 联网模式下守方快照按 EventSchedulingMinDelaySeconds 延迟生效，提前按当前速度补偿这段调度飞行位移；
-	// 同时沿途扫测静态/可破坏墙体，确保前瞻锚点绝不落到墙体背面。
-	const double SchedulingDelaySeconds = (Attacker.GetNetMode() != NM_Standalone)
-		? static_cast<double>(UE::YanMover::ContextualScene::GetEventSchedulingDelaySeconds(ActiveVictim.Get()))
+	// 联网模式下守方快照按 EventSchedulingMinDelaySeconds 延迟生效，叠加 GT-PT 同步提前量避免守方掉入攻方身后；
+	// 水平贴地平飞时屏蔽地面脱穿产生的向上速度漂移，防止守方被抬高到攻方头顶。
+	const bool bNetworked = Attacker.GetNetMode() != NM_Standalone;
+	constexpr double NetLeadCompensationSeconds = 0.06;
+	const double SchedulingDelaySeconds = bNetworked
+		? (static_cast<double>(UE::YanMover::ContextualScene::GetEventSchedulingDelaySeconds(ActiveVictim.Get())) + NetLeadCompensationSeconds)
 		: 0.0;
+	FVector EffectiveCarryVel = CarryVelocity;
+	if (FMath::Abs(CarryDir.Z) < 0.05 && EffectiveCarryVel.Z > 0.0)
+	{
+		EffectiveCarryVel.Z = 0.0;
+	}
 	const FVector AttackerLocation = Attacker.GetActorLocation();
-	const FVector PredictedAttackerLoc = AttackerLocation + CarryVelocity * SchedulingDelaySeconds;
+	const FVector PredictedAttackerLoc = AttackerLocation + EffectiveCarryVel * SchedulingDelaySeconds;
 	FVector AnchorLocation = PredictedAttackerLoc
 		+ CarryDir * static_cast<double>(Config->CarryVictimForwardOffset)
 		+ FVector::UpVector * static_cast<double>(Config->CarryVictimVerticalOffset);
-	FVector AnchorVelocity = CarryVelocity;
+	FVector AnchorVelocity = EffectiveCarryVel;
 
 	if (const UWorld* World = GetWorld())
 	{
@@ -783,17 +870,21 @@ bool UWallDragSessionComponent::ProbeCarrySurfaceHit(const APawn& Attacker, cons
 	const FCollisionShape ProbeShape = FCollisionShape::MakeSphere(FMath::Max(Config->CarryProbeSphereRadius, 8.0f));
 	const double LookAhead = static_cast<double>(Config->CarryProbeLookAheadDistance);
 
-	// 优先从守方位置向前探面，其次从攻方位置补探，兼顾斜墙与高速转向。
-	const FVector VictimStart = Victim.GetActorLocation();
-	const FVector VictimEnd   = VictimStart + CarryDir * LookAhead;
-	if (World->SweepSingleByObjectType(OutHit, VictimStart, VictimEnd, FQuat::Identity, ObjectParams, ProbeShape, QueryParams)
-		&& OutHit.bBlockingHit)
+	// 远距离（最长 5m）抓人刚起步时，待攻守收拢至抓持间距附近再启用守方前探，避免攻方尚在数米外时提前触发贴墙。
+	const FVector AttackerStart = Attacker.GetActorLocation();
+	const FVector VictimStart   = Victim.GetActorLocation();
+	const double MaxConvergedDist = static_cast<double>(Config->CarryVictimForwardOffset) + 120.0;
+	if (FVector::DistSquared(AttackerStart, VictimStart) <= FMath::Square(MaxConvergedDist))
 	{
-		return true;
+		const FVector VictimEnd = VictimStart + CarryDir * LookAhead;
+		if (World->SweepSingleByObjectType(OutHit, VictimStart, VictimEnd, FQuat::Identity, ObjectParams, ProbeShape, QueryParams)
+			&& OutHit.bBlockingHit)
+		{
+			return true;
+		}
 	}
 
-	const FVector AttackerStart = Attacker.GetActorLocation();
-	const FVector AttackerEnd   = AttackerStart + CarryDir * (LookAhead + static_cast<double>(Config->CarryVictimForwardOffset));
+	const FVector AttackerEnd = AttackerStart + CarryDir * (LookAhead + static_cast<double>(Config->CarryVictimForwardOffset));
 	return World->SweepSingleByObjectType(OutHit, AttackerStart, AttackerEnd, FQuat::Identity, ObjectParams, ProbeShape, QueryParams)
 		&& OutHit.bBlockingHit;
 }
@@ -808,9 +899,6 @@ bool UWallDragSessionComponent::TransitionToDragging(const FWallDragSurfaceTrace
 	{
 		return false;
 	}
-
-	// 结束抓持飞行但保留配对接触禁用，避免切入贴面推进瞬间产生接触排斥。
-	SendCarryEndEffects(/*bClearPairContact=*/false);
 
 	UWallGrindAuthorityComponent* GrindComp = UWallGrindAuthorityComponent::FindOrCreate(Attacker);
 	if (!IsValid(GrindComp))
@@ -862,7 +950,8 @@ bool UWallDragSessionComponent::TransitionToDragging(const FWallDragSurfaceTrace
 	StartParams.EntrySpeed                  = FMath::Max(TraceResult.EntrySpeed, Config->MinDragEntrySpeed);
 	StartParams.Deceleration                = Config->DragDeceleration;
 	StartParams.MaxGrindDurationSeconds     = Config->MaxDragDurationSeconds;
-	StartParams.PullDurationMs              = Config->PullDurationMs;
+	// 联网调度存在提前量，跳过基于旧 StartLocation 的 Pull，改用实时位置限速吸合（Hold）防止倒拉突变。
+	StartParams.PullDurationMs              = (Attacker->GetNetMode() != NM_Standalone) ? 0.0f : Config->PullDurationMs;
 	StartParams.EaseExponent                = Config->PullEaseExponent;
 	StartParams.MaxHoldSpeed                = Config->MaxHoldSpeed;
 	StartParams.GrindDelayMs                = Config->GrindDelayMs;
@@ -884,6 +973,9 @@ bool UWallDragSessionComponent::TransitionToDragging(const FWallDragSurfaceTrace
 		UnbindWallGrindDelegates();
 		return false;
 	}
+
+	// 与贴面推进对齐到同一服务器物理帧结束抓持飞行并保留配对接触禁用，消除交接空窗与排斥突变。
+	SendCarryEndEffects(/*bClearPairContact=*/false, GrindComp->GetScheduledStartFrame());
 
 	ActiveWallGrindSessionId = NewGrindSessionId;
 	ActiveSurfaceType        = TraceResult.SurfaceType;
@@ -1180,6 +1272,7 @@ void UWallDragSessionComponent::TransitionToFling(
 	bFlingReleased        = false;
 	PendingFlingOrigin    = Victim->GetActorLocation();
 	PendingFlingNormal    = SurfaceNormal.GetSafeNormal();
+	PendingFlingForward   = ForwardOrTangent.GetSafeNormal2D().IsNearlyZero() ? CurrentCarryDirection.GetSafeNormal2D() : ForwardOrTangent.GetSafeNormal2D();
 	PendingFlingVelocity  = ComputeSafeFlingVelocity(bFromSurfaceDrag, SurfaceType, ForwardOrTangent, SurfaceNormal, Config);
 
 	// 确保先终止 Carry、WallGrind 与 DragLoop CAS，再切入甩飞阶段。
@@ -1455,9 +1548,11 @@ void UWallDragSessionComponent::ExecuteFlingRelease()
 
 	CancelPendingFlingAlignment();
 	StopActiveCAS();
-	ClearPairContacts();
 
 	const UWallDragConfigDataAsset* Config = ActiveConfig.Get();
+	APawn* Attacker                        = Cast<APawn>(GetOwner());
+	APawn* Victim                          = ActiveVictim.Get();
+	UMoverComponent* PrimaryMover          = AttackerMover.Get();
 	UMoverComponent* TargetMover           = VictimMover.Get();
 	UAbilitySystemComponent* SourceASC     = AttackerASC.Get();
 	UAbilitySystemComponent* TargetASC     = VictimASC.Get();
@@ -1467,6 +1562,17 @@ void UWallDragSessionComponent::ExecuteFlingRelease()
 
 	if (IsValid(Config))
 	{
+		// 攻方在抛飞释放瞬间清除竖直残余速度并限制水平惯性，避免随守方一起腾空或受挤压弹飞。
+		if (IsValid(PrimaryMover) && IsValid(Attacker))
+		{
+			const FVector AttackerDir2D = !PendingFlingForward.IsNearlyZero()
+				? PendingFlingForward.GetSafeNormal2D()
+				: Attacker->GetActorForwardVector().GetSafeNormal2D();
+			const double FollowSpeed = FMath::Min(Attacker->GetVelocity().Size2D(), static_cast<double>(Config->AttackerFlingFollowThroughSpeed));
+			const FVector AttackerReleaseVel = AttackerDir2D * FollowSpeed;
+			UMoverAuthorityLibrary::ApplyChaosVelocity(PrimaryMover, AttackerReleaseVel, /*bOverrideVelocity=*/true, /*bScheduleForSync=*/true);
+		}
+
 		if (IsValid(TargetMover) && Config->NoLandingDurationSeconds > 0.0f)
 		{
 			UMoverAuthorityLibrary::ApplyNoLanding(TargetMover, Config->NoLandingDurationSeconds);
@@ -1509,8 +1615,25 @@ void UWallDragSessionComponent::ExecuteFlingRelease()
 			}
 		}
 
+		// 与 ApplyChaosVelocity 共用同一网络调度时钟，延迟一小段分离窗口后再恢复攻守胶囊碰撞，杜绝重叠爆飞。
+		bScheduledDeferredContactClear = false;
+		const float ClearDelaySeconds = FMath::Max(0.0f, Config->FlingPairContactClearDelaySeconds);
+		if (ClearDelaySeconds > 0.0f)
+		{
+			ClearPairContacts(INDEX_NONE, ClearDelaySeconds);
+			bScheduledDeferredContactClear = true;
+		}
+		else
+		{
+			ClearPairContacts();
+		}
+
 		TriggerGameplayCue(Config->FlingCueTag, PendingFlingOrigin, PendingFlingNormal);
 		PlayCameraShakeOnParticipants(Config->FlingCameraShakeTag, Config->FlingCameraShakeScale);
+	}
+	else
+	{
+		ClearPairContacts();
 	}
 
 	UE_LOGF(LogWallDrag, Log, "UWallDragSessionComponent::ExecuteFlingRelease completed. SurfaceDrag=%d Vel=(%.1f,%.1f,%.1f)",
@@ -1817,7 +1940,7 @@ void UWallDragSessionComponent::ClearCameraPerspectiveOverrides()
 	VictimCameraComp.Reset();
 }
 
-void UWallDragSessionComponent::SendCarryEndEffects(const bool bClearPairContact)
+void UWallDragSessionComponent::SendCarryEndEffects(const bool bClearPairContact, const int32 TargetServerFrame)
 {
 	if (ActiveCarrySessionId == 0)
 	{
@@ -1827,7 +1950,7 @@ void UWallDragSessionComponent::SendCarryEndEffects(const bool bClearPairContact
 	const uint64 EndingSessionId = ActiveCarrySessionId;
 	ActiveCarrySessionId = 0;
 
-	const auto SendEnd = [EndingSessionId, bClearPairContact, Seq = ++CarryUpdateSequence](UMoverComponent* Mover, const EWallDragCarryRole Role)
+	const auto SendEnd = [EndingSessionId, bClearPairContact, TargetServerFrame, Seq = ++CarryUpdateSequence](UMoverComponent* Mover, const EWallDragCarryRole Role)
 	{
 		if (!IsValid(Mover))
 		{
@@ -1839,24 +1962,25 @@ void UWallDragSessionComponent::SendCarryEndEffects(const bool bClearPairContact
 		EndEffect.UpdateSequence         = Seq;
 		EndEffect.bEndSession            = true;
 		EndEffect.bClearPairContactOnEnd = bClearPairContact;
-		UE::YanMover::WallDrag::SubmitCarryControlEffect(*Mover, EndEffect);
+		UE::YanMover::WallDrag::SubmitCarryControlEffect(*Mover, EndEffect, TargetServerFrame);
 	};
 
 	SendEnd(AttackerMover.Get(), EWallDragCarryRole::Attacker);
 	SendEnd(VictimMover.Get(), EWallDragCarryRole::Victim);
 }
 
-void UWallDragSessionComponent::ClearPairContacts()
+void UWallDragSessionComponent::ClearPairContacts(const int32 TargetServerFrame, const float ExtraDelaySeconds)
 {
 	FWallDragPairContactEffect ClearEffect;
+	ClearEffect.SessionId = ActivePairContactSessionId;
 	ClearEffect.bClear = true;
 	if (UMoverComponent* PrimaryMover = AttackerMover.Get(); IsValid(PrimaryMover))
 	{
-		UE::YanMover::WallDrag::SubmitPairContactEffect(*PrimaryMover, ClearEffect);
+		UE::YanMover::WallDrag::SubmitPairContactEffect(*PrimaryMover, ClearEffect, TargetServerFrame, ExtraDelaySeconds);
 	}
 	if (UMoverComponent* TargetMover = VictimMover.Get(); IsValid(TargetMover))
 	{
-		UE::YanMover::WallDrag::SubmitPairContactEffect(*TargetMover, ClearEffect);
+		UE::YanMover::WallDrag::SubmitPairContactEffect(*TargetMover, ClearEffect, TargetServerFrame, ExtraDelaySeconds);
 	}
 }
 
@@ -1882,22 +2006,28 @@ void UWallDragSessionComponent::CleanupSessionInternal(const bool bWasAborted)
 		}
 	}
 
-	SendCarryEndEffects(/*bClearPairContact=*/true);
-	ClearPairContacts();
+	const bool bShouldClearContactsNow = bWasAborted || !bScheduledDeferredContactClear;
+	SendCarryEndEffects(/*bClearPairContact=*/bShouldClearContactsNow);
+	if (bShouldClearContactsNow)
+	{
+		ClearPairContacts();
+	}
 	StopActiveCAS();
 	RemoveAllOwnedEffectsAndTags();
 	ClearCameraPerspectiveOverrides();
 	UnbindSafetyListeners();
 
+	ActivePairContactSessionId     = 0;
 	ActiveVictim.Reset();
 	ActiveConfig.Reset();
 	AttackerMover.Reset();
 	VictimMover.Reset();
 	AttackerASC.Reset();
 	VictimASC.Reset();
-	bHasTransitionedWallToGround = false;
-	bFlingReleased               = false;
-	Phase                        = EWallDragPhase::Idle;
+	bHasTransitionedWallToGround   = false;
+	bFlingReleased                 = false;
+	bScheduledDeferredContactClear = false;
+	Phase                          = EWallDragPhase::Idle;
 
 	OnSessionFinished.Broadcast(bWasAborted);
 }

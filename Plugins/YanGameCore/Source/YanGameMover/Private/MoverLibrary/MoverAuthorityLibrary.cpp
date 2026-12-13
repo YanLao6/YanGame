@@ -1,6 +1,7 @@
 #include "MoverLibrary/MoverAuthorityLibrary.h"
 
 #include "MoverComponent.h"
+#include "MoverTypes.h"
 #include "ChaosMover/Character/Effects/ChaosCharacterApplyVelocityEffect.h"
 #include "ChaosMover/ChaosMoverActionTypes.h"
 #include "MoverEffect/YanTeleportEffect.h"
@@ -255,14 +256,17 @@ bool UMoverAuthorityLibrary::ApplyNoLanding(UMoverComponent* MoverComp, float Du
 		return false;
 	}
 
-	FYanLayeredMove_NoLanding Move;
-	Move.DurationMs = DurationSeconds * 1000.f;
+	FYanNoLandingEffect Effect;
+	Effect.DurationMs        = DurationSeconds * 1000.f;
+	Effect.ForceMovementMode = DefaultModeNames::Falling;
 
 	// 同 ApplyAuthoritativeVelocityToTarget：效果作用于他人，默认的 Proposed 风格
-	// 会把它当作目标端的提议去校验，而目标端根本没有产生过它
-	FChaosMoverLayeredMoveAction Action;
+	// 会把它当作目标端的提议去校验，而目标端根本没有产生过它。
+	// 通过瞬时效果切换 Falling 并同步挂入禁落地分层移动，使状态机同帧刷新 WorkingSubstepStartData，
+	// 避免 ChaosCharacterAirExecutor 将 NextModeName 回退到旧的 Walking 模式。
+	FChaosMoverInstantMovementEffectAction Action;
 	Action.AuthorStyle = FNetworkPhysicsActionPayload::EActionAuthorStyle::Authority;
-	Action.Move.InitializeAsScriptStruct(FYanLayeredMove_NoLanding::StaticStruct(), reinterpret_cast<const uint8*>(&Move));
+	Action.Effect.InitializeAsScriptStruct(FYanNoLandingEffect::StaticStruct(), reinterpret_cast<const uint8*>(&Effect));
 
 	NetPhysics->EnqueueScheduledAction_External(Action, /*SourceId=*/0u, GetEventSchedulingDelaySeconds(Owner), /*bReliable=*/true);
 

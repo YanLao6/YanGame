@@ -459,6 +459,11 @@ uint64 UWallGrindAuthorityComponent::GetActiveSessionId() const
 	return (Pair && !Pair->bEnding) ? Pair->Id : 0;
 }
 
+int32 UWallGrindAuthorityComponent::GetScheduledStartFrame() const
+{
+	return (Pair && !Pair->bEnding) ? Pair->StartFrame : INDEX_NONE;
+}
+
 bool UWallGrindAuthorityComponent::IsPairStarted() const
 {
 	return Pair && Pair->bStarted && !Pair->bEnding;

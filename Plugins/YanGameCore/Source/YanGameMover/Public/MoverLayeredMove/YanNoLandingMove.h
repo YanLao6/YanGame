@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "InstantMovementEffect.h"
 #include "LayeredMove.h"
 #include "LayeredMoveBase.h"
 
@@ -57,6 +58,48 @@ struct FYanLayeredMove_NoLanding : public FLayeredMoveBase
 
 template <>
 struct TStructOpsTypeTraits<FYanLayeredMove_NoLanding> : public TStructOpsTypeTraitsBase2<FYanLayeredMove_NoLanding>
+{
+	enum
+	{
+		WithCopy = true
+	};
+};
+
+/**
+ * 瞬时禁落地效果：在步前通过 FInstantMovementEffect 切入 Falling 并同步挂入 FYanLayeredMove_NoLanding。
+ *
+ * 相比直接通过 LayeredMove 的 PreferredMode 切入 Falling，本效果会由状态机同步刷新
+ * WorkingSubstepStartData.SyncState.MovementMode，使 UChaosCharacterAirExecutor 在首帧即保留 Falling，
+ * 并让当前步后续 LandingCheck 立即观测到 Mover.DisableLanding。
+ */
+USTRUCT(BlueprintType)
+struct FYanNoLandingEffect : public FInstantMovementEffect
+{
+	GENERATED_BODY()
+
+	FYanNoLandingEffect() = default;
+	virtual ~FYanNoLandingEffect() = default;
+
+	/** 维持 Mover.DisableLanding 的持续时长（毫秒）。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover)
+	float DurationMs = 300.f;
+
+	/** 立即切入的运动模式；留空则仅挂入禁落地标签。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover)
+	FName ForceMovementMode = FName("Falling");
+
+	//~Begin FInstantMovementEffect Interface
+	UE_API virtual bool ApplyMovementEffect_Async(FApplyMovementEffectParams_Async& ApplyEffectParams, FMoverSyncState& OutputState) override;
+	UE_API virtual FInstantMovementEffect* Clone() const override;
+	UE_API virtual void NetSerialize(FArchive& Ar) override;
+	UE_API virtual UScriptStruct* GetScriptStruct() const override;
+	UE_API virtual FString ToSimpleString() const override;
+	UE_API virtual void AddReferencedObjects(class FReferenceCollector& Collector) override;
+	//~End FInstantMovementEffect Interface
+};
+
+template <>
+struct TStructOpsTypeTraits<FYanNoLandingEffect> : public TStructOpsTypeTraitsBase2<FYanNoLandingEffect>
 {
 	enum
 	{

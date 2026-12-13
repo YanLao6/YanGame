@@ -32,9 +32,10 @@ namespace
 UGameplayAbility_WallDrag::UGameplayAbility_WallDrag(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
-	InstancingPolicy   = EGameplayAbilityInstancingPolicy::InstancedPerActor;
-	NetExecutionPolicy = EGameplayAbilityNetExecutionPolicy::LocalPredicted;
-	ActivationPolicy   = EModularAbilityActivationPolicy::OnInputTriggered;
+	InstancingPolicy        = EGameplayAbilityInstancingPolicy::InstancedPerActor;
+	NetExecutionPolicy      = EGameplayAbilityNetExecutionPolicy::LocalPredicted;
+	ActivationPolicy        = EModularAbilityActivationPolicy::OnInputTriggered;
+	bAutoCommitCooldownOnEnd = false;
 	SetAssetTags(FGameplayTagContainer(WallDragGameplayTags::Ability_ShinjukuShowdown_WallDrag));
 }
 
@@ -374,10 +375,10 @@ void UGameplayAbility_WallDrag::OnTargetingCompleted(const FTargetingRequestHand
 			return;
 		}
 
-		if (CommitAbility(GetCurrentAbilitySpecHandle(), ActorInfo, ActivationInfo))
+		UWallDragSessionComponent* SessionComp = UWallDragSessionComponent::FindOrCreate(Primary);
+		if (IsValid(SessionComp) && CommitAbility(GetCurrentAbilitySpecHandle(), ActorInfo, ActivationInfo))
 		{
-			if (UWallDragSessionComponent* SessionComp = UWallDragSessionComponent::FindOrCreate(Primary);
-				IsValid(SessionComp) && SessionComp->BeginSession(SelectedTarget, WallDragConfig))
+			if (SessionComp->BeginSession(SelectedTarget, WallDragConfig))
 			{
 				ActiveSessionComponent = SessionComp;
 				SessionFinishedDelegateHandle = SessionComp->OnSessionFinished.AddUObject(this, &ThisClass::OnSessionFinished);
@@ -385,7 +386,19 @@ void UGameplayAbility_WallDrag::OnTargetingCompleted(const FTargetingRequestHand
 					*GetNameSafe(Primary), *GetNameSafe(SelectedTarget));
 				return;
 			}
+			UE_LOGF(LogWallDragAbility, Warning, "UGameplayAbility_WallDrag::OnTargetingCompleted BeginSession failed. Attacker=%ls Target=%ls",
+				*GetNameSafe(Primary), *GetNameSafe(SelectedTarget));
 		}
+		else
+		{
+			UE_LOGF(LogWallDragAbility, Warning, "UGameplayAbility_WallDrag::OnTargetingCompleted CommitAbility or SessionComp failed. Attacker=%ls",
+				*GetNameSafe(Primary));
+		}
+	}
+	else if (HasAuthority(&ActivationInfo))
+	{
+		UE_LOGF(LogWallDragAbility, Log, "UGameplayAbility_WallDrag::OnTargetingCompleted no valid target found. Attacker=%ls",
+			*GetNameSafe(Primary));
 	}
 
 	if (IsActive() && TargetingRequestSerial == RequestSerial)

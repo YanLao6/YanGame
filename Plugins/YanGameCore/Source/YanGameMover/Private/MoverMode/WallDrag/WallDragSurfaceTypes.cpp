@@ -110,6 +110,28 @@ namespace WallDragSurface
 		};
 
 		FVector SlideDir = ProjectCandidate(MoveDirection);
+
+		// 墙面正面直撞时，若沿墙水平切向分量极小，禁止把重力或微俯仰残留的 Z 漂移放大成垂直俯冲/爬墙，改用回退滑行方向。
+		if (SurfaceType == ESurfaceDragType::Wall && !MoveDirection.IsNearlyZero())
+		{
+			const FVector HorizontalWallAxis = FVector::CrossProduct(FVector::UpVector, UnitNormal).GetSafeNormal();
+			const FVector MoveHoriz = MoveDirection.GetSafeNormal2D();
+			const bool bNearHeadOnWallHit = !HorizontalWallAxis.IsNearlyZero()
+				&& (MoveHoriz.IsNearlyZero() || FMath::Abs(FVector::DotProduct(MoveHoriz, HorizontalWallAxis)) < 0.25);
+			if (bNearHeadOnWallHit)
+			{
+				const FVector FallbackProjected = ProjectCandidate(FallbackSlideDirection);
+				if (!FallbackProjected.IsNearlyZero())
+				{
+					SlideDir = FallbackProjected;
+				}
+				else if (!HorizontalWallAxis.IsNearlyZero())
+				{
+					SlideDir = HorizontalWallAxis;
+				}
+			}
+		}
+
 		if (SlideDir.IsNearlyZero())
 		{
 			SlideDir = ProjectCandidate(FallbackSlideDirection);

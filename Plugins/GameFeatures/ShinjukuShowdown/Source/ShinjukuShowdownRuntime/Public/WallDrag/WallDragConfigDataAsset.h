@@ -195,43 +195,55 @@ public:
 
 	/** 经过墙面/地面摩擦后甩飞的物理击飞速度大小（cm/s）。 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WallDrag|Fling", meta = (ClampMin = "100", ForceUnits = "cm/s"))
-	float FlingWallLaunchSpeed = 1750.0f;
+	float FlingWallLaunchSpeed = 1400.0f;
 
 	/** 未撞面超时或天花板直甩的物理击飞速度大小（cm/s）。 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WallDrag|Fling", meta = (ClampMin = "100", ForceUnits = "cm/s"))
-	float FlingAirLaunchSpeed = 1250.0f;
+	float FlingAirLaunchSpeed = 1100.0f;
 
-	/** 墙面甩飞方向合成：末端切线权重。 */
+	/** 墙面甩飞方向合成：末端水平切线权重。 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WallDrag|Fling", meta = (ClampMin = "0"))
-	float FlingWallTangentWeight = 0.65f;
+	float FlingWallTangentWeight = 0.72f;
 
 	/** 墙面甩飞方向合成：末端表面外法线权重（保证脱离墙面不穿墙）。 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WallDrag|Fling", meta = (ClampMin = "0.1"))
-	float FlingWallOutwardWeight = 0.55f;
+	float FlingWallOutwardWeight = 0.65f;
 
 	/** 墙面甩飞方向合成：世界向上权重。 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WallDrag|Fling")
-	float FlingWallUpwardWeight = 0.35f;
+	float FlingWallUpwardWeight = 0.18f;
 
 	/** 地面甩飞方向合成：末端切线权重。 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WallDrag|Fling", meta = (ClampMin = "0"))
-	float FlingGroundTangentWeight = 0.65f;
+	float FlingGroundTangentWeight = 0.90f;
 
-	/** 地面甩飞方向合成：地面外法线权重（向上抬起不钻地）。 */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WallDrag|Fling", meta = (ClampMin = "0.25"))
-	float FlingGroundOutwardWeight = 0.70f;
+	/** 地面甩飞方向合成：地面外法线权重（微抬离地不钻地）。 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WallDrag|Fling", meta = (ClampMin = "0.1"))
+	float FlingGroundOutwardWeight = 0.22f;
 
 	/** 未撞面空飞直甩方向合成：飞行前向权重。 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WallDrag|Fling", meta = (ClampMin = "0"))
-	float FlingAirForwardWeight = 0.85f;
+	float FlingAirForwardWeight = 0.95f;
 
 	/** 未撞面空飞直甩方向合成：世界向上权重。 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WallDrag|Fling")
-	float FlingAirUpwardWeight = 0.35f;
+	float FlingAirUpwardWeight = 0.18f;
+
+	/** 甩飞释放时允许的最大向上速度上限（cm/s），防止墙面/地面/空甩把目标垂直抛飞冲天。 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WallDrag|Fling", meta = (ClampMin = "0", ForceUnits = "cm/s"))
+	float MaxFlingUpwardSpeed = 320.0f;
+
+	/** 甩飞释放瞬间攻方保留的最大水平惯性速率（cm/s，竖直速度强制归零防止攻方升空）。 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WallDrag|Fling", meta = (ClampMin = "0", ForceUnits = "cm/s"))
+	float AttackerFlingFollowThroughSpeed = 240.0f;
+
+	/** 甩飞释放后延迟恢复攻守双方胶囊碰撞的分离保护时长（秒），防止守方击飞瞬间撞击攻方胶囊导致双方弹飞。 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WallDrag|Fling", meta = (ClampMin = "0", ClampMax = "1.0", ForceUnits = "s"))
+	float FlingPairContactClearDelaySeconds = 0.25f;
 
 	/** 甩飞释放时施加禁止落地的持续时长（秒），防止立刻被地面摩擦吞掉击飞速度。 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WallDrag|Fling", meta = (ClampMin = "0", ForceUnits = "s"))
-	float NoLandingDurationSeconds = 0.35f;
+	float NoLandingDurationSeconds = 0.20f;
 
 	/** 按面摩擦每跨越一次步长施加给守方的步进效果（扣减生命并累积负荷 Load）。 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WallDrag|Effects")

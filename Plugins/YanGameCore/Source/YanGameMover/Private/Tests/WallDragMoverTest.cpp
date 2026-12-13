@@ -5,6 +5,7 @@
 #include "Components/BoxComponent.h"
 #include "Engine/World.h"
 #include "MoverDataModelTypes.h"
+#include "MoverLayeredMove/YanNoLandingMove.h"
 #include "MoverLayeredMove/YanWallGrindMove.h"
 #include "MoverLayeredMove/YanWallGrindPath.h"
 #include "MoverLibrary/MoverTargetingLibrary.h"
@@ -372,6 +373,21 @@ bool FWallDragSurfaceTraceGeometryTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("保底初速生效"), Result.EntrySpeed, 950.0f);
 		TestTrue(TEXT("正面垂直撞墙折线采样点数充足"), Result.SurfacePath.Num() >= 12);
 		TestTrue(TEXT("正面垂直撞墙折线覆盖足够滑行距离"), YanWallGrindPath::ComputeTotalLength(Result.SurfacePath) >= 600.0);
+
+		// 5b. 带微重力/微俯仰的正面直撞：切向投影不应把微小 Z 漂移放大为垂直砸地或冲天
+		FWallDragSurfaceTraceResult DriftResult;
+		const bool bDriftTraced = UMoverTargetingLibrary::TraceWallDragSurfacePath(
+			Env.World,
+			FVector(80.0, 0.0, 150.0),
+			FVector(1400.0, 0.0, -90.0),
+			FVector(0.0, 1.0, 0.0),
+			HeadOnParams,
+			{},
+			DriftResult);
+		TestTrue(TEXT("带微重力正面撞墙采样成功"), bDriftTraced);
+		TestTrue(TEXT("带微重力正面撞墙采用水平回退切线而非俯冲"),
+			FMath::Abs(DriftResult.InitialTangent.Z) < 0.15 && DriftResult.InitialTangent.Y > 0.95);
+		TestTrue(TEXT("带微重力正面撞墙折线采样点数充足"), DriftResult.SurfacePath.Num() >= 12);
 		Env.DisableActorCollision(LongWall);
 	}
 
@@ -611,6 +627,56 @@ bool FWallDragPairContactDisableTest::RunTest(const FString& Parameters)
 	const FWallDragPairContactState Resolved = UYanChaosMoverSimulation::ResolveActivePairContactState(SyncFromWallGrind, TimeStep.BaseSimTimeMs);
 	TestEqual(TEXT("从活跃 WallGrind 分层移动解析出配对 SessionId"), Resolved.SessionId, static_cast<uint64>(55));
 	TestFalse(TEXT("从活跃 WallGrind 解析出守方角色"), Resolved.bIsAttacker);
+
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FWallDragNoLandingEffectTest,
+	"YanGame.Mover.WallDrag.NoLandingEffect",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
+
+bool FWallDragNoLandingEffectTest::RunTest(const FString& Parameters)
+{
+	FMoverSyncState OutputState;
+	OutputState.MovementMode = DefaultModeNames::Walking;
+
+	FMoverTickStartData StartData;
+	StartData.SyncState = OutputState;
+	FMoverTimeStep TimeStep;
+	TimeStep.BaseSimTimeMs = 200.0;
+	TimeStep.StepMs = 16.0f;
+
+	FApplyMovementEffectParams_Async EffectParams;
+	EffectParams.StartState = &StartData;
+	EffectParams.TimeStep = &TimeStep;
+
+	FYanNoLandingEffect Effect;
+	Effect.DurationMs = 250.0f;
+	Effect.ForceMovementMode = DefaultModeNames::Falling;
+
+	TestTrue(TEXT("FYanNoLandingEffect 异步应用成功"), Effect.ApplyMovementEffect_Async(EffectParams, OutputState));
+	TestEqual(TEXT("瞬时禁落地效果将输出模式切入 Falling"), OutputState.MovementMode, DefaultModeNames::Falling);
+
+	const TArray<TSharedPtr<FLayeredMoveBase>> ActiveMoves = OutputState.LayeredMoves.GenerateActiveMoves_Async(TimeStep, nullptr);
+	TestEqual(TEXT("挂入一条 FYanLayeredMove_NoLanding 分层移动"), ActiveMoves.Num(), 1);
+	if (ActiveMoves.Num() == 1 && ActiveMoves[0].IsValid())
+	{
+		TestTrue(TEXT("分层移动暴露 Mover.DisableLanding 标签"), ActiveMoves[0]->HasGameplayTag(Mover_DisableLanding, true));
+		FProposedMove MoveStep;
+		TestFalse(TEXT("由效果挂入的禁落地分层移动不再重复提议 PreferredMode"), ActiveMoves[0]->GenerateMove_Async(StartData, TimeStep, nullptr, MoveStep));
+	}
+
+	TArray<uint8> Bytes;
+	FMemoryWriter Writer(Bytes, true);
+	Effect.NetSerialize(Writer);
+	FMemoryReader Reader(Bytes, true);
+	FYanNoLandingEffect Restored;
+	Restored.DurationMs = 0.0f;
+	Restored.ForceMovementMode = NAME_None;
+	Restored.NetSerialize(Reader);
+	TestEqual(TEXT("NetSerialize 还原 DurationMs"), Restored.DurationMs, 250.0f);
+	TestEqual(TEXT("NetSerialize 还原 ForceMovementMode"), Restored.ForceMovementMode, DefaultModeNames::Falling);
 
 	return !HasAnyErrors();
 }

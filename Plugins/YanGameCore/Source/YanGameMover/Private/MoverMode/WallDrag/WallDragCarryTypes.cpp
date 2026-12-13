@@ -42,7 +42,7 @@ namespace
 	}
 
 	template <typename EffectType>
-	bool SubmitInstantEffectForWallDrag(UMoverComponent& Mover, const EffectType& Effect, const int32 TargetServerFrame)
+	bool SubmitInstantEffectForWallDrag(UMoverComponent& Mover, const EffectType& Effect, const int32 TargetServerFrame, const float ExtraDelaySeconds = 0.0f)
 	{
 		AActor* Owner = Mover.GetOwner();
 		UWorld* World = Owner ? Owner->GetWorld() : nullptr;
@@ -51,6 +51,7 @@ namespace
 			return false;
 		}
 
+		const float SafeExtraDelay = FMath::Max(0.0f, ExtraDelaySeconds);
 		const bool bNetworked = Owner->GetNetMode() != NM_Standalone;
 		if (UNetworkPhysicsComponent* NetPhysics = Owner->FindComponentByClass<UNetworkPhysicsComponent>();
 			bNetworked && IsNetPhysicsReady(NetPhysics))
@@ -65,7 +66,7 @@ namespace
 			}
 			else
 			{
-				const float DelaySeconds = static_cast<float>(GetActorEventSchedulingDelaySeconds(Owner));
+				const float DelaySeconds = static_cast<float>(GetActorEventSchedulingDelaySeconds(Owner)) + SafeExtraDelay;
 				NetPhysics->EnqueueScheduledAction_External(Action, /*SourceId=*/0u, DelaySeconds, /*bReliable=*/true);
 			}
 			return true;
@@ -76,7 +77,16 @@ namespace
 			if (UChaosMoverSimulation* Simulation = FindLocalSimulation(Owner); IsValid(Simulation))
 			{
 				const int32 Upcoming = UE::NetworkPhysicsUtils::GetUpcomingServerFrame_External(World);
-				const int32 ApplyFrame = TargetServerFrame != INDEX_NONE ? TargetServerFrame : Upcoming;
+				int32 ApplyFrame = TargetServerFrame != INDEX_NONE ? TargetServerFrame : Upcoming;
+				if (TargetServerFrame == INDEX_NONE && SafeExtraDelay > 0.0f)
+				{
+					const FPhysScene_Chaos* Scene = World->GetPhysicsScene();
+					const Chaos::FPBDRigidsSolver* Solver = Scene ? Scene->GetSolver() : nullptr;
+					const double StepSeconds = (Solver && Solver->IsUsingFixedDt() && Solver->GetAsyncDeltaTime() > UE_SMALL_NUMBER)
+						? Solver->GetAsyncDeltaTime()
+						: (1.0 / 60.0);
+					ApplyFrame = Upcoming + FMath::Max(1, FMath::CeilToInt32(static_cast<double>(SafeExtraDelay) / StepSeconds));
+				}
 				const FMoverSchedulingInfo Schedule(FMoverTime(Upcoming, 0.0), FMoverTime(ApplyFrame, 0.0), /*bIsFixedDt=*/true);
 				Simulation->QueueInstantMovementEffect(FScheduledInstantMovementEffect(Schedule, MakeShared<EffectType>(Effect)));
 				return true;
@@ -453,8 +463,8 @@ namespace UE::YanMover::WallDrag
 		return SubmitInstantEffectForWallDrag(Mover, Effect, TargetServerFrame);
 	}
 
-	bool SubmitPairContactEffect(UMoverComponent& Mover, const FWallDragPairContactEffect& Effect, const int32 TargetServerFrame)
+	bool SubmitPairContactEffect(UMoverComponent& Mover, const FWallDragPairContactEffect& Effect, const int32 TargetServerFrame, const float ExtraDelaySeconds)
 	{
-		return SubmitInstantEffectForWallDrag(Mover, Effect, TargetServerFrame);
+		return SubmitInstantEffectForWallDrag(Mover, Effect, TargetServerFrame, ExtraDelaySeconds);
 	}
 }

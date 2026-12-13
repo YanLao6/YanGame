@@ -168,8 +168,8 @@ private:
 	void RemoveAllOwnedEffectsAndTags();
 	void ApplyCameraPerspectiveOverrides(APawn& Attacker, APawn& Victim);
 	void ClearCameraPerspectiveOverrides();
-	void SendCarryEndEffects(bool bClearPairContact);
-	void ClearPairContacts();
+	void SendCarryEndEffects(bool bClearPairContact, int32 TargetServerFrame = INDEX_NONE);
+	void ClearPairContacts(int32 TargetServerFrame = INDEX_NONE, float ExtraDelaySeconds = 0.0f);
 	void CleanupSessionInternal(bool bWasAborted);
 
 	void TriggerGameplayCue(const FGameplayTag& CueTag, const FVector& Location, const FVector& Normal) const;
@@ -188,6 +188,7 @@ private:
 
 	EWallDragPhase Phase = EWallDragPhase::Idle;
 	uint64 ActiveCarrySessionId = 0;
+	uint64 ActivePairContactSessionId = 0;
 	uint64 ActiveWallGrindSessionId = 0;
 	uint32 CarryUpdateSequence = 0;
 
@@ -237,8 +238,10 @@ private:
 	FVector PendingFlingVelocity = FVector::ZeroVector;
 	FVector PendingFlingOrigin = FVector::ZeroVector;
 	FVector PendingFlingNormal = FVector::UpVector;
+	FVector PendingFlingForward = FVector::ForwardVector;
 	bool bFlingFromSurfaceDrag = false;
 	bool bFlingReleased = false;
+	bool bScheduledDeferredContactClear = false;
 };
 
 #undef UE_API

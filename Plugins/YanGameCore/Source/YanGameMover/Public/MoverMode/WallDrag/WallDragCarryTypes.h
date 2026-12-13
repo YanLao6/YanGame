@@ -309,7 +309,7 @@ namespace UE::YanMover::WallDrag
 	UE_API bool SubmitCarryControlEffect(UMoverComponent& Mover, const FWallDragCarryControlEffect& Effect, int32 TargetServerFrame = INDEX_NONE);
 
 	/** 通过 Authority sim action（联网）或本地仿真队列（单机）下发配对胶囊接触控制效果。 */
-	UE_API bool SubmitPairContactEffect(UMoverComponent& Mover, const FWallDragPairContactEffect& Effect, int32 TargetServerFrame = INDEX_NONE);
+	UE_API bool SubmitPairContactEffect(UMoverComponent& Mover, const FWallDragPairContactEffect& Effect, int32 TargetServerFrame = INDEX_NONE, float ExtraDelaySeconds = 0.0f);
 }
 
 #undef UE_API

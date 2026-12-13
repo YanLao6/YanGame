@@ -47,6 +47,12 @@ protected:
 	UE_API virtual bool CommitCheck(FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, FGameplayAbilityActivationInfo ActivationInfo, FGameplayTagContainer* OptionalRelevantTags = nullptr) override;
 	//~End UGameplayAbility Interface
 
+	/** 是否在技能结束时自动施加默认冷却；需等异步选人或命中后再显式 CommitAbility 的子类应设为 false。 */
+	bool bAutoCommitCooldownOnEnd = true;
+
+public:
+	bool ShouldAutoCommitCooldownOnEnd() const { return bAutoCommitCooldownOnEnd; }
+
 private:
 	bool bCooldownPendingOnEnd = false;
 	bool bCheckingCommit = false;

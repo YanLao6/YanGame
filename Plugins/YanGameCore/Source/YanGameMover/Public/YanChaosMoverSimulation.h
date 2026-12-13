@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ChaosMover/ChaosMoverSimulation.h"
+#include "CollisionQueryParams.h"
 #include "MoverMode/WallDrag/WallDragCarryTypes.h"
 
 #include "YanChaosMoverSimulation.generated.h"
@@ -69,6 +70,9 @@ public:
 	/** 从同步状态及活跃分层移动中解析当前生效的按墙摩擦配对接触禁用状态。 */
 	static UE_API FWallDragPairContactState ResolveActivePairContactState(const FMoverSyncState& SyncState, double CurrentSimTimeMs);
 
+	/** 将分层移动同步激活到当前步起始状态，使同帧后续 Transition 的 HasGameplayTag 立即生效。 */
+	UE_API void ActivateImmediateLayeredMoveForCurrentTick(const TSharedPtr<FLayeredMoveBase>& Move, const FMoverTimeStep& TimeStep);
+
 	//~Begin UChaosMoverSimulation Interface
 	UE_API virtual void ApplyAction_Internal(const TInstancedStruct<FNetworkPhysicsActionPayload>& ActionInstance) override;
 	//~End UChaosMoverSimulation Interface
@@ -87,10 +91,16 @@ protected:
 	const FMoverSyncState* GetActiveStepEndSyncState() const { return ActiveStepEndData ? &ActiveStepEndData->SyncState : nullptr; }
 
 private:
+	void CollectDisabledPartnerSimulations(double CurrentSimTimeMs, TArray<const UYanChaosMoverSimulation*, TInlineAllocator<4>>& OutPartners) const;
+	void SyncPairCollisionIgnoreQueryParams(double CurrentSimTimeMs);
+
 	TSharedPtr<const FYanWorldTriggerRegistry> WorldTriggerRegistry;
 	TSharedPtr<FYanMoverAbilityAuth>           AbilityAuth;
 	FMoverDataCollection StepRawInputs;
 	FMoverTickEndData* ActiveStepEndData = nullptr;
+	TOptional<FCollisionQueryParams> CachedBaseCollisionQueryParams;
+	TArray<uint32, TInlineAllocator<4>> InjectedIgnoredPartnerActorIds;
+	uint32 OwnerActorId = 0;
 	bool bEnforceAbilityAuth = false;
 	bool bSceneAlignmentQueued = false;
 };

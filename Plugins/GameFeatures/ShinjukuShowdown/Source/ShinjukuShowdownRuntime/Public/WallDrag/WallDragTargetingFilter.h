@@ -21,11 +21,11 @@ class UWallDragTargetingFilter : public UTargetingFilterTask_BasicFilterTemplate
 public:
 	/** 常规水平选人距离上限（cm），Selection 广相半径应不小于远端权威距离上限。 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "WallDrag|Targeting", meta = (ClampMin = "10", Units = "cm"))
-	float RangeCm = 220.0f;
+	float RangeCm = 500.0f;
 
 	/** 权威端为远端控制客户端使用的距离宽限上限（cm）。 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "WallDrag|Targeting", meta = (ClampMin = "10", Units = "cm"))
-	float RemoteAuthorityRangeCm = 320.0f;
+	float RemoteAuthorityRangeCm = 580.0f;
 
 	/** 常规前方扇区半角上限（度）；45° 对应前方 90° 夹角。 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "WallDrag|Targeting", meta = (ClampMin = "1", ClampMax = "180", Units = "degrees"))
@@ -37,7 +37,7 @@ public:
 
 	/** 允许攻守之间的最大高度差（cm），防止跨楼层误抓。 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "WallDrag|Targeting", meta = (ClampMin = "10", Units = "cm"))
-	float MaxVerticalDeltaCm = 140.0f;
+	float MaxVerticalDeltaCm = 200.0f;
 
 	/** 是否仅限玩家控制的 Pawn；关闭时同时支持测试关卡中的 AI / 假人 Pawn。 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "WallDrag|Targeting")
@@ -55,9 +55,9 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "WallDrag|Targeting")
 	bool bCheckDomainBoundary = true;
 
-	/** 是否在目标处于正面格挡姿态（Status.Blocking）时拦截抓取，绕后仍可抓取。 */
+	/** 是否在目标处于正面格挡姿态（Status.Blocking）时按目标朝向拦截抓取；默认关闭以保证触发与被抓方朝向无关。 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "WallDrag|Targeting")
-	bool bRejectFrontBlocking = true;
+	bool bRejectFrontBlocking = false;
 
 	/** 正面格挡生效的半角范围（度），相对目标自身水平前向。 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "WallDrag|Targeting", meta = (ClampMin = "5", ClampMax = "180", Units = "degrees"))

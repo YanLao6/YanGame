@@ -191,6 +191,9 @@ public:
 	/** 返回当前活跃或待确认会话的 SessionId，无会话时返回 0。 */
 	uint64 GetActiveSessionId() const;
 
+	/** 返回当前会话调度起滑的服务器物理帧号，无会话时返回 INDEX_NONE。 */
+	int32 GetScheduledStartFrame() const;
+
 	/** 当前双人贴面推进是否已进入仿真活跃阶段。 */
 	bool IsPairStarted() const;
 

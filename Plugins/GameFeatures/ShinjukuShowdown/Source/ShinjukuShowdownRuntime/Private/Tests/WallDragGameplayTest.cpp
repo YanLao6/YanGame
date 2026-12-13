@@ -17,6 +17,7 @@
 #include "MoverLayeredMove/YanWallGrindMove.h"
 #include "MoverMode/WallDrag/WallDragCarryTypes.h"
 #include "Throw/MoverContextualAnimSceneActorComponent.h"
+#include "WallDrag/UGameplayAbility_WallDrag.h"
 #include "WallDrag/WallDragConfigDataAsset.h"
 #include "WallDrag/WallDragGameplayTags.h"
 #include "WallDrag/WallDragSessionComponent.h"
@@ -135,27 +136,32 @@ bool FWallDragTargetingFilterTest::RunTest(const FString& Parameters)
 	ON_SCOPE_EXIT { DestroyWallDragTestWorld(World); };
 
 	const FWallDragTestPawnRig Attacker = SpawnWallDragTestPawn(*World, FVector(0.0, 0.0, 100.0), FRotator::ZeroRotator);
-	const FWallDragTestPawnRig Victim   = SpawnWallDragTestPawn(*World, FVector(180.0, 0.0, 100.0), FRotator(0.0, 180.0, 0.0));
+	const FWallDragTestPawnRig Victim   = SpawnWallDragTestPawn(*World, FVector(450.0, 0.0, 100.0), FRotator(0.0, 180.0, 0.0));
 	if (!TestNotNull(TEXT("生成攻方 Pawn"), Attacker.Pawn) || !TestNotNull(TEXT("生成守方 Pawn"), Victim.Pawn))
 	{
 		return false;
 	}
 
+	// 验证默认配置即为前方 90°（半角 45°）、5m（500cm）且不依赖目标面向方向
 	UWallDragTargetingFilter* Filter = NewObject<UWallDragTargetingFilter>();
-	Filter->RangeCm                  = 220.0f;
-	Filter->MaxHalfAngleDegrees      = 45.0f;
-	Filter->MaxVerticalDeltaCm       = 140.0f;
-	Filter->bPlayersOnly             = false;
-	Filter->bRequireLineOfSight      = true;
-	Filter->bFilterFriendlyTeams     = true;
-	Filter->bRejectFrontBlocking     = true;
-	Filter->BlockFrontHalfAngleDegrees = 60.0f;
+	TestEqual(TEXT("默认选人距离为 500cm"), Filter->RangeCm, 500.0f);
+	TestEqual(TEXT("默认半角为 45 度（前方 90 度）"), Filter->MaxHalfAngleDegrees, 45.0f);
+	TestFalse(TEXT("默认不依赖目标面向方向拦截"), Filter->bRejectFrontBlocking);
 
 	TestTrue(TEXT("不能选中自身"), Filter->ShouldFilterCandidate(Attacker.Pawn, Attacker.Pawn));
-	TestFalse(TEXT("正前方距离内无队测试目标可选中"), Filter->ShouldFilterCandidate(Attacker.Pawn, Victim.Pawn));
+	TestFalse(TEXT("正前方 4.5m 内目标可选中"), Filter->ShouldFilterCandidate(Attacker.Pawn, Victim.Pawn));
+
+	// 与被抓玩家的面向方向无关：正面、背面、左侧、右侧均须命中
+	const float CandidateYaws[] = { 180.0f, 0.0f, 90.0f, -90.0f };
+	for (const float CandidateYaw : CandidateYaws)
+	{
+		Victim.Pawn->SetActorRotation(FRotator(0.0f, CandidateYaw, 0.0f));
+		TestFalse(FString::Printf(TEXT("目标朝向 %.0f 度时均可触发"), CandidateYaw),
+			Filter->ShouldFilterCandidate(Attacker.Pawn, Victim.Pawn));
+	}
 
 	// 前方 90° 边界：44° 通过，46° 排除
-	const double Radius = 180.0;
+	const double Radius = 450.0;
 	const double Rad44  = FMath::DegreesToRadians(44.0);
 	const double Rad46  = FMath::DegreesToRadians(46.0);
 	Victim.Pawn->SetActorLocation(FVector(FMath::Cos(Rad44) * Radius, FMath::Sin(Rad44) * Radius, 100.0));
@@ -164,22 +170,25 @@ bool FWallDragTargetingFilterTest::RunTest(const FString& Parameters)
 	Victim.Pawn->SetActorLocation(FVector(FMath::Cos(Rad46) * Radius, FMath::Sin(Rad46) * Radius, 100.0));
 	TestTrue(TEXT("前方 46° 超出 90° 扇区被排除"), Filter->ShouldFilterCandidate(Attacker.Pawn, Victim.Pawn));
 
-	// 距离与高度差测试
-	Victim.Pawn->SetActorLocation(FVector(240.0, 0.0, 100.0));
-	TestTrue(TEXT("超出水平距离上限被排除"), Filter->ShouldFilterCandidate(Attacker.Pawn, Victim.Pawn));
+	// 5m 距离与高度差测试
+	Victim.Pawn->SetActorLocation(FVector(520.0, 0.0, 100.0));
+	TestTrue(TEXT("超出 500cm 水平距离上限被排除"), Filter->ShouldFilterCandidate(Attacker.Pawn, Victim.Pawn));
 
-	Victim.Pawn->SetActorLocation(FVector(150.0, 0.0, 260.0));
+	Victim.Pawn->SetActorLocation(FVector(300.0, 0.0, 320.0));
 	TestTrue(TEXT("超出高度差上限被排除"), Filter->ShouldFilterCandidate(Attacker.Pawn, Victim.Pawn));
 
-	// 恢复到正前方 180cm
-	Victim.Pawn->SetActorLocationAndRotation(FVector(180.0, 0.0, 100.0), FRotator(0.0, 180.0, 0.0));
+	// 恢复到正前方 300cm
+	Victim.Pawn->SetActorLocationAndRotation(FVector(300.0, 0.0, 100.0), FRotator(0.0, 180.0, 0.0));
 
-	// 正面格挡拦截，背面绕后可抓
+	// 默认关闭正面格挡拦截时，即使目标正面对向且带格挡标签仍不依赖面向过滤；显式开启时才拦截正面格挡
 	Victim.ASC->AddLooseGameplayTag(Status_Blocking);
-	TestTrue(TEXT("目标正面格挡时禁止抓取"), Filter->ShouldFilterCandidate(Attacker.Pawn, Victim.Pawn));
+	TestFalse(TEXT("默认配置下与目标面向无关"), Filter->ShouldFilterCandidate(Attacker.Pawn, Victim.Pawn));
 
+	Filter->bRejectFrontBlocking = true;
+	TestTrue(TEXT("显式开启正面格挡校验时拦截正面格挡"), Filter->ShouldFilterCandidate(Attacker.Pawn, Victim.Pawn));
 	Victim.Pawn->SetActorRotation(FRotator::ZeroRotator);
-	TestFalse(TEXT("绕后攻击格挡目标允许抓取"), Filter->ShouldFilterCandidate(Attacker.Pawn, Victim.Pawn));
+	TestFalse(TEXT("显式开启正面格挡校验时绕后仍可抓取"), Filter->ShouldFilterCandidate(Attacker.Pawn, Victim.Pawn));
+	Filter->bRejectFrontBlocking = false;
 	Victim.ASC->RemoveLooseGameplayTag(Status_Blocking);
 
 	// 互斥状态与免疫标签校验
@@ -199,7 +208,7 @@ bool FWallDragTargetingFilterTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("清除互斥标签后恢复可选"), Filter->ShouldFilterCandidate(Attacker.Pawn, Victim.Pawn));
 
 	// 视线遮挡校验：中间放一堵实墙
-	AActor* BlockerWall = SpawnBlockingBox(*World, FVector(90.0, 0.0, 120.0), FVector(10.0, 120.0, 160.0));
+	AActor* BlockerWall = SpawnBlockingBox(*World, FVector(150.0, 0.0, 120.0), FVector(10.0, 120.0, 160.0));
 	if (TestNotNull(TEXT("生成视线遮挡墙"), BlockerWall))
 	{
 		TestTrue(TEXT("隔墙目标被视线校验拦截"), Filter->ShouldFilterCandidate(Attacker.Pawn, Victim.Pawn));
@@ -271,45 +280,56 @@ bool FWallDragCASOffsetAndFlingMathTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("地面摩擦攻方采用水平侧向偏移"), AttackerOffset.Z, 54.0);
 	TestEqual(TEXT("地面摩擦攻方采用切向后置偏移"), AttackerOffset.X, -42.0);
 
-	// 2. 甩飞安全方向合成校验
+	// 2. 甩飞安全方向合成与竖直速度上限校验（避免冲天失真）
 	UWallDragConfigDataAsset* Config = NewObject<UWallDragConfigDataAsset>();
-	Config->FlingWallLaunchSpeed     = 1800.0f;
-	Config->FlingAirLaunchSpeed      = 1200.0f;
+	Config->FlingWallLaunchSpeed     = 1400.0f;
+	Config->FlingAirLaunchSpeed      = 1100.0f;
+	Config->MaxFlingUpwardSpeed      = 320.0f;
 
-	// 竖直墙面
+	// 竖直墙面（含向上 35° 切线时仍应钳制竖直抛升，避免垂直飞天）
 	const FVector VerticalWallNormal(-1.0, 0.0, 0.0);
-	const FVector VerticalWallTangent(0.0, 1.0, 0.0);
+	const FVector SteepUpWallTangent = FVector(0.0, 0.819, 0.574).GetSafeNormal();
 	const FVector WallFlingVel = UWallDragSessionComponent::ComputeSafeFlingVelocity(
-		true, ESurfaceDragType::Wall, VerticalWallTangent, VerticalWallNormal, Config);
-	TestTrue(TEXT("竖直墙甩飞速度等于配置值"), FMath::IsNearlyEqual(WallFlingVel.Size(), 1800.0, 1.0));
+		true, ESurfaceDragType::Wall, SteepUpWallTangent, VerticalWallNormal, Config);
+	TestTrue(TEXT("竖直墙甩飞速度等于配置值"), FMath::IsNearlyEqual(WallFlingVel.Size(), 1400.0, 1.5));
 	TestTrue(TEXT("竖直墙甩飞严格朝向墙外侧"), FVector::DotProduct(WallFlingVel.GetSafeNormal(), VerticalWallNormal) > 0.25);
+	TestTrue(TEXT("竖直墙甩飞竖直速度受物理上限约束"), WallFlingVel.Z <= static_cast<double>(Config->MaxFlingUpwardSpeed) + 1.0);
 
 	// 倒斜墙（法线略朝下 Nz = -0.40）
 	const FVector OverhangNormal = FVector(-0.9165, 0.0, -0.40).GetSafeNormal();
 	const FVector OverhangVel = UWallDragSessionComponent::ComputeSafeFlingVelocity(
 		true, ESurfaceDragType::Wall, FVector(0.0, 1.0, 0.0), OverhangNormal, Config);
 	TestTrue(TEXT("倒斜墙甩飞保证正外法线分量绝不穿墙"), FVector::DotProduct(OverhangVel.GetSafeNormal(), OverhangNormal) >= 0.25);
+	TestTrue(TEXT("倒斜墙甩飞竖直速度受上限约束"), OverhangVel.Z <= static_cast<double>(Config->MaxFlingUpwardSpeed) + 1.0);
 
-	// 地面斜坡
+	// 水平地面（保持贴地前冲微抬弧线，竖直速度受物理上限约束）
+	const FVector FlatGroundFlingVel = UWallDragSessionComponent::ComputeSafeFlingVelocity(
+		true, ESurfaceDragType::Ground, FVector::ForwardVector, FVector::UpVector, Config);
+	TestTrue(TEXT("水平地面甩飞微抬离地不钻地"),
+		FVector::DotProduct(FlatGroundFlingVel.GetSafeNormal(), FVector::UpVector) >= 0.15 && FlatGroundFlingVel.Z > 0.0);
+	TestTrue(TEXT("水平地面甩飞竖直速度受物理上限约束"), FlatGroundFlingVel.Z <= static_cast<double>(Config->MaxFlingUpwardSpeed) + 1.0);
+
+	// 上坡地面斜坡（保证沿斜坡上方脱出不钻入斜坡）
 	const FVector GroundNormal = FVector(-0.25, 0.0, 0.968).GetSafeNormal();
 	const FVector GroundTangent = FVector(0.968, 0.0, 0.25).GetSafeNormal();
 	const FVector GroundFlingVel = UWallDragSessionComponent::ComputeSafeFlingVelocity(
 		true, ESurfaceDragType::Ground, GroundTangent, GroundNormal, Config);
-	TestTrue(TEXT("地面甩飞严格朝向上方表面外侧不钻地"),
-		FVector::DotProduct(GroundFlingVel.GetSafeNormal(), GroundNormal) >= 0.30 && GroundFlingVel.Z > 0.0);
+	TestTrue(TEXT("上坡地面甩飞朝向表面外侧不钻地"),
+		FVector::DotProduct(GroundFlingVel.GetSafeNormal(), GroundNormal) >= 0.15 && GroundFlingVel.Z > 0.0);
 
 	// 天花板（向下弹出）
 	const FVector CeilingNormal(0.0, 0.0, -1.0);
 	const FVector CeilingFlingVel = UWallDragSessionComponent::ComputeSafeFlingVelocity(
 		true, ESurfaceDragType::Ceiling, FVector::ForwardVector, CeilingNormal, Config);
 	TestTrue(TEXT("天花板弹出方向朝下"), CeilingFlingVel.Z < 0.0);
-	TestTrue(TEXT("天花板弹出采用基础直甩速度"), FMath::IsNearlyEqual(CeilingFlingVel.Size(), 1200.0, 1.0));
+	TestTrue(TEXT("天花板弹出采用基础直甩速度"), FMath::IsNearlyEqual(CeilingFlingVel.Size(), 1100.0, 1.5));
 
 	// 空中飞行超时直甩
 	const FVector AirFlingVel = UWallDragSessionComponent::ComputeSafeFlingVelocity(
 		false, ESurfaceDragType::Wall, FVector::ForwardVector, FVector::UpVector, Config);
-	TestTrue(TEXT("空飞超时直甩速度等于空甩配置值"), FMath::IsNearlyEqual(AirFlingVel.Size(), 1200.0, 1.0));
-	TestTrue(TEXT("空飞超时直甩向前上方飞出"), AirFlingVel.X > 0.0 && AirFlingVel.Z > 0.0);
+	TestTrue(TEXT("空飞超时直甩速度等于空甩配置值"), FMath::IsNearlyEqual(AirFlingVel.Size(), 1100.0, 1.5));
+	TestTrue(TEXT("空飞超时直甩向前方平缓抛出"),
+		AirFlingVel.X > 900.0 && AirFlingVel.Z > 0.0 && AirFlingVel.Z <= static_cast<double>(Config->MaxFlingUpwardSpeed) + 1.0);
 
 	return !HasAnyErrors();
 }
@@ -482,6 +502,50 @@ bool FWallDragCASDriveModeTest::RunTest(const FString& Parameters)
 	Config->SurfaceScrapeCueTags.Add(SurfaceType1, WallDragGameplayTags::GameplayCue_ShinjukuShowdown_WallDrag_Scrape_Glass);
 	TestTrue(TEXT("配置物理材质映射后返回对应材质摩擦 Cue"),
 		Config->ResolveScrapeCueTag(SurfaceType1) == WallDragGameplayTags::GameplayCue_ShinjukuShowdown_WallDrag_Scrape_Glass);
+
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FWallDragNoCooldownOnMissTest,
+	"YanGame.ShinjukuShowdown.WallDrag.NoCooldownOnMiss",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FWallDragNoCooldownOnMissTest::RunTest(const FString& Parameters)
+{
+	const UGameplayAbility_WallDrag* DefaultAbility = GetDefault<UGameplayAbility_WallDrag>();
+	if (!TestNotNull(TEXT("获取 UGameplayAbility_WallDrag CDO"), DefaultAbility))
+	{
+		return false;
+	}
+
+	TestFalse(TEXT("WallDrag 禁用 UYanGameplayAbility 结束自动冷却，防止未命中锁技能"),
+		DefaultAbility->ShouldAutoCommitCooldownOnEnd());
+
+	UWorld* World = CreateWallDragTestWorld();
+	if (!TestNotNull(TEXT("创建未命中冷却测试世界"), World))
+	{
+		return false;
+	}
+	ON_SCOPE_EXIT { DestroyWallDragTestWorld(World); };
+
+	const FWallDragTestPawnRig Attacker = SpawnWallDragTestPawn(*World, FVector::ZeroVector, FRotator::ZeroRotator);
+	if (!TestNotNull(TEXT("生成测试攻方"), Attacker.Pawn) || !TestNotNull(TEXT("生成测试 ASC"), Attacker.ASC))
+	{
+		return false;
+	}
+
+	FGameplayAbilitySpec Spec(UGameplayAbility_WallDrag::StaticClass(), 1);
+	const FGameplayAbilitySpecHandle SpecHandle = Attacker.ASC->GiveAbility(Spec);
+	TestTrue(TEXT("授予 UGameplayAbility_WallDrag 句柄有效"), SpecHandle.IsValid());
+
+	// 无配置直接触发会立即失败并 EndAbility，绝不应留下激活或冷却阻止标志
+	Attacker.ASC->TryActivateAbility(SpecHandle);
+	const FGameplayAbilitySpec* FoundSpec = Attacker.ASC->FindAbilitySpecFromHandle(SpecHandle);
+	if (TestNotNull(TEXT("查询已授予能力规格"), FoundSpec))
+	{
+		TestFalse(TEXT("空目标/失败结束时不保持激活状态"), FoundSpec->IsActive());
+	}
 
 	return !HasAnyErrors();
 }

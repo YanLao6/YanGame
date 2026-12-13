@@ -10,6 +10,7 @@
 #include "Hero/YanHealthComponent.h"
 #include "ModularTeamSubsystem.h"
 #include "MoverComponent.h"
+#include "MoverDataModelTypes.h"
 #include "MoverLayeredMove/YanClinchMove.h"
 #include "MoverLayeredMove/YanWallGrindMove.h"
 #include "MoverLibrary/MoverTargetingLibrary.h"
@@ -22,16 +23,32 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(WallDragTargetingFilter)
 
+DEFINE_LOG_CATEGORY_STATIC(LogWallDragTargeting, Log, All);
+
 namespace
 {
 	FVector GetHorizontalAimForward(const APawn& Pawn)
 	{
-		if (Pawn.GetController() != nullptr)
+		// 本地控制端直接读即时镜头 ControlRotation；服务端评估远端 ChaosMover 玩家时，
+		// AController::ControlRotation 不会随移动包同步，须读取 Mover 输入包上传的 ControlRotation。
+		if (Pawn.IsLocallyControlled() && Pawn.GetController() != nullptr)
 		{
-			const FVector ControlForward = Pawn.GetControlRotation().Vector().GetSafeNormal2D();
-			if (!ControlForward.IsNearlyZero())
+			const FVector LocalControlForward = Pawn.GetControlRotation().Vector().GetSafeNormal2D();
+			if (!LocalControlForward.IsNearlyZero())
 			{
-				return ControlForward;
+				return LocalControlForward;
+			}
+		}
+
+		if (const UMoverComponent* MoverComp = Pawn.FindComponentByClass<UMoverComponent>())
+		{
+			if (const FCharacterDefaultInputs* CharInputs = MoverComp->GetLastInputCmd().InputCollection.FindDataByType<FCharacterDefaultInputs>())
+			{
+				const FVector MoverControlForward = CharInputs->ControlRotation.Vector().GetSafeNormal2D();
+				if (!MoverControlForward.IsNearlyZero())
+				{
+					return MoverControlForward;
+				}
 			}
 		}
 
@@ -71,11 +88,16 @@ bool UWallDragTargetingFilter::ShouldFilterCandidate(const APawn* Primary, const
 	const FVector Delta = Candidate->GetActorLocation() - Primary->GetActorLocation();
 	if (FMath::Abs(Delta.Z) > MaxVerticalDeltaCm)
 	{
+		UE_LOGF(LogWallDragTargeting, Verbose, "WallDrag filter rejected %ls: VerticalDelta=%.1f > %.1f",
+			*GetNameSafe(Candidate), FMath::Abs(Delta.Z), MaxVerticalDeltaCm);
 		return true;
 	}
 
-	if (Delta.SizeSquared2D() > FMath::Square(static_cast<double>(EffectiveRange)))
+	const double Dist2DSq = Delta.SizeSquared2D();
+	if (Dist2DSq > FMath::Square(static_cast<double>(EffectiveRange)))
 	{
+		UE_LOGF(LogWallDragTargeting, Verbose, "WallDrag filter rejected %ls: Dist2D=%.1f > %.1f",
+			*GetNameSafe(Candidate), FMath::Sqrt(Dist2DSq), EffectiveRange);
 		return true;
 	}
 
@@ -83,9 +105,14 @@ bool UWallDragTargetingFilter::ShouldFilterCandidate(const APawn* Primary, const
 	if (!Direction2D.IsNearlyZero())
 	{
 		const FVector AimForward = GetHorizontalAimForward(*Primary);
+		const double Dot = FVector::DotProduct(AimForward, Direction2D);
 		const double MinForwardDot = FMath::Cos(FMath::DegreesToRadians(static_cast<double>(EffectiveHalfAngle)));
-		if (FVector::DotProduct(AimForward, Direction2D) < MinForwardDot)
+		if (Dot < MinForwardDot)
 		{
+			UE_LOGF(LogWallDragTargeting, Verbose,
+				"WallDrag filter rejected %ls: Angle=%.1f deg > %.1f deg Aim=(%.2f,%.2f) Dir=(%.2f,%.2f)",
+				*GetNameSafe(Candidate), FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(Dot, -1.0, 1.0))),
+				EffectiveHalfAngle, AimForward.X, AimForward.Y, Direction2D.X, Direction2D.Y);
 			return true;
 		}
 	}
@@ -97,6 +124,7 @@ bool UWallDragTargetingFilter::ShouldFilterCandidate(const APawn* Primary, const
 		{
 			if (TeamSubsystem->CompareTeams(Primary, Candidate) == EModularTeamComparison::OnSameTeam)
 			{
+				UE_LOGF(LogWallDragTargeting, Verbose, "WallDrag filter rejected %ls: OnSameTeam", *GetNameSafe(Candidate));
 				return true;
 			}
 		}
@@ -108,12 +136,13 @@ bool UWallDragTargetingFilter::ShouldFilterCandidate(const APawn* Primary, const
 		{
 			if (!DomainComp->CanInteract(const_cast<APawn*>(Primary), const_cast<APawn*>(Candidate)))
 			{
+				UE_LOGF(LogWallDragTargeting, Verbose, "WallDrag filter rejected %ls: DomainBoundary", *GetNameSafe(Candidate));
 				return true;
 			}
 		}
 	}
 
-	// 检查目标互斥状态标签与正面格挡姿态
+	// 检查目标互斥状态标签与可选正面格挡姿态
 	if (const UAbilitySystemComponent* TargetASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Candidate))
 	{
 		if (TargetASC->HasMatchingGameplayTag(Status_Grabbed)
@@ -123,6 +152,7 @@ bool UWallDragTargetingFilter::ShouldFilterCandidate(const APawn* Primary, const
 			|| TargetASC->HasMatchingGameplayTag(WallDragGameplayTags::Status_ShinjukuShowdown_WallDrag_Immunity)
 			|| TargetASC->HasMatchingGameplayTag(WallDragGameplayTags::Status_ShinjukuShowdown_WallDrag_Active))
 		{
+			UE_LOGF(LogWallDragTargeting, Verbose, "WallDrag filter rejected %ls: ExclusiveTag", *GetNameSafe(Candidate));
 			return true;
 		}
 
@@ -138,6 +168,7 @@ bool UWallDragTargetingFilter::ShouldFilterCandidate(const APawn* Primary, const
 			const double BlockCosThreshold = FMath::Cos(FMath::DegreesToRadians(static_cast<double>(BlockFrontHalfAngleDegrees)));
 			if (FVector::DotProduct(TargetForward, IncomingFromAttacker) >= BlockCosThreshold)
 			{
+				UE_LOGF(LogWallDragTargeting, Verbose, "WallDrag filter rejected %ls: FrontBlocking", *GetNameSafe(Candidate));
 				return true;
 			}
 		}
@@ -154,12 +185,14 @@ bool UWallDragTargetingFilter::ShouldFilterCandidate(const APawn* Primary, const
 			|| TargetMover->HasGameplayTag(Mover_IsClinched, true)
 			|| TargetMover->HasGameplayTag(Mover_IsWallDragCarrying, true))
 		{
+			UE_LOGF(LogWallDragTargeting, Verbose, "WallDrag filter rejected %ls: TargetMoverExclusiveState", *GetNameSafe(Candidate));
 			return true;
 		}
 	}
 
 	if (UWallGrindAuthorityComponent::IsParticipant(Candidate) || UYanClinchAuthorityComponent::IsParticipant(Candidate))
 	{
+		UE_LOGF(LogWallDragTargeting, Verbose, "WallDrag filter rejected %ls: ActiveAuthorityParticipant", *GetNameSafe(Candidate));
 		return true;
 	}
 
@@ -167,6 +200,7 @@ bool UWallDragTargetingFilter::ShouldFilterCandidate(const APawn* Primary, const
 	{
 		if (TargetSceneComp->IsInActiveScene())
 		{
+			UE_LOGF(LogWallDragTargeting, Verbose, "WallDrag filter rejected %ls: TargetInActiveCAS", *GetNameSafe(Candidate));
 			return true;
 		}
 	}
@@ -175,6 +209,7 @@ bool UWallDragTargetingFilter::ShouldFilterCandidate(const APawn* Primary, const
 	{
 		if (!UMoverTargetingLibrary::HasLineOfSightToTarget(Primary, Primary->GetPawnViewLocation(), Candidate, Candidate->GetActorLocation()))
 		{
+			UE_LOGF(LogWallDragTargeting, Verbose, "WallDrag filter rejected %ls: LineOfSightBlocked", *GetNameSafe(Candidate));
 			return true;
 		}
 	}

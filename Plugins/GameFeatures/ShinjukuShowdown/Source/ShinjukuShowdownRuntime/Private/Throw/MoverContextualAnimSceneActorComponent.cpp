@@ -434,6 +434,9 @@ void UMoverContextualAnimSceneActorComponent::SetupMoverRootMotionForCurrentBind
 		{
 			if (FAnimMontageInstance* MontageInstance = OwnerAnimInstance->GetActiveInstanceForMontage(AnimMontage))
 			{
+				// 外源轨迹下攻守片段时长可能不同，禁止 MontageSync 按较长 Role 强推较短蒙太奇越界触发提前离场。
+				MontageInstance->MontageSync_StopFollowing();
+				MontageInstance->MontageSync_StopLeading();
 				MontageInstance->PushDisableRootMotion();
 				MontageInstance->bEnableAutoBlendOut = false;
 
@@ -546,6 +549,8 @@ void UMoverContextualAnimSceneActorComponent::MaintainExternalTrajectoryLoop() c
 	}
 
 	MontageInstance->bEnableAutoBlendOut = false;
+	MontageInstance->MontageSync_StopFollowing();
+	MontageInstance->MontageSync_StopLeading();
 
 	// 兜底保护：若蒙太奇未配置段循环（或无命名段），确保段回链并在末段前安全回绕。
 	const FName CurrentSection = MontageInstance->GetCurrentSection();
@@ -656,16 +661,23 @@ void UMoverContextualAnimSceneActorComponent::OnLeaveScene(const FContextualAnim
 		ReleaseSceneMovement(LeavingSceneId);
 	}
 
-	if (const AActor* OwnerActor = GetOwner(); OwnerActor && OwnerActor->HasAuthority())
+	if (AActor* OwnerActor = GetOwner(); OwnerActor && OwnerActor->HasAuthority())
 	{
+		bool bClearedReplicatedState = false;
 		if (ReplicatedAlignedSceneId == LeavingSceneId)
 		{
 			ReplicatedAlignedSceneId = 0;
+			bClearedReplicatedState = true;
 		}
 		if (ReplicatedExternalTrajectorySceneId == LeavingSceneId)
 		{
 			ReplicatedExternalTrajectorySceneId = 0;
 			ReplicatedWallGrindSessionId        = 0;
+			bClearedReplicatedState = true;
+		}
+		if (bClearedReplicatedState)
+		{
+			OwnerActor->ForceNetUpdate();
 		}
 	}
 

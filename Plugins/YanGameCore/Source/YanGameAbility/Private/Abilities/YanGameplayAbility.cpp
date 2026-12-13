@@ -31,8 +31,8 @@ void UYanGameplayAbility::ActivateAbility(FGameplayAbilitySpecHandle Handle, con
 	if (IsActive())
 	{
 		Super::ActivateAbility(Handle, ActorInfo, ActivationInfo, TriggerEventData);
-		// 子类同步结束时不启动默认冷却。
-		bCooldownPendingOnEnd = IsInstantiated() && IsActive() && !bCooldownApplied;
+		// 子类同步结束或关闭自动冷却时不启动默认冷却。
+		bCooldownPendingOnEnd = bAutoCommitCooldownOnEnd && IsInstantiated() && IsActive() && !bCooldownApplied;
 	}
 }
 

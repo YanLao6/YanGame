@@ -11,6 +11,7 @@
 #include "MoverMode/ContextualSceneMovement.h"
 #include "Engine/EngineTypes.h"
 #include "Framework/Threading.h"
+#include "GameFramework/Actor.h"
 #include "Misc/ScopeLock.h"
 #include "MoverDataModelTypes.h"
 #include "MoverLayeredMove/YanBlinkToMove.h"
@@ -242,6 +243,23 @@ FWallDragPairContactState UYanChaosMoverSimulation::ResolveActivePairContactStat
 	return FWallDragPairContactState();
 }
 
+void UYanChaosMoverSimulation::ActivateImmediateLayeredMoveForCurrentTick(const TSharedPtr<FLayeredMoveBase>& Move, const FMoverTimeStep& TimeStep)
+{
+	if (!Move.IsValid())
+	{
+		return;
+	}
+
+	const TSharedPtr<FLayeredMoveBase> ClonedMove(Move->Clone());
+	if (!ClonedMove.IsValid())
+	{
+		return;
+	}
+
+	CurrentState.SyncState.LayeredMoves.QueueLayeredMove(ClonedMove);
+	CurrentState.SyncState.LayeredMoves.GenerateActiveMoves_Async(TimeStep, Blackboard.Get());
+}
+
 void UYanChaosMoverSimulation::OnInit()
 {
 	Super::OnInit();
@@ -261,10 +279,17 @@ void UYanChaosMoverSimulation::OnInit()
 	{
 		if (AActor* OwnerActor = GetTypedOuter<AActor>())
 		{
+			OwnerActorId        = OwnerActor->GetUniqueID();
 			AbilityAuth         = SecuritySubsystem->FindOrCreateAuth(OwnerActor);
 			bEnforceAbilityAuth = OwnerActor->HasAuthority();
 		}
 	}
+	else if (const AActor* OwnerActor = GetTypedOuter<AActor>())
+	{
+		OwnerActorId = OwnerActor->GetUniqueID();
+	}
+	InjectedIgnoredPartnerActorIds.Reset();
+	CachedBaseCollisionQueryParams.Reset();
 }
 
 void UYanChaosMoverSimulation::OnDeinit()
@@ -284,9 +309,97 @@ void UYanChaosMoverSimulation::OnDeinit()
 
 	WorldTriggerRegistry.Reset();
 	AbilityAuth.Reset();
+	InjectedIgnoredPartnerActorIds.Reset();
+	CachedBaseCollisionQueryParams.Reset();
+	OwnerActorId = 0;
 	bEnforceAbilityAuth = false;
 
 	Super::OnDeinit();
+}
+
+void UYanChaosMoverSimulation::CollectDisabledPartnerSimulations(const double CurrentSimTimeMs, TArray<const UYanChaosMoverSimulation*, TInlineAllocator<4>>& OutPartners) const
+{
+	OutPartners.Reset();
+	const FWallDragPairContactState SelfContactState = ResolveActivePairContactState(CurrentState.SyncState, CurrentSimTimeMs);
+	if (!SelfContactState.IsValid() || !Solver)
+	{
+		return;
+	}
+
+	FScopeLock Lock(&WallDragSimulationsLock);
+	if (const TArray<UYanChaosMoverSimulation*>* SolverList = WallDragSolverSimulations.Find(Solver))
+	{
+		for (const UYanChaosMoverSimulation* OtherSim : *SolverList)
+		{
+			if (!OtherSim || OtherSim == this)
+			{
+				continue;
+			}
+			const FWallDragPairContactState OtherContactState = ResolveActivePairContactState(OtherSim->CurrentState.SyncState, CurrentSimTimeMs);
+			if (FWallDragPairContactState::ShouldDisableContact(SelfContactState, OtherContactState))
+			{
+				OutPartners.Add(OtherSim);
+			}
+		}
+	}
+}
+
+void UYanChaosMoverSimulation::SyncPairCollisionIgnoreQueryParams(const double CurrentSimTimeMs)
+{
+	TArray<const UYanChaosMoverSimulation*, TInlineAllocator<4>> Partners;
+	CollectDisabledPartnerSimulations(CurrentSimTimeMs, Partners);
+
+	TArray<uint32, TInlineAllocator<4>> DesiredPartnerIds;
+	for (const UYanChaosMoverSimulation* Partner : Partners)
+	{
+		if (Partner && Partner->OwnerActorId != 0)
+		{
+			DesiredPartnerIds.AddUnique(Partner->OwnerActorId);
+		}
+	}
+
+	FChaosMoverSimulationDefaultInputs* SimInputs = GetLocalSimInput_Mutable().FindMutableDataByType<FChaosMoverSimulationDefaultInputs>();
+	if (!SimInputs)
+	{
+		return;
+	}
+
+	// GT 每次 ProduceInputData 会重写 CollisionQueryParams；若此前注入的 Partner ID 仍在列表中说明尚未刷新，
+	// 需要从缓存的干净查询参数还原后再更新，确保重模拟与分步期间不残留或误删其他忽略对象。
+	const bool bWasModifiedByUs = !InjectedIgnoredPartnerActorIds.IsEmpty()
+		&& InjectedIgnoredPartnerActorIds.ContainsByPredicate([&](const uint32 Id)
+		{
+			return SimInputs->CollisionQueryParams.GetIgnoredSourceObjects().Contains(Id);
+		});
+
+	if (!bWasModifiedByUs)
+	{
+		CachedBaseCollisionQueryParams = SimInputs->CollisionQueryParams;
+		InjectedIgnoredPartnerActorIds.Reset();
+	}
+
+	if (DesiredPartnerIds.IsEmpty())
+	{
+		if (bWasModifiedByUs && CachedBaseCollisionQueryParams.IsSet())
+		{
+			SimInputs->CollisionQueryParams = *CachedBaseCollisionQueryParams;
+		}
+		InjectedIgnoredPartnerActorIds.Reset();
+		return;
+	}
+
+	if (DesiredPartnerIds != InjectedIgnoredPartnerActorIds || !bWasModifiedByUs)
+	{
+		if (CachedBaseCollisionQueryParams.IsSet())
+		{
+			SimInputs->CollisionQueryParams = *CachedBaseCollisionQueryParams;
+		}
+		for (const uint32 PartnerId : DesiredPartnerIds)
+		{
+			SimInputs->CollisionQueryParams.AddIgnoredSourceObject(PartnerId);
+		}
+		InjectedIgnoredPartnerActorIds = MoveTemp(DesiredPartnerIds);
+	}
 }
 
 void UYanChaosMoverSimulation::DoSimulationTick(const FMoverTimeStep& TimeStep, FMoverTickStartData& StartData, FMoverTickEndData& EndData)
@@ -300,6 +413,8 @@ void UYanChaosMoverSimulation::DoSimulationTick(const FMoverTimeStep& TimeStep, 
 
 void UYanChaosMoverSimulation::OnPreSimulationTick(FChaosMoverPreSimContext& Context)
 {
+	SyncPairCollisionIgnoreQueryParams(Context.TimeStep.BaseSimTimeMs);
+
 	StepRawInputs = Context.InputData;
 	const bool bRemoteInput = IsRemoteServerInput(LocalSimInput);
 	if (bSceneAlignmentQueued || ShouldFilterSceneInputs(CurrentState.SyncState, Context.TimeStep, StepRawInputs, bRemoteInput))
@@ -547,29 +662,16 @@ void UYanChaosMoverSimulation::OnModifyContacts(const FMoverTimeStep& TimeStep, 
 	}
 
 	// 同会话攻守双方禁用彼此胶囊接触，保留双方与世界墙体/地面的真实碰撞
-	const FWallDragPairContactState SelfContactState = ResolveActivePairContactState(CurrentState.SyncState, TimeStep.BaseSimTimeMs);
-	if (SelfContactState.IsValid() && Solver)
+	TArray<const UYanChaosMoverSimulation*, TInlineAllocator<4>> DisabledPartners;
+	CollectDisabledPartnerSimulations(TimeStep.BaseSimTimeMs, DisabledPartners);
+	if (!DisabledPartners.IsEmpty())
 	{
 		TArray<const Chaos::FGeometryParticleHandle*, TInlineAllocator<4>> DisabledPartnerParticles;
+		for (const UYanChaosMoverSimulation* OtherSim : DisabledPartners)
 		{
-			FScopeLock Lock(&WallDragSimulationsLock);
-			if (const TArray<UYanChaosMoverSimulation*>* SolverList = WallDragSolverSimulations.Find(Solver))
+			if (const Chaos::FPBDRigidParticleHandle* OtherParticle = OtherSim ? OtherSim->GetControlledParticle() : nullptr)
 			{
-				for (const UYanChaosMoverSimulation* OtherSim : *SolverList)
-				{
-					if (!OtherSim || OtherSim == this)
-					{
-						continue;
-					}
-					const FWallDragPairContactState OtherContactState = ResolveActivePairContactState(OtherSim->CurrentState.SyncState, TimeStep.BaseSimTimeMs);
-					if (FWallDragPairContactState::ShouldDisableContact(SelfContactState, OtherContactState))
-					{
-						if (const Chaos::FPBDRigidParticleHandle* OtherParticle = OtherSim->GetControlledParticle())
-						{
-							DisabledPartnerParticles.Add(OtherParticle);
-						}
-					}
-				}
+				DisabledPartnerParticles.Add(OtherParticle);
 			}
 		}
 
