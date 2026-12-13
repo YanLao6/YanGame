@@ -20,12 +20,58 @@ namespace YanWallGrind
 
 FYanLayeredMove_WallGrind::FYanLayeredMove_WallGrind()
 {
-	// 兜底上限而非预期时长：正常由推进走完、发起方松手或被推方挣脱终结，
+	// 兜底上限而非预期时长：正常由推进走完、时长硬上限、发起方终止或被推方挣脱终结，
 	// 本值只保证一方掉线时另一方不会被永久钉住
 	DurationMs = 8000.f;
 
 	// 必须接管朝向，故不能像瞬移那样只覆盖速度
 	MixMode = EMoveMixMode::OverrideAll;
+}
+
+double FYanLayeredMove_WallGrind::ComputePathTotalLength() const
+{
+	return UsesSurfacePath()
+		? YanWallGrindPath::ComputeTotalLength(SurfacePath)
+		: YanWallGrindPath::ComputeTotalLength(Path);
+}
+
+double FYanLayeredMove_WallGrind::ComputeEffectiveDurationSeconds() const
+{
+	const double TotalLength = ComputePathTotalLength();
+	const double NaturalDuration = YanWallGrindPath::ComputeDuration(EntrySpeed, Deceleration, TotalLength);
+	if (MaxGrindDurationSeconds > 0.f)
+	{
+		return FMath::Min(NaturalDuration, static_cast<double>(MaxGrindDurationSeconds));
+	}
+	return NaturalDuration;
+}
+
+bool FYanLayeredMove_WallGrind::EvaluateSurfacePoseAtElapsed(
+	const double GrindElapsedSeconds,
+	FVector& OutPathLocation,
+	FVector& OutTangent,
+	FVector& OutSurfaceNormal,
+	double& OutTraveledDistance) const
+{
+	const double TotalLength = ComputePathTotalLength();
+	const double EffectiveDuration = ComputeEffectiveDurationSeconds();
+	const double ClampedElapsed = FMath::Clamp(GrindElapsedSeconds, 0.0, EffectiveDuration);
+	OutTraveledDistance = YanWallGrindPath::ComputeTraveledDistance(EntrySpeed, Deceleration, ClampedElapsed, TotalLength);
+
+	if (UsesSurfacePath())
+	{
+		return YanWallGrindPath::EvaluateSurfaceAtDistance(SurfacePath, OutTraveledDistance, OutPathLocation, OutTangent, OutSurfaceNormal);
+	}
+
+	if (!YanWallGrindPath::EvaluateAtDistance(Path, OutTraveledDistance, OutPathLocation, OutTangent))
+	{
+		OutSurfaceNormal = FVector::UpVector;
+		return false;
+	}
+
+	const FVector Outward = FVector::CrossProduct(OutTangent, FVector::UpVector).GetSafeNormal();
+	OutSurfaceNormal = Outward.IsNearlyZero() ? FVector::UpVector : Outward;
+	return true;
 }
 
 bool FYanLayeredMove_WallGrind::HasGameplayTag(FGameplayTag TagToFind, bool bExactMatch) const
@@ -61,7 +107,7 @@ bool FYanLayeredMove_WallGrind::GenerateMove_Async(const FMoverTickStartData& St
 	}
 
 	// 折线退化则本效果无从求值，立即让位给常规移动模式
-	if (Path.Num() < 2)
+	if (!UsesSurfacePath() && Path.Num() < 2)
 	{
 		DurationMs = 0.f;
 		return false;
@@ -97,12 +143,13 @@ bool FYanLayeredMove_WallGrind::GenerateMove_Async(const FMoverTickStartData& St
 	}
 
 	const double GrindElapsedSeconds = (NowMs - GrindStartSimTimeMs) / 1000.0;
-	FVector Tangent  = FVector::ZeroVector;
-	FVector Velocity = FVector::ZeroVector;
+	FVector Tangent       = FVector::ZeroVector;
+	FVector SurfaceNormal = FVector::UpVector;
+	FVector Velocity      = FVector::ZeroVector;
 
 	if (GrindElapsedSeconds < 0.0 && PullDurationMs > 0.f && ElapsedSinceStartMs < PullDurationMs)
 	{
-		const FVector PathStartLocation = ComputeTargetLocation(0.0, Tangent);
+		const FVector PathStartLocation = ComputeTargetLocation(0.0, Tangent, SurfaceNormal);
 
 		const float LinearFraction     = FMath::Clamp(static_cast<float>(ElapsedSinceStartMs) / PullDurationMs, 0.f, 1.f);
 		const float PrevLinearFraction = FMath::Clamp(static_cast<float>(ElapsedSinceStartMs - DeltaSeconds * 1000.f) / PullDurationMs, 0.f, 1.f);
@@ -117,17 +164,17 @@ bool FYanLayeredMove_WallGrind::GenerateMove_Async(const FMoverTickStartData& St
 		if (GrindElapsedSeconds < 0.0)
 		{
 			// 悬停段：锁在折线起点抵住重力，等对侧的效果生效
-			const FVector DesiredLocation = ComputeTargetLocation(0.0, Tangent);
+			const FVector DesiredLocation = ComputeTargetLocation(0.0, Tangent, SurfaceNormal);
 			Velocity                      = ComputeHoldVelocity(DesiredLocation, CurrentLocation, DeltaSeconds);
 		}
 		else
 		{
-			const double TotalLength   = YanWallGrindPath::ComputeTotalLength(Path);
-			const double GrindDuration = YanWallGrindPath::ComputeDuration(EntrySpeed, Deceleration, TotalLength);
+			const double TotalLength   = ComputePathTotalLength();
+			const double GrindDuration = ComputeEffectiveDurationSeconds();
 
 			if (GrindElapsedSeconds >= GrindDuration)
 			{
-				// 速度耗尽或走完折线：推进自然结束，甩出被推方由服务器另行调度
+				// 速度耗尽、走完折线或到达时长硬上限：推进自然结束，甩出由服务器另行调度
 				DurationMs = 0.f;
 				return false;
 			}
@@ -136,8 +183,9 @@ bool FYanLayeredMove_WallGrind::GenerateMove_Async(const FMoverTickStartData& St
 			const double PrevDistance     = YanWallGrindPath::ComputeTraveledDistance(EntrySpeed, Deceleration, GrindElapsedSeconds - DeltaSeconds, TotalLength);
 
 			FVector        PrevTangent;
-			const FVector  DesiredLocation     = ComputeTargetLocation(TraveledDistance, Tangent);
-			const FVector  PrevDesiredLocation = ComputeTargetLocation(PrevDistance, PrevTangent);
+			FVector        PrevNormal;
+			const FVector  DesiredLocation     = ComputeTargetLocation(TraveledDistance, Tangent, SurfaceNormal);
+			const FVector  PrevDesiredLocation = ComputeTargetLocation(PrevDistance, PrevTangent, PrevNormal);
 
 			Velocity = ComputeTrackingVelocity(DesiredLocation, PrevDesiredLocation, CurrentLocation, DeltaSeconds);
 		}
@@ -149,7 +197,7 @@ bool FYanLayeredMove_WallGrind::GenerateMove_Async(const FMoverTickStartData& St
 
 	if (bControlOrientation)
 	{
-		OutProposedMove.AngularVelocityDegrees = ComputeAngularVelocity(SyncState->GetOrientation_WorldSpace(), Tangent, DeltaSeconds);
+		OutProposedMove.AngularVelocityDegrees = ComputeAngularVelocity(SyncState->GetOrientation_WorldSpace(), Tangent, SurfaceNormal, DeltaSeconds);
 	}
 
 	return true;
@@ -160,14 +208,26 @@ float FYanLayeredMove_WallGrind::ApplyTimeMapping(float LinearFraction) const
 	return FMath::Pow(LinearFraction, EaseExponent);
 }
 
-FVector FYanLayeredMove_WallGrind::ComputeTargetLocation(double Distance, FVector& OutTangent) const
+FVector FYanLayeredMove_WallGrind::ComputeTargetLocation(double Distance, FVector& OutTangent, FVector& OutSurfaceNormal) const
 {
 	FVector PathLocation;
+	if (UsesSurfacePath())
+	{
+		if (!YanWallGrindPath::EvaluateSurfaceAtDistance(SurfacePath, Distance, PathLocation, OutTangent, OutSurfaceNormal))
+		{
+			return PathLocation;
+		}
+		return PathLocation + YanWallGrindPath::TransformSurfaceFrameOffset(OutTangent, OutSurfaceNormal, PathFrameOffset);
+	}
+
 	if (!YanWallGrindPath::EvaluateAtDistance(Path, Distance, PathLocation, OutTangent))
 	{
+		OutSurfaceNormal = FVector::UpVector;
 		return PathLocation;
 	}
 
+	const FVector Outward = FVector::CrossProduct(OutTangent, FVector::UpVector).GetSafeNormal();
+	OutSurfaceNormal = Outward.IsNearlyZero() ? FVector::UpVector : Outward;
 	return PathLocation + YanWallGrindPath::TransformFrameOffset(OutTangent, PathFrameOffset);
 }
 
@@ -202,15 +262,19 @@ FVector FYanLayeredMove_WallGrind::ComputeHoldVelocity(const FVector& DesiredLoc
 	return Velocity;
 }
 
-FVector FYanLayeredMove_WallGrind::ComputeAngularVelocity(const FRotator& CurrentOrientation, const FVector& Tangent, float DeltaSeconds) const
+FVector FYanLayeredMove_WallGrind::ComputeAngularVelocity(const FRotator& CurrentOrientation, const FVector& Tangent, const FVector& SurfaceNormal, float DeltaSeconds) const
 {
-	// 切线退化时保持原朝向，避免零向量退化成任意角度
-	if (Tangent.IsNearlyZero())
+	FVector Heading2D = Tangent.GetSafeNormal2D();
+	if (Heading2D.IsNearlyZero())
+	{
+		Heading2D = (-SurfaceNormal).GetSafeNormal2D();
+	}
+	if (Heading2D.IsNearlyZero())
 	{
 		return FVector::ZeroVector;
 	}
 
-	const float TargetYaw = Tangent.Rotation().Yaw + YawOffsetFromTangent;
+	const float TargetYaw = Heading2D.Rotation().Yaw + YawOffsetFromTangent;
 	const float DeltaYaw  = FRotator::NormalizeAxis(TargetYaw - CurrentOrientation.Yaw);
 	const float YawRate   = FMath::Clamp(DeltaYaw / DeltaSeconds, -TurnRateDegrees, TurnRateDegrees);
 
@@ -231,7 +295,7 @@ void FYanLayeredMove_WallGrind::NetSerialize(FArchive& Ar)
 {
 	Super::NetSerialize(Ar);
 
-	// 折线点数与输入包同一上限；本结构不参与逐字段的输入比对，故可量化传输
+	// 兼容旧版 2D 折线序列化
 	uint8 NumPathPoints = Ar.IsLoading() ? 0 : static_cast<uint8>(FMath::Min(Path.Num(), YanMoverInputs::MaxWallGrindPathPoints));
 	Ar << NumPathPoints;
 
@@ -245,8 +309,33 @@ void FYanLayeredMove_WallGrind::NetSerialize(FArchive& Ar)
 	}
 	if (Ar.IsLoading() && Path.Num() > YanMoverInputs::MaxWallGrindPathPoints)
 	{
-		// 超额的点先读完再丢弃：中途截断会让归档流错位，后续字段一并读坏
 		Path.SetNum(YanMoverInputs::MaxWallGrindPathPoints);
+	}
+
+	// 新版 3D 表面标架折线序列化
+	uint8 NumSurfacePoints = Ar.IsLoading() ? 0 : static_cast<uint8>(FMath::Min(SurfacePath.Num(), YanMoverInputs::MaxWallDragSurfacePoints));
+	Ar << NumSurfacePoints;
+
+	if (Ar.IsLoading())
+	{
+		SurfacePath.SetNum(NumSurfacePoints);
+	}
+	for (uint8 PointIndex = 0; PointIndex < NumSurfacePoints; ++PointIndex)
+	{
+		SurfacePath[PointIndex].NetSerialize(Ar);
+	}
+	if (Ar.IsLoading() && SurfacePath.Num() > YanMoverInputs::MaxWallDragSurfacePoints)
+	{
+		SurfacePath.SetNum(YanMoverInputs::MaxWallDragSurfacePoints);
+	}
+
+	uint8 SurfaceTypeValue = static_cast<uint8>(SurfaceType);
+	Ar << SurfaceTypeValue;
+	if (Ar.IsLoading())
+	{
+		SurfaceType = SurfaceTypeValue <= static_cast<uint8>(ESurfaceDragType::Ceiling)
+			? static_cast<ESurfaceDragType>(SurfaceTypeValue)
+			: ESurfaceDragType::Wall;
 	}
 
 	SerializePackedVector<10, 24>(StartLocation, Ar);
@@ -256,6 +345,7 @@ void FYanLayeredMove_WallGrind::NetSerialize(FArchive& Ar)
 	Ar << BreakFreeUnlockSimTimeMs;
 	Ar << EntrySpeed;
 	Ar << Deceleration;
+	Ar << MaxGrindDurationSeconds;
 	Ar << PullDurationMs;
 	Ar << EaseExponent;
 	Ar << MaxHoldSpeed;
@@ -268,6 +358,7 @@ void FYanLayeredMove_WallGrind::NetSerialize(FArchive& Ar)
 	Ar.SerializeBits(&bEndOnGrindIntentCleared, 1);
 	Ar << SessionId << ServerStepMs << StartFrame << ScheduledStartSimTimeMs;
 	UPackageMap::StaticSerializeName(Ar, PreferredGrindMode);
+	Ar.SerializeBits(&bIsAttacker, 1);
 	Ar.SerializeBits(&bSessionEnded, 1);
 }
 

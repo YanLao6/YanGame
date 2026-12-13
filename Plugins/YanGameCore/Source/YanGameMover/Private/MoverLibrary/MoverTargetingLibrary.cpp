@@ -2,6 +2,7 @@
 
 #include "MoverComponent.h"
 #include "MoverDataModelTypes.h"
+#include "MoverLayeredMove/YanWallGrindPath.h"
 #include "MoverMode/WallGrind/WallGrindAuthorityComponent.h"
 #include "Security/YanMoverAbilityAuth.h"
 #include "YanMoverDataModelTypes.h"
@@ -337,6 +338,339 @@ bool UMoverTargetingLibrary::TraceWallGrindPathWithNormal(UMoverComponent* Mover
 	}
 
 	return OutPath.Num() >= 2;
+}
+
+bool UMoverTargetingLibrary::TraceWallDragSurfacePath(
+	const UWorld* World,
+	const FVector& Origin,
+	const FVector& MoveVelocity,
+	const FVector& FallbackSlideDirection,
+	const FWallDragSurfaceTraceParams& Params,
+	TConstArrayView<const AActor*> IgnoredActors,
+	FWallDragSurfaceTraceResult& OutResult)
+{
+	OutResult = FWallDragSurfaceTraceResult();
+	if (!World || Params.ProbeDistance <= 0.0f || Params.StepDistance <= 0.0f || Params.SphereRadius <= 0.0f)
+	{
+		return false;
+	}
+
+	FVector ProbeDir = MoveVelocity.GetSafeNormal();
+	if (ProbeDir.IsNearlyZero())
+	{
+		ProbeDir = FallbackSlideDirection.GetSafeNormal();
+	}
+	if (ProbeDir.IsNearlyZero())
+	{
+		return false;
+	}
+
+	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(WallDragSurfaceInitialProbe), /*bTraceComplex=*/false);
+	for (const AActor* Ignored : IgnoredActors)
+	{
+		if (IsValid(Ignored))
+		{
+			QueryParams.AddIgnoredActor(Ignored);
+		}
+	}
+
+	FCollisionObjectQueryParams SurfaceObjects;
+	SurfaceObjects.AddObjectTypesToQuery(ECC_WorldStatic);
+	if (Params.bIncludeDestructible)
+	{
+		SurfaceObjects.AddObjectTypesToQuery(ECC_Destructible);
+	}
+
+	FHitResult InitialHit;
+	const bool bHit = World->SweepSingleByObjectType(
+		InitialHit,
+		Origin,
+		Origin + ProbeDir * Params.ProbeDistance,
+		FQuat::Identity,
+		SurfaceObjects,
+		FCollisionShape::MakeSphere(Params.SphereRadius),
+		QueryParams);
+
+	if (!bHit)
+	{
+		return false;
+	}
+
+	return TraceWallDragSurfacePathFromHit(World, InitialHit, MoveVelocity, FallbackSlideDirection, Params, IgnoredActors, OutResult);
+}
+
+bool UMoverTargetingLibrary::TraceWallDragSurfacePathFromHit(
+	const UWorld* World,
+	const FHitResult& InitialHit,
+	const FVector& MoveVelocity,
+	const FVector& FallbackSlideDirection,
+	const FWallDragSurfaceTraceParams& Params,
+	TConstArrayView<const AActor*> IgnoredActors,
+	FWallDragSurfaceTraceResult& OutResult)
+{
+	OutResult = FWallDragSurfaceTraceResult();
+	if (!World || !InitialHit.bBlockingHit || Params.StepDistance <= 0.0f || Params.SphereRadius <= 0.0f)
+	{
+		return false;
+	}
+
+	const FVector InitialNormal = InitialHit.ImpactNormal.GetSafeNormal();
+	OutResult.InitialImpactPoint   = InitialHit.ImpactPoint;
+	OutResult.InitialSurfaceNormal = InitialNormal;
+	OutResult.SurfaceType          = WallDragSurface::ClassifySurfaceNormal(InitialNormal, Params.GroundMinNormalZ, Params.CeilingMaxNormalZ);
+
+	// 天花板或过陡倒悬不执行贴面拖拽，由调用方直接转入弹出甩飞
+	if (OutResult.SurfaceType == ESurfaceDragType::Ceiling)
+	{
+		return false;
+	}
+
+	const FVector InitialTangent = WallDragSurface::ProjectDirectionOntoSurface(
+		MoveVelocity,
+		InitialNormal,
+		FallbackSlideDirection,
+		OutResult.SurfaceType,
+		Params.MaxWallPitchDegrees);
+	if (InitialTangent.IsNearlyZero())
+	{
+		return false;
+	}
+
+	OutResult.InitialTangent = InitialTangent;
+	OutResult.EntrySpeed     = FMath::Max(0.0f, static_cast<float>(FVector::DotProduct(MoveVelocity, InitialTangent)));
+
+	const double StopDistance = (Params.Deceleration > 0.0f && OutResult.EntrySpeed > 0.0f)
+		? YanWallGrindPath::ComputeStopDistance(OutResult.EntrySpeed, Params.Deceleration)
+		: static_cast<double>(Params.MaxDistance);
+	const double TargetDistance = FMath::Min(static_cast<double>(Params.MaxDistance), StopDistance);
+	const int32  PointBudget    = FMath::Clamp(Params.MaxPoints, 2, YanMoverInputs::MaxWallDragSurfacePoints);
+
+	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(WallDragSurfacePolyline), /*bTraceComplex=*/false);
+	for (const AActor* Ignored : IgnoredActors)
+	{
+		if (IsValid(Ignored))
+		{
+			QueryParams.AddIgnoredActor(Ignored);
+		}
+	}
+
+	FCollisionObjectQueryParams SurfaceObjects;
+	SurfaceObjects.AddObjectTypesToQuery(ECC_WorldStatic);
+	if (Params.bIncludeDestructible)
+	{
+		SurfaceObjects.AddObjectTypesToQuery(ECC_Destructible);
+	}
+
+	const FCollisionShape SideProbeShape = FCollisionShape::MakeSphere(Params.SphereRadius);
+	const float ForwardRadius = FMath::Max(4.0f, FMath::Min(Params.SphereRadius, Params.CapsuleRadius - 4.0f));
+	const FCollisionShape ForwardSweepShape = FCollisionShape::MakeSphere(ForwardRadius);
+
+	auto ComputeAngleDeg = [](const FVector& NormalA, const FVector& NormalB) -> double
+	{
+		return FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(NormalA, NormalB), -1.0, 1.0)));
+	};
+
+	auto ProbeSurfaceFromOrigin = [&](const FVector& OriginPoint, const FVector& NormalDir, const float SupportDistance, FHitResult& OutSideHit) -> bool
+	{
+		const FVector SweepStart = OriginPoint + NormalDir * 12.0f;
+		const FVector SweepEnd   = OriginPoint - NormalDir * (SupportDistance + Params.ProbeDistance);
+		return World->SweepSingleByObjectType(OutSideHit, SweepStart, SweepEnd, FQuat::Identity, SurfaceObjects, SideProbeShape, QueryParams)
+			&& !OutSideHit.bStartPenetrating;
+	};
+
+	const float InitialSupport = WallDragSurface::ComputeCapsuleSupportDistance(
+		Params.CapsuleRadius, Params.CapsuleHalfHeight, InitialNormal, Params.SurfaceClearance);
+	FVector CurrentPoint  = InitialHit.ImpactPoint + InitialNormal * InitialSupport;
+	FVector CurrentNormal = InitialNormal;
+	FVector CurrentDir    = InitialTangent;
+	double  Accumulated   = 0.0;
+
+	OutResult.SurfacePath.Add({CurrentPoint, CurrentNormal});
+
+	while (Accumulated < TargetDistance && OutResult.SurfacePath.Num() < PointBudget)
+	{
+		const double RemainingDist = TargetDistance - Accumulated;
+		const double EffectiveStep = FMath::Min(static_cast<double>(Params.StepDistance), FMath::Max(RemainingDist, 10.0));
+		const FVector ProbeOrigin  = CurrentPoint + CurrentDir * EffectiveStep;
+
+		// 1. 前向净空扫描：识别内凹障碍、柱子与墙底碰地转接
+		FHitResult ForwardHit;
+		if (World->SweepSingleByObjectType(ForwardHit, CurrentPoint, ProbeOrigin, FQuat::Identity, SurfaceObjects, ForwardSweepShape, QueryParams))
+		{
+			const FVector HitNormal = ForwardHit.ImpactNormal.GetSafeNormal();
+			const ESurfaceDragType HitType = WallDragSurface::ClassifySurfaceNormal(HitNormal, Params.GroundMinNormalZ, Params.CeilingMaxNormalZ);
+
+			if (OutResult.SurfaceType == ESurfaceDragType::Wall
+				&& HitType == ESurfaceDragType::Ground
+				&& Params.bDetectGroundTransition)
+			{
+				OutResult.bEndedAtGroundTransition = true;
+				OutResult.GroundTransitionPoint    = ForwardHit.ImpactPoint;
+				OutResult.GroundTransitionNormal   = HitNormal;
+				if (ForwardHit.Distance > 15.0f && OutResult.SurfacePath.Num() < PointBudget)
+				{
+					const FVector SafeEnd = CurrentPoint + CurrentDir * FMath::Max(0.0f, ForwardHit.Distance - Params.SurfaceClearance);
+					OutResult.SurfacePath.Add({SafeEnd, CurrentNormal});
+				}
+				break;
+			}
+
+			const double CornerAngleDeg = ComputeAngleDeg(CurrentNormal, HitNormal);
+			if (HitType == OutResult.SurfaceType
+				&& CornerAngleDeg <= static_cast<double>(Params.MaxConcaveCornerDegrees)
+				&& !ForwardHit.bStartPenetrating)
+			{
+				const float NextSupport = WallDragSurface::ComputeCapsuleSupportDistance(
+					Params.CapsuleRadius, Params.CapsuleHalfHeight, HitNormal, Params.SurfaceClearance);
+				const FVector NextPoint = ForwardHit.ImpactPoint + HitNormal * NextSupport;
+				const double StepLen = FVector::Distance(CurrentPoint, NextPoint);
+				const FVector NextDir = WallDragSurface::ProjectDirectionOntoSurface(
+					CurrentDir, HitNormal, FallbackSlideDirection, OutResult.SurfaceType, Params.MaxWallPitchDegrees);
+
+				if (StepLen > 5.0 && !NextDir.IsNearlyZero())
+				{
+					OutResult.SurfacePath.Add({NextPoint, HitNormal});
+					Accumulated   += StepLen;
+					CurrentPoint  = NextPoint;
+					CurrentNormal = HitNormal;
+					CurrentDir    = NextDir;
+					continue;
+				}
+			}
+
+			OutResult.bEndedAtObstacle = true;
+			if (ForwardHit.Distance > 15.0f && OutResult.SurfacePath.Num() < PointBudget)
+			{
+				const FVector SafeEnd = CurrentPoint + CurrentDir * FMath::Max(0.0f, ForwardHit.Distance - Params.SurfaceClearance);
+				OutResult.SurfacePath.Add({SafeEnd, CurrentNormal});
+			}
+			break;
+		}
+
+		// 2. 侧向回探贴面（球体扫掠过滤微小棱线与凹陷）
+		const float CurrentSupport = WallDragSurface::ComputeCapsuleSupportDistance(
+			Params.CapsuleRadius, Params.CapsuleHalfHeight, CurrentNormal, Params.SurfaceClearance);
+		FHitResult SideHit;
+		bool bAcquiredSurface = ProbeSurfaceFromOrigin(ProbeOrigin, CurrentNormal, CurrentSupport, SideHit);
+
+		// 3. 回探落空时尝试窗洞/小断口桥接
+		if (!bAcquiredSurface && Params.MaxGapBridgeDistance > 0.0f)
+		{
+			const double BridgeIncrement = FMath::Clamp(static_cast<double>(Params.StepDistance) * 0.5, 15.0, 40.0);
+			bool bBridged = false;
+			bool bBlockedDuringBridge = false;
+
+			for (double ExtraDist = BridgeIncrement; ExtraDist <= static_cast<double>(Params.MaxGapBridgeDistance) + UE_DOUBLE_KINDA_SMALL_NUMBER; ExtraDist += BridgeIncrement)
+			{
+				const double ClampedExtra = FMath::Min(ExtraDist, static_cast<double>(Params.MaxGapBridgeDistance));
+				const FVector BridgeOrigin = ProbeOrigin + CurrentDir * ClampedExtra;
+
+				FHitResult BridgeForwardHit;
+				if (World->SweepSingleByObjectType(BridgeForwardHit, CurrentPoint, BridgeOrigin, FQuat::Identity, SurfaceObjects, ForwardSweepShape, QueryParams))
+				{
+					bBlockedDuringBridge = true;
+					break;
+				}
+
+				FHitResult BridgeSideHit;
+				if (ProbeSurfaceFromOrigin(BridgeOrigin, CurrentNormal, CurrentSupport, BridgeSideHit))
+				{
+					const FVector CandidateNormal = BridgeSideHit.ImpactNormal.GetSafeNormal();
+					const ESurfaceDragType CandidateType = WallDragSurface::ClassifySurfaceNormal(CandidateNormal, Params.GroundMinNormalZ, Params.CeilingMaxNormalZ);
+					if (CandidateType == OutResult.SurfaceType
+						&& ComputeAngleDeg(CurrentNormal, CandidateNormal) <= static_cast<double>(Params.MaxConvexStepDegrees))
+					{
+						SideHit = BridgeSideHit;
+						bAcquiredSurface = true;
+						bBridged = true;
+						break;
+					}
+				}
+
+				if (ClampedExtra >= static_cast<double>(Params.MaxGapBridgeDistance) - UE_DOUBLE_KINDA_SMALL_NUMBER)
+				{
+					break;
+				}
+			}
+
+			if (!bBridged)
+			{
+				if (bBlockedDuringBridge)
+				{
+					OutResult.bEndedAtObstacle = true;
+				}
+				else
+				{
+					OutResult.bEndedAtGap = true;
+				}
+				break;
+			}
+		}
+
+		if (!bAcquiredSurface)
+		{
+			OutResult.bEndedAtGap = true;
+			break;
+		}
+
+		const FVector NextNormal = SideHit.ImpactNormal.GetSafeNormal();
+		const ESurfaceDragType NextType = WallDragSurface::ClassifySurfaceNormal(NextNormal, Params.GroundMinNormalZ, Params.CeilingMaxNormalZ);
+		if (NextType == ESurfaceDragType::Ceiling)
+		{
+			OutResult.bEndedAtObstacle = true;
+			break;
+		}
+		if (OutResult.SurfaceType == ESurfaceDragType::Wall
+			&& NextType == ESurfaceDragType::Ground
+			&& Params.bDetectGroundTransition)
+		{
+			OutResult.bEndedAtGroundTransition = true;
+			OutResult.GroundTransitionPoint    = SideHit.ImpactPoint;
+			OutResult.GroundTransitionNormal   = NextNormal;
+			break;
+		}
+		if (NextType != OutResult.SurfaceType)
+		{
+			OutResult.bEndedAtGap = true;
+			break;
+		}
+
+		const double NormalStepDeg = ComputeAngleDeg(CurrentNormal, NextNormal);
+		if (NormalStepDeg > static_cast<double>(Params.MaxConvexStepDegrees))
+		{
+			OutResult.bEndedAtGap = true;
+			break;
+		}
+
+		const float NextSupport = WallDragSurface::ComputeCapsuleSupportDistance(
+			Params.CapsuleRadius, Params.CapsuleHalfHeight, NextNormal, Params.SurfaceClearance);
+		const FVector NextPoint = SideHit.ImpactPoint + NextNormal * NextSupport;
+		const double StepLength = FVector::Distance(CurrentPoint, NextPoint);
+		if (StepLength <= 2.0)
+		{
+			break;
+		}
+
+		const FVector NextDir = WallDragSurface::ProjectDirectionOntoSurface(
+			CurrentDir, NextNormal, FallbackSlideDirection, OutResult.SurfaceType, Params.MaxWallPitchDegrees);
+		if (NextDir.IsNearlyZero())
+		{
+			break;
+		}
+
+		OutResult.SurfacePath.Add({NextPoint, NextNormal});
+		Accumulated   += StepLength;
+		CurrentPoint  = NextPoint;
+		CurrentNormal = NextNormal;
+		CurrentDir    = NextDir;
+	}
+
+	if (OutResult.SurfacePath.Num() >= 3 && Params.NormalSmoothIterations > 0 && Params.NormalSmoothWeight > 0.0f)
+	{
+		YanWallGrindPath::SmoothSurfaceNormals(OutResult.SurfacePath, Params.NormalSmoothIterations, Params.NormalSmoothWeight);
+	}
+
+	return OutResult.SurfacePath.Num() >= 2;
 }
 
 bool UMoverTargetingLibrary::OpenWallGrindWindow(UMoverComponent* MoverComp, float SearchRadius, float HalfAngleDegrees, float MinImpactSpeed,

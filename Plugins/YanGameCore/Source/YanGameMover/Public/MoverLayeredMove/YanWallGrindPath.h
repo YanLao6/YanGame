@@ -2,11 +2,12 @@
 
 #include "CoreMinimal.h"
 #include "Containers/ArrayView.h"
+#include "MoverMode/WallDrag/WallDragSurfaceTypes.h"
 
 #define UE_API YANGAMEMOVER_API
 
 /**
- * 贴墙推进的路径求值，全部为纯函数。
+ * 贴墙与 3D 表面推进的路径求值，全部为纯函数。
  *
  * 独立于 Mover 与 GAS 存在：不读 Actor、不读黑板、不依赖帧率，同一组入参在任何线程、
  * 任何端、任何一次重演中必得同一结果。推进双方正是靠共用本组函数与同一条折线，
@@ -18,8 +19,11 @@
  */
 namespace YanWallGrindPath
 {
-	/** 折线总弧长（cm）。点数不足 2 时返回 0 */
+	/** 2D/3D 点折线总弧长（cm）。点数不足 2 时返回 0 */
 	UE_API double ComputeTotalLength(TConstArrayView<FVector> Path);
+
+	/** 3D 表面标架折线总弧长（cm）。点数不足 2 时返回 0 */
+	UE_API double ComputeTotalLength(TConstArrayView<FWallDragSurfacePoint> SurfacePath);
 
 	/** 匀减速下的自然停止距离 s0²/(2a)。减速度非正视为不减速，返回 double 上限 */
 	UE_API double ComputeStopDistance(double EntrySpeed, double Deceleration);
@@ -37,6 +41,15 @@ namespace YanWallGrindPath
 	UE_API bool EvaluateAtDistance(TConstArrayView<FVector> Path, double Distance, FVector& OutLocation, FVector& OutTangent);
 
 	/**
+	 * 3D 表面标架折线求值：弧长 → 世界位置、单位 3D 切线与正交化表面外法线。
+	 * Distance 超出两端时钳制到首/末点；点数不足 2 时返回 false。
+	 */
+	UE_API bool EvaluateSurfaceAtDistance(TConstArrayView<FWallDragSurfacePoint> SurfacePath, double Distance, FVector& OutLocation, FVector& OutTangent, FVector& OutSurfaceNormal);
+
+	/** 对 3D 表面折线各点法线执行加权低通平滑，消除不平整墙面的高频抖动。 */
+	UE_API void SmoothSurfaceNormals(TArray<FWallDragSurfacePoint>& InOutSurfacePath, int32 Iterations = 2, float NeighborWeight = 0.25f);
+
+	/**
 	 * 把路径坐标系下的常量偏移换算到世界空间：X 沿切线、Y 沿外向、Z 沿世界上。
 	 *
 	 * 偏移之所以定义在随切线旋转的坐标系里而非世界空间：墙面转弯时，
@@ -45,6 +58,12 @@ namespace YanWallGrindPath
 	 * 依次改用固定的世界轴叉积兜底，保持纯函数性。
 	 */
 	UE_API FVector TransformFrameOffset(const FVector& Tangent, const FVector& FrameOffset);
+
+	/**
+	 * 把 3D 表面标架坐标系下的偏移换算到世界空间：
+	 * X 沿切线 T、Y 沿表面外法线 N_perp、Z 沿侧向轴 B = N_perp × T。
+	 */
+	UE_API FVector TransformSurfaceFrameOffset(const FVector& Tangent, const FVector& SurfaceNormal, const FVector& FrameOffset);
 }
 
 #undef UE_API

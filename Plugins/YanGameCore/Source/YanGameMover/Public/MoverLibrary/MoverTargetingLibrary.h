@@ -1,7 +1,9 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Containers/ArrayView.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
+#include "MoverMode/WallDrag/WallDragSurfaceTypes.h"
 
 #include "MoverTargetingLibrary.generated.h"
 
@@ -11,6 +13,8 @@ class AActor;
 class APawn;
 class UMoverComponent;
 class UGameplayEffect;
+class UWorld;
+struct FHitResult;
 
 /** 游戏线程中的 Mover 目标与路径扫描；结果不能在物理线程或回滚中重新查询。 */
 UCLASS(MinimalAPI)
@@ -95,6 +99,29 @@ public:
 	static UE_API bool TraceWallGrindPathWithNormal(UMoverComponent* MoverComp, FVector TargetLocation, float WallProbeDistance,
 		float WallClearance, float StepDistance, float Deceleration, int32 MaxPoints, TArray<FVector>& OutPath,
 		float& OutEntrySpeed, FVector& OutWallNormal);
+
+	/**
+	 * 3D 表面标架折线采样：从 Origin 沿 MoveVelocity 执行球体扫掠探面（含 WorldStatic + 可选 Destructible），
+	 * 自动分类表面倾角（Wall / Ground / Ceiling），并在斜墙、不平整外立面、曲面、窗洞缺口与内凹障碍处稳健生成折线。
+	 */
+	static UE_API bool TraceWallDragSurfacePath(
+		const UWorld* World,
+		const FVector& Origin,
+		const FVector& MoveVelocity,
+		const FVector& FallbackSlideDirection,
+		const FWallDragSurfaceTraceParams& Params,
+		TConstArrayView<const AActor*> IgnoredActors,
+		FWallDragSurfaceTraceResult& OutResult);
+
+	/** 基于已命中的首次碰撞结果采样 3D 表面标架折线，供飞行撞面后无缝转入贴面摩擦复用。 */
+	static UE_API bool TraceWallDragSurfacePathFromHit(
+		const UWorld* World,
+		const FHitResult& InitialHit,
+		const FVector& MoveVelocity,
+		const FVector& FallbackSlideDirection,
+		const FWallDragSurfaceTraceParams& Params,
+		TConstArrayView<const AActor*> IgnoredActors,
+		FWallDragSurfaceTraceResult& OutResult);
 
 	/** 在服务端已开启的 GAS 窗口内持续等待有效撞击。 */
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "Yan|Mover|WallGrind")

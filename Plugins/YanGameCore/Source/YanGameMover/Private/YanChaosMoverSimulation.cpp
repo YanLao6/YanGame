@@ -11,6 +11,7 @@
 #include "MoverMode/ContextualSceneMovement.h"
 #include "Engine/EngineTypes.h"
 #include "Framework/Threading.h"
+#include "Misc/ScopeLock.h"
 #include "MoverDataModelTypes.h"
 #include "MoverLayeredMove/YanBlinkToMove.h"
 #include "MoverLayeredMove/YanClinchMove.h"
@@ -47,9 +48,15 @@ namespace YanMoverCVars
 
 namespace
 {
+	FCriticalSection WallDragSimulationsLock;
+	TMap<Chaos::FPhysicsSolver*, TArray<UYanChaosMoverSimulation*>> WallDragSolverSimulations;
+
 	bool CanEndControlDuringScene(const UScriptStruct* EffectType)
 	{
-		return EffectType == FClinchEndEffect::StaticStruct() || EffectType == FWallGrindEndEffect::StaticStruct();
+		return EffectType == FClinchEndEffect::StaticStruct()
+			|| EffectType == FWallGrindEndEffect::StaticStruct()
+			|| EffectType == FWallDragCarryControlEffect::StaticStruct()
+			|| EffectType == FWallDragPairContactEffect::StaticStruct();
 	}
 
 	FMoverDataCollection GetSceneInputs(const FMoverDataCollection& RawInputCollection, const FMoverDataCollection& TrustedLocal, const bool bRemoteInput)
@@ -198,9 +205,52 @@ void UYanChaosMoverSimulation::SetAbilityAuth(TSharedPtr<FYanMoverAbilityAuth> I
 	bEnforceAbilityAuth = bInEnforceAuth;
 }
 
+FWallDragPairContactState UYanChaosMoverSimulation::ResolveActivePairContactState(const FMoverSyncState& SyncState, const double CurrentSimTimeMs)
+{
+	if (const FWallDragPairContactState* Explicit = SyncState.SyncStateCollection.FindDataByType<FWallDragPairContactState>();
+		Explicit && Explicit->IsValid())
+	{
+		return *Explicit;
+	}
+
+	if (const FWallDragCarrySyncState* Carry = SyncState.SyncStateCollection.FindDataByType<FWallDragCarrySyncState>();
+		Carry && Carry->IsActive(CurrentSimTimeMs))
+	{
+		FWallDragPairContactState Result;
+		Result.SessionId = Carry->SessionId;
+		Result.bIsAttacker = (Carry->Role == EWallDragCarryRole::Attacker);
+		Result.bHasRole = true;
+		return Result;
+	}
+
+	for (const TSharedPtr<FLayeredMoveBase>& Move : SyncState.LayeredMoves.GetActiveMoves())
+	{
+		if (Move && Move->GetScriptStruct() == FYanLayeredMove_WallGrind::StaticStruct())
+		{
+			const FYanLayeredMove_WallGrind& Grind = static_cast<const FYanLayeredMove_WallGrind&>(*Move);
+			if (Grind.SessionId != 0 && !Grind.bSessionEnded)
+			{
+				FWallDragPairContactState Result;
+				Result.SessionId = Grind.SessionId;
+				Result.bIsAttacker = Grind.bIsAttacker;
+				Result.bHasRole = true;
+				return Result;
+			}
+		}
+	}
+
+	return FWallDragPairContactState();
+}
+
 void UYanChaosMoverSimulation::OnInit()
 {
 	Super::OnInit();
+
+	if (Solver)
+	{
+		FScopeLock Lock(&WallDragSimulationsLock);
+		WallDragSolverSimulations.FindOrAdd(Solver).AddUnique(this);
+	}
 
 	if (const UYanWorldTriggerSubsystem* TriggerSubsystem = World ? World->GetSubsystem<UYanWorldTriggerSubsystem>() : nullptr)
 	{
@@ -219,6 +269,19 @@ void UYanChaosMoverSimulation::OnInit()
 
 void UYanChaosMoverSimulation::OnDeinit()
 {
+	if (Solver)
+	{
+		FScopeLock Lock(&WallDragSimulationsLock);
+		if (TArray<UYanChaosMoverSimulation*>* SolverList = WallDragSolverSimulations.Find(Solver))
+		{
+			SolverList->RemoveSwap(this);
+			if (SolverList->IsEmpty())
+			{
+				WallDragSolverSimulations.Remove(Solver);
+			}
+		}
+	}
+
 	WorldTriggerRegistry.Reset();
 	AbilityAuth.Reset();
 	bEnforceAbilityAuth = false;
@@ -464,11 +527,6 @@ void UYanChaosMoverSimulation::OnModifyContacts(const FMoverTimeStep& TimeStep, 
 {
 	Super::OnModifyContacts(TimeStep, InputData, OutputData, Modifier);
 
-	if (!YanMoverCVars::bBlockPawnPushImpulse)
-	{
-		return;
-	}
-
 	Chaos::EnsureIsInPhysicsThreadContext();
 
 	const FChaosMoverSimulationDefaultInputs* SimInputs = GetLocalSimInput().FindDataByType<FChaosMoverSimulationDefaultInputs>();
@@ -484,6 +542,52 @@ void UYanChaosMoverSimulation::OnModifyContacts(const FMoverTimeStep& TimeStep, 
 	}
 
 	if (!SelfParticle)
+	{
+		return;
+	}
+
+	// 同会话攻守双方禁用彼此胶囊接触，保留双方与世界墙体/地面的真实碰撞
+	const FWallDragPairContactState SelfContactState = ResolveActivePairContactState(CurrentState.SyncState, TimeStep.BaseSimTimeMs);
+	if (SelfContactState.IsValid() && Solver)
+	{
+		TArray<const Chaos::FGeometryParticleHandle*, TInlineAllocator<4>> DisabledPartnerParticles;
+		{
+			FScopeLock Lock(&WallDragSimulationsLock);
+			if (const TArray<UYanChaosMoverSimulation*>* SolverList = WallDragSolverSimulations.Find(Solver))
+			{
+				for (const UYanChaosMoverSimulation* OtherSim : *SolverList)
+				{
+					if (!OtherSim || OtherSim == this)
+					{
+						continue;
+					}
+					const FWallDragPairContactState OtherContactState = ResolveActivePairContactState(OtherSim->CurrentState.SyncState, TimeStep.BaseSimTimeMs);
+					if (FWallDragPairContactState::ShouldDisableContact(SelfContactState, OtherContactState))
+					{
+						if (const Chaos::FPBDRigidParticleHandle* OtherParticle = OtherSim->GetControlledParticle())
+						{
+							DisabledPartnerParticles.Add(OtherParticle);
+						}
+					}
+				}
+			}
+		}
+
+		if (!DisabledPartnerParticles.IsEmpty())
+		{
+			for (Chaos::FContactPairModifier& PairModifier : Modifier.GetContacts(SelfParticle))
+			{
+				const auto ParticlePair = PairModifier.GetParticlePair();
+				const Chaos::FGeometryParticleHandle* OtherParticle = (ParticlePair[0] == SelfParticle) ? ParticlePair[1] : ParticlePair[0];
+				if (DisabledPartnerParticles.Contains(OtherParticle))
+				{
+					PairModifier.Disable();
+				}
+			}
+		}
+	}
+
+	if (!YanMoverCVars::bBlockPawnPushImpulse)
 	{
 		return;
 	}

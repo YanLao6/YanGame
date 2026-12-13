@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ChaosMover/ChaosMoverSimulation.h"
+#include "MoverMode/WallDrag/WallDragCarryTypes.h"
 
 #include "YanChaosMoverSimulation.generated.h"
 
@@ -64,6 +65,9 @@ public:
 
 	/** 筛选远端意图并合入由本地后端提供的数据。 */
 	static UE_API void BuildServerInputCollection(const FMoverDataCollection& Remote, const FMoverDataCollection& TrustedLocal, FMoverDataCollection& OutInputs);
+
+	/** 从同步状态及活跃分层移动中解析当前生效的按墙摩擦配对接触禁用状态。 */
+	static UE_API FWallDragPairContactState ResolveActivePairContactState(const FMoverSyncState& SyncState, double CurrentSimTimeMs);
 
 	//~Begin UChaosMoverSimulation Interface
 	UE_API virtual void ApplyAction_Internal(const TInstancedStruct<FNetworkPhysicsActionPayload>& ActionInstance) override;

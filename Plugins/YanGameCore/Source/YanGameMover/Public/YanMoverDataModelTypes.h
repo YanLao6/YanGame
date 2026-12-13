@@ -11,6 +11,9 @@ namespace YanMoverInputs
 {
 	/** 贴墙折线的点数上限，兼作反制恶意客户端上传超长数组的闸门 */
 	inline constexpr int32 MaxWallGrindPathPoints = 16;
+
+	/** 3D 表面标架折线的点数上限，兼顾曲面/斜坡贴合精度与网络包体积 */
+	inline constexpr int32 MaxWallDragSurfacePoints = 32;
 }
 
 /**

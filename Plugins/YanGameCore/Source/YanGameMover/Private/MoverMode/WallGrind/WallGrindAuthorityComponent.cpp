@@ -2,7 +2,6 @@
 
 #include "AbilitySystemComponent.h"
 #include "ChaosMover/ChaosMoverActionTypes.h"
-#include "YanChaosMoverBackend.h"
 #include "ChaosMover/ChaosMoverSimulation.h"
 #include "Clinch/YanClinchAuthorityComponent.h"
 #include "Components/CapsuleComponent.h"
@@ -16,6 +15,7 @@
 #include "MoverLayeredMove/YanWallGrindPath.h"
 #include "MoverLibrary/MoverTargetingLibrary.h"
 #include "MoverMode/ContextualSceneMovement.h"
+#include "MoverMode/WallDrag/WallDragCarryTypes.h"
 #include "MoverMode/WallGrind/ChaosCharacterWallGrindCheck.h"
 #include "PBDRigidsSolver.h"
 #include "Physics/Experimental/PhysScene_Chaos.h"
@@ -23,6 +23,7 @@
 #include "Physics/NetworkPhysicsSettingsComponent.h"
 #include "PhysicsEngine/PhysicsSettings.h"
 #include "Security/YanMoverAbilityAuth.h"
+#include "YanChaosMoverBackend.h"
 #include "YanMoverDataModelTypes.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(WallGrindAuthorityComponent)
@@ -165,6 +166,30 @@ namespace
 		Action.Effect.InitializeAsScriptStruct(FWallGrindEndEffect::StaticStruct(), reinterpret_cast<const uint8*>(&Stop));
 		Physics.EnqueueScheduledActionAtFrame_External(Action, 0u, LocalFrame, true);
 	}
+
+	double ComputeGrindElapsedSeconds(const FYanLayeredMove_WallGrind& Move, const UMoverComponent& Mover)
+	{
+		const FMoverTimeStep& TimeStep = Mover.GetLastTimeStep();
+		const double NowMs = Move.ServerStepMs > 0.0
+			? static_cast<double>(TimeStep.ServerFrame) * Move.ServerStepMs
+			: TimeStep.BaseSimTimeMs;
+		return FMath::Max(0.0, (NowMs - Move.GrindStartSimTimeMs) / 1000.0);
+	}
+
+	EWallGrindEndReason DetermineNaturalEndReason(const FYanLayeredMove_WallGrind& Move)
+	{
+		const double TotalLength = Move.ComputePathTotalLength();
+		const double NaturalDuration = YanWallGrindPath::ComputeDuration(Move.EntrySpeed, Move.Deceleration, TotalLength);
+		if (Move.MaxGrindDurationSeconds > 0.0f && static_cast<double>(Move.MaxGrindDurationSeconds) < NaturalDuration - 1e-4)
+		{
+			return EWallGrindEndReason::DurationExpired;
+		}
+		if (YanWallGrindPath::ComputeStopDistance(Move.EntrySpeed, Move.Deceleration) <= TotalLength)
+		{
+			return EWallGrindEndReason::SpeedExhausted;
+		}
+		return EWallGrindEndReason::CompletedPath;
+	}
 }
 
 UWallGrindAuthorityComponent::UWallGrindAuthorityComponent()
@@ -172,6 +197,23 @@ UWallGrindAuthorityComponent::UWallGrindAuthorityComponent()
 	PrimaryComponentTick.bCanEverTick = true;
 	PrimaryComponentTick.bStartWithTickEnabled = false;
 	PrimaryComponentTick.TickGroup = TG_PrePhysics;
+}
+
+UWallGrindAuthorityComponent* UWallGrindAuthorityComponent::FindOrCreate(AActor* Owner)
+{
+	if (!IsInGameThread() || !IsValid(Owner) || !Owner->HasAuthority())
+	{
+		return nullptr;
+	}
+
+	UWallGrindAuthorityComponent* Component = Owner->FindComponentByClass<UWallGrindAuthorityComponent>();
+	if (!Component)
+	{
+		Component = NewObject<UWallGrindAuthorityComponent>(Owner);
+		Owner->AddInstanceComponent(Component);
+		Component->RegisterComponent();
+	}
+	return Component;
 }
 
 bool UWallGrindAuthorityComponent::OpenWindow(UMoverComponent* Mover, const FSettings& InSettings,
@@ -188,14 +230,8 @@ bool UWallGrindAuthorityComponent::OpenWindow(UMoverComponent* Mover, const FSet
 		return false;
 	}
 
-	auto* Component = Owner->FindComponentByClass<UWallGrindAuthorityComponent>();
-	if (!Component)
-	{
-		Component = NewObject<UWallGrindAuthorityComponent>(Owner);
-		Owner->AddInstanceComponent(Component);
-		Component->RegisterComponent();
-	}
-	if (Component->Pair && !Component->Pair->bEnding)
+	UWallGrindAuthorityComponent* Component = FindOrCreate(Owner);
+	if (!Component || (Component->Pair && !Component->Pair->bEnding))
 	{
 		return false;
 	}
@@ -219,7 +255,7 @@ void UWallGrindAuthorityComponent::CloseWindow(UMoverComponent* Mover)
 	if (auto* Component = Owner->FindComponentByClass<UWallGrindAuthorityComponent>(); Component && Component->AttackerMover.Get() == Mover)
 	{
 		Component->bWaitingForHit = false;
-		Component->EndPair();
+		Component->EndPair(EWallGrindEndReason::CancelledByAuthority);
 	}
 }
 
@@ -241,14 +277,226 @@ void UWallGrindAuthorityComponent::BreakFree(AActor* Target)
 	if (Current && Current->Target.Get() == Target && Current->bStarted && !Current->bEnding
 		&& Component->GetWorld()->GetTimeSeconds() >= Current->BreakFreeAt)
 	{
-		Component->EndPair();
+		Component->EndPair(EWallGrindEndReason::VictimBrokeFree);
 	}
+}
+
+uint64 UWallGrindAuthorityComponent::StartPreSampledPair(UMoverComponent* InAttackerMover, const FExternalPairStartParams& Params)
+{
+	AActor* Owner = GetOwner();
+	AActor* Target = Params.Target;
+	UWorld* World = GetWorld();
+	if (!IsInGameThread() || !World || !IsValid(Owner) || !Owner->HasAuthority()
+		|| !IsValid(InAttackerMover) || !IsValid(Target) || Target == Owner || !Target->HasAuthority())
+	{
+		return 0;
+	}
+
+	if (Params.TraceResult.SurfacePath.Num() < 2 || Params.EntrySpeed <= 0.0f)
+	{
+		return 0;
+	}
+
+	if (Pair && !Pair->bEnding)
+	{
+		return 0;
+	}
+	if (Pair && Pair->bEnding)
+	{
+		ClearPair();
+	}
+
+	UMoverComponent* TargetMover = Target->FindComponentByClass<UMoverComponent>();
+	if (!IsValid(TargetMover) || !CanParticipate(*InAttackerMover, *Owner) || !CanParticipate(*TargetMover, *Target))
+	{
+		return 0;
+	}
+
+	const bool bNetworked = Owner->GetNetMode() != NM_Standalone;
+	UNetworkPhysicsComponent* AttackerPhysics = Owner->FindComponentByClass<UNetworkPhysicsComponent>();
+	UNetworkPhysicsComponent* TargetPhysics = Target->FindComponentByClass<UNetworkPhysicsComponent>();
+	UChaosMoverSimulation* AttackerSim = bNetworked ? nullptr : FindSimulation(Owner);
+	UChaosMoverSimulation* TargetSim = bNetworked ? nullptr : FindSimulation(Target);
+
+	int32 StartFrame = INDEX_NONE;
+	double StepMs = 0.0;
+	if (!UE::YanMover::WallDrag::ComputeSynchronizedStartFrame(World, Owner, Target, StartFrame, StepMs))
+	{
+		return 0;
+	}
+	if ((bNetworked && (!IsNetworkPhysicsReady(AttackerPhysics) || !IsNetworkPhysicsReady(TargetPhysics)))
+		|| (!bNetworked && (!IsValid(AttackerSim) || !IsValid(TargetSim))))
+	{
+		return 0;
+	}
+
+	AttackerMover = InAttackerMover;
+	StunEffect = Params.StunEffect;
+	GrabbedEffect = Params.GrabbedEffect;
+	bWaitingForHit = false;
+
+	Pair = MakeShared<FPair>();
+	Pair->Id = ++LastPairId;
+	Pair->TargetKey = FObjectKey(Target);
+	Pair->Target = Target;
+	Pair->TargetMover = TargetMover;
+	Pair->AttackerPhysics = AttackerPhysics;
+	Pair->TargetPhysics = TargetPhysics;
+	Pair->StartFrame = StartFrame;
+	Pair->DistanceStepIntervalCm = FMath::Max(0.0f, Params.DistanceStepIntervalCm);
+	Pair->bRequireHoldInput = Params.bRequireHoldInput;
+	Pair->bRequireAbilityAuthWindow = Params.bRequireAbilityAuthWindow;
+
+	const double StepSeconds = StepMs * 0.001;
+	const int32 UpcomingFrame = UE::NetworkPhysicsUtils::GetUpcomingServerFrame_External(World);
+	const int32 DelayFrames = FMath::Max(0, StartFrame - UpcomingFrame);
+	Pair->StartDeadline = World->GetTimeSeconds() + DelayFrames * StepSeconds + ConfirmTimeoutSeconds;
+
+	const double DelayMs = FMath::Max(0.0, static_cast<double>(Params.GrindDelayMs));
+	const double ScheduledStartMs = StepMs > UE_SMALL_NUMBER
+		? static_cast<double>(StartFrame) * StepMs
+		: FMath::Max(InAttackerMover->GetLastTimeStep().BaseSimTimeMs, TargetMover->GetLastTimeStep().BaseSimTimeMs);
+
+	FYanLayeredMove_WallGrind AttackerMove;
+	AttackerMove.SessionId = Pair->Id;
+	AttackerMove.bIsAttacker = true;
+	AttackerMove.SurfacePath = Params.TraceResult.SurfacePath;
+	AttackerMove.SurfaceType = Params.TraceResult.SurfaceType;
+	AttackerMove.StartFrame = StartFrame;
+	AttackerMove.ServerStepMs = StepMs;
+	AttackerMove.ScheduledStartSimTimeMs = ScheduledStartMs;
+	AttackerMove.GrindStartSimTimeMs = ScheduledStartMs + DelayMs;
+	AttackerMove.StartLocation = InAttackerMover->GetUpdatedComponentTransform().GetLocation();
+	AttackerMove.PathFrameOffset = Params.AttackerFrameOffset;
+	AttackerMove.EntrySpeed = Params.EntrySpeed;
+	AttackerMove.Deceleration = FMath::Max(0.0f, Params.Deceleration);
+	AttackerMove.MaxGrindDurationSeconds = FMath::Max(0.0f, Params.MaxGrindDurationSeconds);
+	AttackerMove.PullDurationMs = FMath::Min(FMath::Max(0.0f, Params.PullDurationMs), static_cast<float>(DelayMs));
+	AttackerMove.EaseExponent = FMath::Max(0.01f, Params.EaseExponent);
+	AttackerMove.MaxHoldSpeed = FMath::Max(0.0f, Params.MaxHoldSpeed);
+	AttackerMove.bControlOrientation = Params.bControlAttackerOrientation;
+	AttackerMove.YawOffsetFromTangent = Params.AttackerYawOffsetFromTangent;
+	AttackerMove.TurnRateDegrees = FMath::Max(1.0f, Params.TurnRateDegrees);
+	AttackerMove.PreferredGrindMode = InAttackerMover->FindMovementModeByName(Params.PreferredGrindMode)
+		? Params.PreferredGrindMode
+		: NAME_None;
+
+	const double EffectiveDur = AttackerMove.ComputeEffectiveDurationSeconds();
+	AttackerMove.DurationMs = static_cast<float>(FMath::Max(1500.0, (EffectiveDur + DelayMs * 0.001 + 2.0) * 1000.0));
+
+	FYanLayeredMove_WallGrind TargetMove = AttackerMove;
+	TargetMove.bIsAttacker = false;
+	TargetMove.StartLocation = TargetMover->GetUpdatedComponentTransform().GetLocation();
+	TargetMove.PathFrameOffset = Params.VictimFrameOffset;
+	TargetMove.bControlOrientation = Params.bControlVictimOrientation;
+	TargetMove.YawOffsetFromTangent = Params.VictimYawOffsetFromTangent;
+	TargetMove.PreferredGrindMode = TargetMover->FindMovementModeByName(Params.PreferredGrindMode)
+		? Params.PreferredGrindMode
+		: NAME_None;
+
+	Pair->ReferenceMove = AttackerMove;
+	Pair->EndSnapshot.SessionId = Pair->Id;
+	Pair->EndSnapshot.SurfaceType = Params.TraceResult.SurfaceType;
+	Pair->EndSnapshot.EndLocation = Params.TraceResult.SurfacePath[0].Location;
+	Pair->EndSnapshot.EndTangent = Params.TraceResult.InitialTangent;
+	Pair->EndSnapshot.EndSurfaceNormal = Params.TraceResult.InitialSurfaceNormal;
+	Pair->EndSnapshot.bPathEndedAtGap = Params.TraceResult.bEndedAtGap;
+	Pair->EndSnapshot.bPathEndedAtObstacle = Params.TraceResult.bEndedAtObstacle;
+	Pair->EndSnapshot.bPathEndedAtGroundTransition = Params.TraceResult.bEndedAtGroundTransition;
+	Pair->EndSnapshot.GroundTransitionPoint = Params.TraceResult.GroundTransitionPoint;
+	Pair->EndSnapshot.GroundTransitionNormal = Params.TraceResult.GroundTransitionNormal;
+
+	Participants.Add(FObjectKey(Owner), this);
+	Participants.Add(Pair->TargetKey, this);
+	Target->OnEndPlay.AddUniqueDynamic(this, &ThisClass::OnTargetEndPlay);
+
+	const TSharedPtr<FPair> Current = Pair;
+	if (UAbilitySystemComponent* TargetAsc = UVerbMessageHelpers::GetAbilitySystemComponentFromObject(Target))
+	{
+		Current->TargetASC = TargetAsc;
+		if (!TargetAsc->HasMatchingGameplayTag(Status_Grabbed))
+		{
+			Current->bOwnsLooseGrabbedTag = true;
+			TargetAsc->AddLooseGameplayTag(Status_Grabbed, 1, GrabbedReplication);
+		}
+	}
+
+	if (Pair != Current || Current->bEnding || !Current->TargetMover.IsValid() || !AttackerMover.IsValid())
+	{
+		return 0;
+	}
+
+	if (bNetworked)
+	{
+		const int32 LocalFrame = StartFrame - UE::NetworkPhysicsUtils::GetNetworkPhysicsTickOffset_External(World);
+		QueueNetworkStart(*AttackerPhysics, AttackerMove, LocalFrame);
+		QueueNetworkStart(*TargetPhysics, TargetMove, LocalFrame);
+	}
+	else
+	{
+		const FMoverTime ApplyTime(StartFrame, 0.0);
+		const FMoverSchedulingInfo Schedule(ApplyTime, ApplyTime, /*bIsFixedDt=*/true);
+		AttackerSim->QueueLayeredMove(FScheduledLayeredMove(Schedule, MakeShared<FYanLayeredMove_WallGrind>(AttackerMove)));
+		TargetSim->QueueLayeredMove(FScheduledLayeredMove(Schedule, MakeShared<FYanLayeredMove_WallGrind>(TargetMove)));
+	}
+
+	SetComponentTickEnabled(true);
+	return Current->Id;
+}
+
+void UWallGrindAuthorityComponent::StopActivePair(const EWallGrindEndReason Reason)
+{
+	if (!IsInGameThread())
+	{
+		return;
+	}
+	bWaitingForHit = false;
+	EndPair(Reason);
+}
+
+uint64 UWallGrindAuthorityComponent::GetActiveSessionId() const
+{
+	return (Pair && !Pair->bEnding) ? Pair->Id : 0;
+}
+
+bool UWallGrindAuthorityComponent::IsPairStarted() const
+{
+	return Pair && Pair->bStarted && !Pair->bEnding;
+}
+
+bool UWallGrindAuthorityComponent::GetCurrentSurfaceSnapshot(FWallGrindDistanceStepSnapshot& OutSnapshot) const
+{
+	const TSharedPtr<FPair> Current = Pair;
+	const UMoverComponent* Attacker = AttackerMover.Get();
+	if (!Current || !IsValid(Attacker))
+	{
+		return false;
+	}
+
+	const double ElapsedSec = ComputeGrindElapsedSeconds(Current->ReferenceMove, *Attacker);
+	FVector SurfaceLoc;
+	FVector Tangent;
+	FVector Normal;
+	double Traveled = 0.0;
+	if (!Current->ReferenceMove.EvaluateSurfacePoseAtElapsed(ElapsedSec, SurfaceLoc, Tangent, Normal, Traveled))
+	{
+		return false;
+	}
+
+	OutSnapshot.SessionId = Current->Id;
+	OutSnapshot.SurfaceType = Current->ReferenceMove.SurfaceType;
+	OutSnapshot.StepIndex = Current->LastBroadcastStepIndex;
+	OutSnapshot.TraveledDistance = Traveled;
+	OutSnapshot.SurfaceLocation = SurfaceLoc;
+	OutSnapshot.Tangent = Tangent;
+	OutSnapshot.SurfaceNormal = Normal;
+	return true;
 }
 
 void UWallGrindAuthorityComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	bWaitingForHit = false;
-	EndPair();
+	EndPair(EWallGrindEndReason::ParticipantInvalid);
 	ClearPair();
 	Super::EndPlay(EndPlayReason);
 }
@@ -366,12 +614,15 @@ void UWallGrindAuthorityComponent::TryStartPair(FYanMoverAbilityAuth& Auth, FGam
 	Pair->TargetPhysics = TargetPhysics;
 	Pair->StartFrame = UpcomingFrame + DelayFrames;
 	Pair->StartDeadline = World->GetTimeSeconds() + DelayFrames * StepSeconds + ConfirmTimeoutSeconds;
+	Pair->bRequireHoldInput = true;
+	Pair->bRequireAbilityAuthWindow = true;
 	Participants.Add(FObjectKey(Owner), this);
 	Participants.Add(Pair->TargetKey, this);
 	Target->OnEndPlay.AddUniqueDynamic(this, &ThisClass::OnTargetEndPlay);
 	bWaitingForHit = false;
 
 	AttackerMove.SessionId = Pair->Id;
+	AttackerMove.bIsAttacker = true;
 	AttackerMove.StartFrame = Pair->StartFrame;
 	AttackerMove.ServerStepMs = StepSeconds * 1000.0;
 	AttackerMove.ScheduledStartSimTimeMs = StepSeconds > UE_SMALL_NUMBER ? Pair->StartFrame * AttackerMove.ServerStepMs
@@ -386,6 +637,7 @@ void UWallGrindAuthorityComponent::TryStartPair(FYanMoverAbilityAuth& Auth, FGam
 	AttackerMove.EaseExponent = Check->EaseExponent;
 
 	FYanLayeredMove_WallGrind TargetMove = AttackerMove;
+	TargetMove.bIsAttacker = false;
 	TargetMove.StartLocation = TargetLocation;
 	TargetMove.PathFrameOffset = TargetOffset;
 	TargetMove.bControlOrientation = true;
@@ -394,6 +646,13 @@ void UWallGrindAuthorityComponent::TryStartPair(FYanMoverAbilityAuth& Auth, FGam
 	{
 		TargetMove.PreferredGrindMode = NAME_None;
 	}
+
+	Pair->ReferenceMove = AttackerMove;
+	Pair->EndSnapshot.SessionId = Pair->Id;
+	Pair->EndSnapshot.SurfaceType = ESurfaceDragType::Wall;
+	Pair->EndSnapshot.EndLocation = AttackerMove.Path[0];
+	Pair->EndSnapshot.EndTangent = Tangent;
+	Pair->EndSnapshot.EndSurfaceNormal = WallNormal;
 
 	const auto Current = Pair;
 	Current->TargetASC = TargetAsc;
@@ -447,31 +706,121 @@ void UWallGrindAuthorityComponent::UpdatePair(FYanMoverAbilityAuth* Auth, FGamep
 		return;
 	}
 
-	if (!IsValid(Attacker) || !IsValid(TargetMover) || !Current->Target.IsValid() || !Auth || !Auth->IsWindowAuthorized(Channel)
-		|| !IsHeld(*Attacker) || IsWallGrindSceneLocked(*Attacker) || IsWallGrindSceneLocked(*TargetMover))
+	const bool bAuthInvalid = Current->bRequireAbilityAuthWindow && (!Auth || !Auth->IsWindowAuthorized(Channel));
+	const bool bHoldReleased = Current->bRequireHoldInput && (!IsValid(Attacker) || !IsHeld(*Attacker));
+	if (!IsValid(Attacker) || !IsValid(TargetMover) || !Current->Target.IsValid()
+		|| bAuthInvalid || IsWallGrindSceneLocked(*Attacker) || IsWallGrindSceneLocked(*TargetMover))
 	{
-		EndPair();
+		EndPair(EWallGrindEndReason::ParticipantInvalid);
 		return;
 	}
+	if (bHoldReleased)
+	{
+		EndPair(EWallGrindEndReason::CancelledByAuthority);
+		return;
+	}
+
 	if (bAttackerActive && bTargetActive)
 	{
 		if (!Current->bStarted)
 		{
 			Current->bStarted = true;
 			ApplyPairEffects(*Current);
+			if (Pair != Current || Current->bEnding)
+			{
+				return;
+			}
+			OnPairStarted.Broadcast(Current->Id, Current->Target.Get(), Current->ReferenceMove.SurfaceType);
+			if (Pair != Current || Current->bEnding)
+			{
+				return;
+			}
 		}
+
+		UpdateDistanceProgress(*Current, *Attacker);
 		return;
 	}
 
-	// 场景锁可能只丢弃一人的开始 Action。等双方均越过开始帧后，给存活一方也发送结束。
-	if (Current->bStarted || Now >= Current->StartDeadline
+	// 场景锁可能只丢弃一人的开始 Action；或者双方已自然滑至折线终点/时长上限
+	if (Current->bStarted)
+	{
+		const EWallGrindEndReason NaturalReason = DetermineNaturalEndReason(Current->ReferenceMove);
+		RefreshEndSnapshot(*Current, Current->ReferenceMove.ComputeEffectiveDurationSeconds());
+		EndPair(NaturalReason);
+		return;
+	}
+
+	if (Now >= Current->StartDeadline
 		|| (HasReachedWallGrindFrame(Attacker, Current->StartFrame) && HasReachedWallGrindFrame(TargetMover, Current->StartFrame)))
 	{
-		EndPair();
+		EndPair(EWallGrindEndReason::ParticipantInvalid);
 	}
 }
 
-void UWallGrindAuthorityComponent::EndPair()
+void UWallGrindAuthorityComponent::UpdateDistanceProgress(FPair& Current, const UMoverComponent& Attacker)
+{
+	const double ElapsedSec = ComputeGrindElapsedSeconds(Current.ReferenceMove, Attacker);
+	RefreshEndSnapshot(Current, ElapsedSec);
+
+	if (Current.DistanceStepIntervalCm <= 0.0f)
+	{
+		return;
+	}
+
+	const double StepInterval = static_cast<double>(Current.DistanceStepIntervalCm);
+	const double Traveled = Current.EndSnapshot.TotalTraveledDistance;
+	const TSharedPtr<FPair> Guard = Pair;
+
+	while (static_cast<double>(Current.LastBroadcastStepIndex + 1) * StepInterval <= Traveled + UE_DOUBLE_KINDA_SMALL_NUMBER)
+	{
+		++Current.LastBroadcastStepIndex;
+		const double MilestoneDist = static_cast<double>(Current.LastBroadcastStepIndex) * StepInterval;
+
+		FWallGrindDistanceStepSnapshot StepSnapshot;
+		StepSnapshot.SessionId = Current.Id;
+		StepSnapshot.SurfaceType = Current.ReferenceMove.SurfaceType;
+		StepSnapshot.StepIndex = Current.LastBroadcastStepIndex;
+		StepSnapshot.TraveledDistance = MilestoneDist;
+
+		if (Current.ReferenceMove.UsesSurfacePath())
+		{
+			YanWallGrindPath::EvaluateSurfaceAtDistance(
+				Current.ReferenceMove.SurfacePath, MilestoneDist,
+				StepSnapshot.SurfaceLocation, StepSnapshot.Tangent, StepSnapshot.SurfaceNormal);
+		}
+		else
+		{
+			YanWallGrindPath::EvaluateAtDistance(
+				Current.ReferenceMove.Path, MilestoneDist,
+				StepSnapshot.SurfaceLocation, StepSnapshot.Tangent);
+			StepSnapshot.SurfaceNormal = Current.EndSnapshot.EndSurfaceNormal;
+		}
+
+		OnPairDistanceStep.Broadcast(Current.Target.Get(), StepSnapshot);
+		if (Pair != Guard || Current.bEnding)
+		{
+			return;
+		}
+	}
+}
+
+void UWallGrindAuthorityComponent::RefreshEndSnapshot(FPair& Current, const double GrindElapsedSeconds) const
+{
+	FVector SurfaceLoc;
+	FVector Tangent;
+	FVector Normal;
+	double Traveled = 0.0;
+	if (Current.ReferenceMove.EvaluateSurfacePoseAtElapsed(GrindElapsedSeconds, SurfaceLoc, Tangent, Normal, Traveled))
+	{
+		Current.EndSnapshot.EndLocation = SurfaceLoc;
+		Current.EndSnapshot.EndTangent = Tangent;
+		Current.EndSnapshot.EndSurfaceNormal = Normal;
+		Current.EndSnapshot.TotalTraveledDistance = Traveled;
+		Current.EndSnapshot.TotalElapsedSeconds = FMath::Max(0.0, GrindElapsedSeconds);
+	}
+}
+
+void UWallGrindAuthorityComponent::EndPair(const EWallGrindEndReason Reason)
 {
 	const auto Current = Pair;
 	if (!Current || Current->bEnding)
@@ -479,8 +828,32 @@ void UWallGrindAuthorityComponent::EndPair()
 		return;
 	}
 	Current->bEnding = true;
+	Current->EndReason = Reason;
+
+	if (const UMoverComponent* Attacker = AttackerMover.Get(); IsValid(Attacker) && Current->bStarted)
+	{
+		const double ElapsedSec = (Reason == EWallGrindEndReason::CompletedPath
+			|| Reason == EWallGrindEndReason::SpeedExhausted
+			|| Reason == EWallGrindEndReason::DurationExpired)
+			? Current->ReferenceMove.ComputeEffectiveDurationSeconds()
+			: ComputeGrindElapsedSeconds(Current->ReferenceMove, *Attacker);
+		RefreshEndSnapshot(*Current, ElapsedSec);
+	}
+
+	const bool bAttackerActive = HasPairMove(AttackerMover.Get(), Current->Id);
+	const bool bTargetActive = HasPairMove(Current->TargetMover.Get(), Current->Id);
+
+	// 双方均已自然结束时立刻完成清理并广播，支持同帧无缝转接地面摩擦或甩飞
+	if (!bAttackerActive && !bTargetActive
+		&& HasReachedWallGrindFrame(AttackerMover.Get(), Current->StartFrame)
+		&& HasReachedWallGrindFrame(Current->TargetMover.Get(), Current->StartFrame))
+	{
+		ClearPair();
+		return;
+	}
+
 	UWorld* World = GetWorld();
-	if (World)
+	if (World && IsValid(GetOwner()))
 	{
 		const bool bNetworked = GetOwner()->GetNetMode() != NM_Standalone;
 		const int32 Upcoming = UE::NetworkPhysicsUtils::GetUpcomingServerFrame_External(World);
@@ -503,13 +876,16 @@ void UWallGrindAuthorityComponent::EndPair()
 				}
 				else
 				{
-					Mover->QueueInstantMovementEffect(MakeShared<FWallGrindEndEffect>(Stop));
+					Mover->QueueInstantMovementEffect(FQueueInstantMovementEffectParams(MakeShared<FWallGrindEndEffect>(Stop)));
 				}
 			}
 		};
 		QueueStop(AttackerMover.Get(), Current->AttackerPhysics.Get());
 		QueueStop(Current->TargetMover.Get(), Current->TargetPhysics.Get());
 	}
+
+	Current->RemoveEffects();
+	BroadcastPairEnded(Current);
 }
 
 void UWallGrindAuthorityComponent::ClearPair()
@@ -526,11 +902,22 @@ void UWallGrindAuthorityComponent::ClearPair()
 		Target->OnEndPlay.RemoveDynamic(this, &ThisClass::OnTargetEndPlay);
 	}
 	Current->RemoveEffects();
+	BroadcastPairEnded(Current);
+}
+
+void UWallGrindAuthorityComponent::BroadcastPairEnded(const TSharedPtr<FPair>& EndedPair)
+{
+	if (!EndedPair || EndedPair->bEndedBroadcast)
+	{
+		return;
+	}
+	EndedPair->bEndedBroadcast = true;
+	OnPairEnded.Broadcast(EndedPair->Target.Get(), EndedPair->EndReason, EndedPair->EndSnapshot);
 }
 
 void UWallGrindAuthorityComponent::OnTargetEndPlay(AActor* Actor, EEndPlayReason::Type Reason)
 {
-	EndPair();
+	EndPair(EWallGrindEndReason::ParticipantInvalid);
 }
 
 void UWallGrindAuthorityComponent::FPair::RemoveEffects()
@@ -557,7 +944,7 @@ void UWallGrindAuthorityComponent::ApplyPairEffects(FPair& Current)
 	auto* TargetAsc = UVerbMessageHelpers::GetAbilitySystemComponentFromObject(Current.Target.Get());
 	if (!IsValid(TargetAsc))
 	{
-		EndPair();
+		EndPair(EWallGrindEndReason::ParticipantInvalid);
 		return;
 	}
 	Current.TargetASC = TargetAsc;
