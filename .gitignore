@@ -1,1 +1,57 @@
+# Exclude private docs from GitHub mirror
 /Docs/
+
+# Perforce / UGS local config
+.p4config
+/.p4sync.txt
+p4config.txt
+.ugs/
+ugs/
+
+# Unreal Engine generated / local artifacts (defensive mirror of .p4ignore)
+/Binaries/
+**/Binaries/
+/Intermediate/
+**/Intermediate/
+/Saved/
+**/Saved/
+/DerivedDataCache/
+**/DerivedDataCache/
+/Build/Windows/
+/Plugins/Developer/
+**/Plugins/Developer/
+*.modules
+*.uatbuildrecord
+*.tmp
+**/obj/
+*.csproj.AssemblyReference.cache
+/Script/Binds.Cache
+/Script/Binds.Cache.Headers
+
+# IDE / Solution local files
+/*.sln
+/*.slnx
+.vs/
+.vsconfig
+*.suo
+*.opensdf
+*.sdf
+*.VC.db
+*.db
+*.opendb
+*.csproj.props
+*.csproj.user
+.idea/
+*.DotSettings.user
+
+# OS / Misc temp files
+*.pyc
+__pycache__/
+.DS_Store
+Thumbs.db
+Desktop.ini
+*.log
+*.swp
+*~
+steam_appid.txt
+/reports/
