@@ -14,11 +14,26 @@
 class UContextualAnimSceneAsset;
 class UMoverComponent;
 
+/** Contextual Animation 与 ChaosMover 协同时的运动驱动模式。 */
+UENUM(BlueprintType)
+enum class EContextualSceneDriveMode : uint8
+{
+	/** 默认模式：由 CAS 切入场景 MovementMode 并提交 SimDriven RootMotion 驱动胶囊。 */
+	RootMotion,
+
+	/** 外源轨迹模式：由外部确定性 LayeredMove（如贴面摩擦）驱动胶囊，CAS 仅负责姿态同步与循环动画播放。 */
+	ExternalTrajectory
+};
+
 /** 单个 ContextualAnimSceneAsset 下按 Role 映射 Mover MovementMode 的二维配置条目。 */
 USTRUCT(BlueprintType)
 struct FContextualSceneRoleModeMap
 {
 	GENERATED_BODY()
+
+	/** 该 CAS 资产与 ChaosMover 的协同驱动模式。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ContextualAnim|Mover")
+	EContextualSceneDriveMode DriveMode = EContextualSceneDriveMode::RootMotion;
 
 	/** 该 CAS 下未在 RoleModeNames 中单独指定的角色使用的默认 MovementMode 名称。 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ContextualAnim|Mover")
@@ -55,12 +70,15 @@ public:
 
 	/** 查询给定 CAS 与 Role 对应的 Mover MovementMode 名称。 */
 	UE_API FName GetMovementModeNameForScene(const UContextualAnimSceneAsset* InSceneAsset, FName Role = NAME_None) const;
+
+	/** 查询给定 CAS 的 Mover 协同驱动模式，未配置时默认返回 RootMotion。 */
+	UE_API EContextualSceneDriveMode GetDriveModeForScene(const UContextualAnimSceneAsset* InSceneAsset) const;
 };
 
 /**
  * 单 Actor 粒度的 Contextual Animation（CAS）与 ChaosMover 适配组件：
- * 负责向异步 Mover 提交单人落位与 SimDriven RootMotion、抑制 CAS 自身的 MontageSync，
- * 以及在客户端等待参与方物理落位后再播放复制的场景绑定。碰撞行为复用 CAS 资产原生的 CollisionBehaviors。
+ * 支持 RootMotion（单人落位 + SimDriven RootMotion）与 ExternalTrajectory（外源轨迹驱动 + 会话门控循环动画）两种模式，
+ * 并在客户端等待参与方物理同步就绪后再播放复制的场景绑定。碰撞行为复用 CAS 资产原生的 CollisionBehaviors。
  */
 UCLASS(MinimalAPI, ClassGroup = (Custom), meta = (BlueprintSpawnableComponent))
 class UMoverContextualAnimSceneActorComponent : public UContextualAnimSceneActorComponent
@@ -80,6 +98,9 @@ public:
 	/** 查询给定 CAS 与 Role 对应的 Mover MovementMode 名称。 */
 	UE_API FName GetMovementModeNameForScene(const UContextualAnimSceneAsset* InSceneAsset = nullptr, FName Role = NAME_None) const;
 
+	/** 查询给定 CAS 的 Mover 协同驱动模式。 */
+	UE_API EContextualSceneDriveMode GetDriveModeForScene(const UContextualAnimSceneAsset* InSceneAsset = nullptr) const;
+
 	/** 当前 Actor 是否可进入新的预对齐场景（不含跨 Actor 检查）。 */
 	UE_API bool CanEnterAlignedScene(const UContextualAnimSceneAsset* InSceneAsset = nullptr, FName Role = NAME_None) const;
 
@@ -92,8 +113,14 @@ public:
 	/** 当前 Actor 的 Mover 仿真状态是否已确认落位到指定 SceneId。 */
 	UE_API bool IsAlignedForScene(uint32 SceneId) const;
 
-	/** 权威端在所有参与方完成落位后启动 CAS，并记录 ReplicatedAlignedSceneId 供客户端门控。 */
+	/** 当前 Actor 的 Mover 仿真状态是否已激活指定会话的外源贴面轨迹移动。 */
+	UE_API bool IsExternalTrajectoryActiveForSession(uint32 WallGrindSessionId) const;
+
+	/** 权威端在所有参与方完成落位后启动 RootMotion 驱动的 CAS，并记录 ReplicatedAlignedSceneId 供客户端门控。 */
 	UE_API bool StartPreparedContextualAnimScene(const FContextualAnimSceneBindings& InBindings);
+
+	/** 权威端启动外源轨迹驱动（ExternalTrajectory）的 CAS，跳过场景落位与 RootMotion 接管，按 WallGrindSessionId 门控客户端起播。 */
+	UE_API bool StartExternalTrajectoryContextualAnimScene(const FContextualAnimSceneBindings& InBindings, uint64 WallGrindSessionId);
 
 	/** CAS 到 Mover MovementMode 的二维映射数据资产。 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ContextualAnim|Mover")
@@ -112,15 +139,24 @@ private:
 	UFUNCTION()
 	void OnMoverPostFinalize(const FMoverSyncState& SyncState, const FMoverAuxStateContext& AuxState);
 
-	// 客户端等待所有参与方的本地仿真落位就绪后，再处理复制的 CAS 绑定。
+	// 客户端等待所有参与方的本地仿真落位或外源轨迹就绪后，再处理复制的 CAS 绑定。
 	void TryPlayReplicatedScene();
 	void SetupMoverRootMotionForCurrentBinding();
 	void CancelMoverRootMotion();
 	void ReleaseSceneMovement(uint32 SceneId);
+	void MaintainExternalTrajectoryLoop() const;
 
 	// 用于区分需要等待 Mover 落位的复制场景与普通 CAS；0 表示无匹配 ID。
 	UPROPERTY(Transient, Replicated)
 	uint8 ReplicatedAlignedSceneId = 0;
+
+	// 用于标识外源轨迹驱动模式的复制场景 ID；0 表示非外源轨迹场景。
+	UPROPERTY(Transient, Replicated)
+	uint8 ReplicatedExternalTrajectorySceneId = 0;
+
+	// 外源轨迹模式对应的贴面推进会话低 32 位编号，供客户端确认本地仿真起滑后再起播动画。
+	UPROPERTY(Transient, Replicated)
+	uint32 ReplicatedWallGrindSessionId = 0;
 
 	TWeakObjectPtr<UMoverComponent> SceneMover;
 	FTimerHandle                    ReplicatedSceneWaitTimer;
@@ -128,6 +164,7 @@ private:
 	uint32                          PendingAlignmentSceneId = 0;
 	bool                            bHasQueuedMoverRootMotion = false;
 	bool                            bAsyncSimDrivenMontageActive = false;
+	bool                            bExternalTrajectorySceneActive = false;
 };
 
 #undef UE_API

@@ -9,6 +9,7 @@
 #include "HAL/IConsoleManager.h"
 #include "MotionWarpingComponent.h"
 #include "MoverComponent.h"
+#include "MoverLayeredMove/YanWallGrindMove.h"
 #include "MoverTypes.h"
 #include "Net/UnrealNetwork.h"
 #include "TimerManager.h"
@@ -36,6 +37,18 @@ FName UMoverContextualSceneModeDataAsset::GetMovementModeNameForScene(const UCon
 		}
 	}
 	return FContextualSceneMovementState::GetEffectiveModeName(ModeName);
+}
+
+EContextualSceneDriveMode UMoverContextualSceneModeDataAsset::GetDriveModeForScene(const UContextualAnimSceneAsset* InSceneAsset) const
+{
+	if (InSceneAsset)
+	{
+		if (const FContextualSceneRoleModeMap* FoundMap = SceneMovementModes.Find(InSceneAsset))
+		{
+			return FoundMap->DriveMode;
+		}
+	}
+	return EContextualSceneDriveMode::RootMotion;
 }
 
 UMoverContextualAnimSceneActorComponent::UMoverContextualAnimSceneActorComponent(const FObjectInitializer& ObjectInitializer)
@@ -82,7 +95,11 @@ void UMoverContextualAnimSceneActorComponent::EndPlay(const EEndPlayReason::Type
 		ReleaseSceneMovement(PendingId);
 	}
 
-	ReleaseSceneMovement(Bindings.GetID());
+	if (!bExternalTrajectorySceneActive)
+	{
+		ReleaseSceneMovement(Bindings.GetID());
+	}
+	bExternalTrajectorySceneActive = false;
 	CancelMoverRootMotion();
 	Super::EndPlay(EndPlayReason);
 }
@@ -91,6 +108,8 @@ void UMoverContextualAnimSceneActorComponent::GetLifetimeReplicatedProps(TArray<
 {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	DOREPLIFETIME(UMoverContextualAnimSceneActorComponent, ReplicatedAlignedSceneId);
+	DOREPLIFETIME(UMoverContextualAnimSceneActorComponent, ReplicatedExternalTrajectorySceneId);
+	DOREPLIFETIME(UMoverContextualAnimSceneActorComponent, ReplicatedWallGrindSessionId);
 }
 
 FName UMoverContextualAnimSceneActorComponent::GetMovementModeNameForScene(const UContextualAnimSceneAsset* InSceneAsset, const FName Role) const
@@ -100,6 +119,15 @@ FName UMoverContextualAnimSceneActorComponent::GetMovementModeNameForScene(const
 		return SceneModeData->GetMovementModeNameForScene(InSceneAsset, Role);
 	}
 	return UContextualSceneMovementMode::ModeName;
+}
+
+EContextualSceneDriveMode UMoverContextualAnimSceneActorComponent::GetDriveModeForScene(const UContextualAnimSceneAsset* InSceneAsset) const
+{
+	if (SceneModeData)
+	{
+		return SceneModeData->GetDriveModeForScene(InSceneAsset);
+	}
+	return EContextualSceneDriveMode::RootMotion;
 }
 
 bool UMoverContextualAnimSceneActorComponent::CanEnterAlignedScene(const UContextualAnimSceneAsset* InSceneAsset, const FName Role) const
@@ -165,6 +193,35 @@ bool UMoverContextualAnimSceneActorComponent::IsAlignedForScene(const uint32 Sce
 	return UE::YanMover::ContextualScene::IsAlignedToScene(SceneMover.Get(), SceneId);
 }
 
+bool UMoverContextualAnimSceneActorComponent::IsExternalTrajectoryActiveForSession(const uint32 WallGrindSessionId) const
+{
+	const UMoverComponent* Mover = SceneMover.Get();
+	if (!IsValid(Mover))
+	{
+		const AActor* OwnerActor = GetOwner();
+		Mover = OwnerActor ? OwnerActor->FindComponentByClass<UMoverComponent>() : nullptr;
+	}
+	if (!IsValid(Mover))
+	{
+		return false;
+	}
+
+	if (WallGrindSessionId == 0)
+	{
+		return Mover->HasGameplayTag(Mover_IsWallGrinding, true);
+	}
+
+	return Mover->GetSyncState().LayeredMoves.GetActiveMoves().ContainsByPredicate([WallGrindSessionId](const TSharedPtr<FLayeredMoveBase>& Move)
+	{
+		if (!Move || Move->GetScriptStruct() != FYanLayeredMove_WallGrind::StaticStruct())
+		{
+			return false;
+		}
+		const FYanLayeredMove_WallGrind& GrindMove = static_cast<const FYanLayeredMove_WallGrind&>(*Move);
+		return static_cast<uint32>(GrindMove.SessionId) == WallGrindSessionId && !GrindMove.bSessionEnded;
+	});
+}
+
 bool UMoverContextualAnimSceneActorComponent::StartPreparedContextualAnimScene(const FContextualAnimSceneBindings& InBindings)
 {
 	const AActor* OwnerActor = GetOwner();
@@ -182,7 +239,9 @@ bool UMoverContextualAnimSceneActorComponent::StartPreparedContextualAnimScene(c
 		}
 	}
 
-	ReplicatedAlignedSceneId = static_cast<uint8>(SceneId);
+	ReplicatedExternalTrajectorySceneId = 0;
+	ReplicatedWallGrindSessionId        = 0;
+	ReplicatedAlignedSceneId            = static_cast<uint8>(SceneId);
 	if (StartContextualAnimScene(InBindings))
 	{
 		return true;
@@ -191,6 +250,50 @@ bool UMoverContextualAnimSceneActorComponent::StartPreparedContextualAnimScene(c
 	ReplicatedAlignedSceneId = 0;
 	UE_LOGF(LogContextualAnim, Warning, "UMoverContextualAnimSceneActorComponent::StartPreparedContextualAnimScene failed to start CAS. Actor=%ls SceneId=%u",
 		*GetNameSafe(OwnerActor), SceneId);
+	return false;
+}
+
+bool UMoverContextualAnimSceneActorComponent::StartExternalTrajectoryContextualAnimScene(const FContextualAnimSceneBindings& InBindings, const uint64 WallGrindSessionId)
+{
+	const AActor* OwnerActor = GetOwner();
+	if (!IsValid(OwnerActor) || !OwnerActor->HasAuthority() || !InBindings.IsValid())
+	{
+		return false;
+	}
+
+	const uint32 SceneId = InBindings.GetID();
+	for (const FContextualAnimSceneBinding& Binding : InBindings.GetBindings())
+	{
+		if (auto* Comp = Cast<ThisClass>(Binding.GetSceneActorComponent()))
+		{
+			Comp->bExternalTrajectorySceneActive      = true;
+			Comp->ReplicatedAlignedSceneId            = 0;
+			Comp->ReplicatedExternalTrajectorySceneId = static_cast<uint8>(SceneId);
+			Comp->ReplicatedWallGrindSessionId        = static_cast<uint32>(WallGrindSessionId);
+		}
+	}
+
+	if (StartContextualAnimScene(InBindings))
+	{
+		UE_LOGF(LogContextualAnim, Verbose,
+			"UMoverContextualAnimSceneActorComponent::StartExternalTrajectoryContextualAnimScene started. Actor=%ls SceneId=%u WallGrindSessionId=%llu",
+			*GetNameSafe(OwnerActor), SceneId, WallGrindSessionId);
+		return true;
+	}
+
+	for (const FContextualAnimSceneBinding& Binding : InBindings.GetBindings())
+	{
+		if (auto* Comp = Cast<ThisClass>(Binding.GetSceneActorComponent()))
+		{
+			Comp->bExternalTrajectorySceneActive      = false;
+			Comp->ReplicatedExternalTrajectorySceneId = 0;
+			Comp->ReplicatedWallGrindSessionId        = 0;
+		}
+	}
+
+	UE_LOGF(LogContextualAnim, Warning,
+		"UMoverContextualAnimSceneActorComponent::StartExternalTrajectoryContextualAnimScene failed. Actor=%ls SceneId=%u WallGrindSessionId=%llu",
+		*GetNameSafe(OwnerActor), SceneId, WallGrindSessionId);
 	return false;
 }
 
@@ -216,13 +319,24 @@ void UMoverContextualAnimSceneActorComponent::OnMoverPostFinalize(const FMoverSy
 
 void UMoverContextualAnimSceneActorComponent::OnRep_Bindings()
 {
-	if (!RepBindings.IsValid() || !RepBindings.Bindings.IsValid() || RepBindings.Bindings.GetID() != ReplicatedAlignedSceneId)
+	if (!RepBindings.IsValid() || !RepBindings.Bindings.IsValid())
 	{
 		Super::OnRep_Bindings();
 		return;
 	}
 
-	// CAS 绑定可能先于本地物理落位到达，等待参与方仿真一致后再播放。
+	const uint8 RepSceneId = RepBindings.Bindings.GetID();
+	const bool bMatchesAlignedScene = (ReplicatedAlignedSceneId != 0 && RepSceneId == ReplicatedAlignedSceneId);
+	const bool bMatchesExternalTrajectoryScene = (ReplicatedExternalTrajectorySceneId != 0 && RepSceneId == ReplicatedExternalTrajectorySceneId)
+		|| (GetDriveModeForScene(RepBindings.Bindings.GetSceneAsset()) == EContextualSceneDriveMode::ExternalTrajectory);
+
+	if (!bMatchesAlignedScene && !bMatchesExternalTrajectoryScene)
+	{
+		Super::OnRep_Bindings();
+		return;
+	}
+
+	// CAS 绑定可能先于本地物理落位或外源贴面推进到达，等待参与方仿真就绪后再播放。
 	if (UWorld* World = GetWorld())
 	{
 		ReplicatedSceneDeadline = World->GetTimeSeconds() + ReplicatedSceneWaitTimeoutSeconds;
@@ -240,16 +354,24 @@ void UMoverContextualAnimSceneActorComponent::TryPlayReplicatedScene()
 	}
 
 	const uint32 SceneId = RepBindings.Bindings.GetID();
+	const bool bIsExternalTrajectory = (ReplicatedExternalTrajectorySceneId != 0 && SceneId == ReplicatedExternalTrajectorySceneId)
+		|| (GetDriveModeForScene(RepBindings.Bindings.GetSceneAsset()) == EContextualSceneDriveMode::ExternalTrajectory);
+
 	for (const FContextualAnimSceneBinding& Binding : RepBindings.Bindings.GetBindings())
 	{
 		const auto* Component = Cast<ThisClass>(Binding.GetSceneActorComponent());
-		if (!Component || !Component->IsAlignedForScene(SceneId))
+		const bool bParticipantReady = Component && (bIsExternalTrajectory
+			? Component->IsExternalTrajectoryActiveForSession(ReplicatedWallGrindSessionId)
+			: Component->IsAlignedForScene(SceneId));
+
+		if (!bParticipantReady)
 		{
 			if (World->GetTimeSeconds() >= ReplicatedSceneDeadline)
 			{
 				World->GetTimerManager().ClearTimer(ReplicatedSceneWaitTimer);
-				UE_LOGF(LogContextualAnim, Warning, "UMoverContextualAnimSceneActorComponent::TryPlayReplicatedScene timed out waiting for alignment. Actor=%ls SceneId=%u",
-					*GetNameSafe(GetOwner()), SceneId);
+				UE_LOGF(LogContextualAnim, Warning,
+					"UMoverContextualAnimSceneActorComponent::TryPlayReplicatedScene timed out waiting for readiness. Actor=%ls SceneId=%u ExternalTrajectory=%d SessionId=%u",
+					*GetNameSafe(GetOwner()), SceneId, bIsExternalTrajectory ? 1 : 0, ReplicatedWallGrindSessionId);
 			}
 			return;
 		}
@@ -257,6 +379,10 @@ void UMoverContextualAnimSceneActorComponent::TryPlayReplicatedScene()
 
 	// 先停轮询再交给 CAS 播放，避免回调重入时重复处理同一份绑定。
 	World->GetTimerManager().ClearTimer(ReplicatedSceneWaitTimer);
+	if (bIsExternalTrajectory)
+	{
+		bExternalTrajectorySceneActive = true;
+	}
 	Super::OnRep_Bindings();
 }
 
@@ -277,10 +403,30 @@ void UMoverContextualAnimSceneActorComponent::SetupMoverRootMotionForCurrentBind
 
 	CancelMoverRootMotion();
 
-	const FContextualAnimSceneBinding* Binding             = Bindings.FindBindingByActor(OwnerActor);
-	UAnimSequenceBase*                 Animation           = (Binding && Binding->IsAnimationLoaded()) ? Binding->GetAnimation() : nullptr;
-	UAnimMontage*                      AnimMontage         = Cast<UAnimMontage>(Animation);
-	const bool                         bUseMoverRootMotion = AnimMontage && AnimMontage->HasRootMotion() && !FMath::IsNearlyZero(AnimMontage->RateScale);
+	const bool bIsExternalTrajectory = bExternalTrajectorySceneActive
+		|| (ReplicatedExternalTrajectorySceneId != 0 && Bindings.GetID() == ReplicatedExternalTrajectorySceneId)
+		|| (GetDriveModeForScene(Bindings.GetSceneAsset()) == EContextualSceneDriveMode::ExternalTrajectory);
+
+	const FContextualAnimSceneBinding* Binding     = Bindings.FindBindingByActor(OwnerActor);
+	UAnimSequenceBase*                 Animation   = (Binding && Binding->IsAnimationLoaded()) ? Binding->GetAnimation() : nullptr;
+	UAnimMontage*                      AnimMontage = Cast<UAnimMontage>(Animation);
+
+	if (bIsExternalTrajectory)
+	{
+		bExternalTrajectorySceneActive = true;
+		// 外源轨迹模式下由贴面 LayeredMove 驱动胶囊：跳过 SimDriven RootMotion 接管与 PlayRate 锁定，
+		// 若蒙太奇自带 RootMotion 也显式抑制，防止网格体相对胶囊发生漂移。
+		if (AnimMontage && OwnerAnimInstance.IsValid())
+		{
+			if (FAnimMontageInstance* MontageInstance = OwnerAnimInstance->GetActiveInstanceForMontage(AnimMontage))
+			{
+				MontageInstance->PushDisableRootMotion();
+			}
+		}
+		return;
+	}
+
+	const bool bUseMoverRootMotion = AnimMontage && AnimMontage->HasRootMotion() && !FMath::IsNearlyZero(AnimMontage->RateScale);
 
 	if (!bUseMoverRootMotion || !OwnerAnimInstance.IsValid())
 	{
@@ -348,9 +494,54 @@ void UMoverContextualAnimSceneActorComponent::ReleaseSceneMovement(const uint32 
 	}
 }
 
+void UMoverContextualAnimSceneActorComponent::MaintainExternalTrajectoryLoop() const
+{
+	if (!bExternalTrajectorySceneActive || !OwnerAnimInstance.IsValid())
+	{
+		return;
+	}
+
+	const FContextualAnimSceneBinding* Binding = Bindings.FindBindingByActor(GetOwner());
+	const UAnimMontage* Montage = (Binding && Binding->IsAnimationLoaded()) ? Cast<UAnimMontage>(Binding->GetAnimation()) : nullptr;
+	if (!Montage)
+	{
+		return;
+	}
+
+	FAnimMontageInstance* MontageInstance = OwnerAnimInstance->GetActiveInstanceForMontage(Montage);
+	if (!MontageInstance || MontageInstance->IsStopped())
+	{
+		return;
+	}
+
+	// 若资产尚未在编辑器配置循环段，在进入 BlendOut 窗口前自动回绕到段首，防止长距离拖行动画提前退出。
+	const FName CurrentSection = MontageInstance->GetCurrentSection();
+	if (MontageInstance->GetNextSection() == NAME_None)
+	{
+		const float PlayLength = Montage->GetPlayLength();
+		const float GuardMargin = FMath::Clamp(Montage->BlendOut.GetBlendTime() + 0.05f, 0.08f, FMath::Max(PlayLength * 0.25f, 0.08f));
+		if (PlayLength > GuardMargin && MontageInstance->GetPosition() >= (PlayLength - GuardMargin))
+		{
+			if (!CurrentSection.IsNone())
+			{
+				MontageInstance->JumpToSectionName(CurrentSection);
+			}
+			else
+			{
+				MontageInstance->SetPosition(0.0f);
+			}
+		}
+	}
+}
+
 void UMoverContextualAnimSceneActorComponent::OnTickPose(USkinnedMeshComponent* SkinnedMeshComponent, float DeltaTime, bool bNeedsValidRootMotion)
 {
 	Super::OnTickPose(SkinnedMeshComponent, DeltaTime, bNeedsValidRootMotion);
+
+	if (bExternalTrajectorySceneActive)
+	{
+		MaintainExternalTrajectoryLoop();
+	}
 
 	if (bAsyncSimDrivenMontageActive && OwnerAnimInstance.IsValid())
 	{
@@ -420,7 +611,30 @@ void UMoverContextualAnimSceneActorComponent::AddOrUpdateWarpTargets(int32 Secti
 
 void UMoverContextualAnimSceneActorComponent::OnLeaveScene(const FContextualAnimSceneBinding& Binding)
 {
+	const uint8 LeavingSceneId = Bindings.GetID();
+	const bool bWasExternalTrajectory = bExternalTrajectorySceneActive
+		|| (ReplicatedExternalTrajectorySceneId != 0 && LeavingSceneId == ReplicatedExternalTrajectorySceneId)
+		|| (GetDriveModeForScene(Bindings.GetSceneAsset()) == EContextualSceneDriveMode::ExternalTrajectory);
+
+	bExternalTrajectorySceneActive = false;
 	CancelMoverRootMotion();
-	ReleaseSceneMovement(Bindings.GetID());
+	if (!bWasExternalTrajectory)
+	{
+		ReleaseSceneMovement(LeavingSceneId);
+	}
+
+	if (const AActor* OwnerActor = GetOwner(); OwnerActor && OwnerActor->HasAuthority())
+	{
+		if (ReplicatedAlignedSceneId == LeavingSceneId)
+		{
+			ReplicatedAlignedSceneId = 0;
+		}
+		if (ReplicatedExternalTrajectorySceneId == LeavingSceneId)
+		{
+			ReplicatedExternalTrajectorySceneId = 0;
+			ReplicatedWallGrindSessionId        = 0;
+		}
+	}
+
 	Super::OnLeaveScene(Binding);
 }

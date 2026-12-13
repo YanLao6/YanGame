@@ -43,7 +43,9 @@ public class ShinjukuShowdownRuntime : ModuleRules
 				"TargetingSystem",
 				"MotionWarping",
 				"Niagara",
-				"ModularTeams" // 领域目标选择与友伤判断
+				"ModularTeams",             // 领域目标选择与友伤判断
+				"GeometryCollectionEngine", // 按墙摩擦沿面局部定向断裂应力
+				"PhysicsCore"               // 读取表面物理材质以分发差异化摩擦 GameplayCue
 			}
 		);
 
