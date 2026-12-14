@@ -48,14 +48,14 @@ void UChaosSlidingMode::GenerateMove_Implementation(const FMoverSimContext& SimC
 {
 	if (!Simulation)
 	{
-		UE_LOG(LogChaosMover, Warning, TEXT("UChaosSlidingMode 缺少 Simulation"));
+		UE_LOGF(LogChaosMover, Warning, "UChaosSlidingMode 缺少 Simulation");
 		return;
 	}
 
 	const FChaosMoverSimulationDefaultInputs* DefaultSimInputs = Simulation->GetLocalSimInput().FindDataByType<FChaosMoverSimulationDefaultInputs>();
 	if (!DefaultSimInputs)
 	{
-		UE_LOG(LogChaosMover, Warning, TEXT("UChaosSlidingMode 需要 FChaosMoverSimulationDefaultInputs"));
+		UE_LOGF(LogChaosMover, Warning, "UChaosSlidingMode 需要 FChaosMoverSimulationDefaultInputs");
 		return;
 	}
 
@@ -140,14 +140,14 @@ void UChaosSlidingMode::SimulationTick_Implementation(const FSimulationTickParam
 {
 	if (!Simulation)
 	{
-		UE_LOG(LogChaosMover, Warning, TEXT("UChaosSlidingMode 缺少 Simulation"));
+		UE_LOGF(LogChaosMover, Warning, "UChaosSlidingMode 缺少 Simulation");
 		return;
 	}
 
 	const FChaosMoverSimulationDefaultInputs* DefaultSimInputs = Simulation->GetLocalSimInput().FindDataByType<FChaosMoverSimulationDefaultInputs>();
 	if (!DefaultSimInputs)
 	{
-		UE_LOG(LogChaosMover, Warning, TEXT("UChaosSlidingMode 需要 FChaosMoverSimulationDefaultInputs"));
+		UE_LOGF(LogChaosMover, Warning, "UChaosSlidingMode 需要 FChaosMoverSimulationDefaultInputs");
 		return;
 	}
 
@@ -158,7 +158,7 @@ void UChaosSlidingMode::SimulationTick_Implementation(const FSimulationTickParam
 	TStrongObjectPtr<const USharedChaosCharacterMovementSettings> SharedSettingsStrongPtr = SharedSettingsWeakPtr.Pin();
 	if (!SharedSettingsStrongPtr)
 	{
-		UE_LOG(LogChaosMover, Warning, TEXT("UChaosSlidingMode 无法读取共享设置（USharedChaosCharacterMovementSettings）"));
+		UE_LOGF(LogChaosMover, Warning, "UChaosSlidingMode 无法读取共享设置（USharedChaosCharacterMovementSettings）");
 		return;
 	}
 	const USharedChaosCharacterMovementSettings* SharedSettings = SharedSettingsStrongPtr.Get();

@@ -157,9 +157,9 @@ void UModularInputComponent::OnRegister()
 
 	if (!GetPawn<APawn>())
 	{
-		UE_LOG(LogModularGameplayExperiences,
+		UE_LOGF(LogModularGameplayExperiences,
 		       Error,
-		       TEXT("[UModularInputComponent::OnRegister] This component has been added to a blueprint whose base class is not a Pawn. To use this component, it MUST be placed on a Pawn Blueprint."));
+		       "[UModularInputComponent::OnRegister] This component has been added to a blueprint whose base class is not a Pawn. To use this component, it MUST be placed on a Pawn Blueprint.");
 
 #if WITH_EDITOR
 		if (GIsEditor)

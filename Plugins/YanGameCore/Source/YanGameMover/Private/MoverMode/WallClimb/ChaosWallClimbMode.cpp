@@ -39,7 +39,7 @@ void UChaosWallClimbMode::GenerateMove_Implementation(const FMoverSimContext& Si
 
 	if (!Simulation)
 	{
-		UE_LOG(LogChaosMover, Warning, TEXT("UChaosWallClimbMode 缺少 Simulation"));
+		UE_LOGF(LogChaosMover, Warning, "UChaosWallClimbMode 缺少 Simulation");
 		return;
 	}
 
@@ -47,7 +47,7 @@ void UChaosWallClimbMode::GenerateMove_Implementation(const FMoverSimContext& Si
 	const FCharacterDefaultInputs*            CharacterInputs  = StartState.InputCmd.InputCollection.FindDataByType<FCharacterDefaultInputs>();
 	if (!DefaultSimInputs || !CharacterInputs)
 	{
-		UE_LOG(LogChaosMover, Warning, TEXT("UChaosWallClimbMode 需要 FChaosMoverSimulationDefaultInputs 与 FCharacterDefaultInputs"));
+		UE_LOGF(LogChaosMover, Warning, "UChaosWallClimbMode 需要 FChaosMoverSimulationDefaultInputs 与 FCharacterDefaultInputs");
 		return;
 	}
 

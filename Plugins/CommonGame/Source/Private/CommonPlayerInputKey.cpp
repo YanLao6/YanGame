@@ -312,7 +312,7 @@ void UCommonPlayerInputKey::UpdateKeybindWidget()
 	{
 		BoundKey = BoundKeyFallback;
 	}
-	UE_LOG(LogCommonPlayerInput, Verbose, TEXT("UCommonKeybindWidget::UpdateKeybindWidget: Action: %s Key: %s"), *(BoundAction.ToString()), *(BoundKey.ToString()));
+	UE_LOGF(LogCommonPlayerInput, Verbose, "UCommonKeybindWidget::UpdateKeybindWidget: Action: %ls Key: %ls", *(BoundAction.ToString()), *(BoundKey.ToString()));
 
 	// Must be called before Update, due to the creation of ProgressPercentageMID which will be used in Update
 	SetupHoldKeybind();

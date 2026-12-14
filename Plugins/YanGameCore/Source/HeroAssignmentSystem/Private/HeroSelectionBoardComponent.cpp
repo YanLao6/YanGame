@@ -223,7 +223,7 @@ void UHeroSelectionBoardComponent::StartMatchTravel()
 
 	if (!NextExperience)
 	{
-		UE_LOG(LogHeroAssignment, Warning, TEXT("选人已全部完成，但未配置 NextExperience，无法进入对局。"));
+		UE_LOGF(LogHeroAssignment, Warning, "选人已全部完成，但未配置 NextExperience，无法进入对局。");
 		return;
 	}
 
@@ -232,16 +232,16 @@ void UHeroSelectionBoardComponent::StartMatchTravel()
 	const FString                            URL     = Request ? Request->ConstructTravelURL() : FString();
 	if (URL.IsEmpty())
 	{
-		UE_LOG(LogHeroAssignment,
+		UE_LOGF(LogHeroAssignment,
 		       Warning,
-		       TEXT("Experience [%s] 未能构造有效的切图 URL，请检查其 MapID 是否为已注册的主资产。"),
+		       "Experience [%ls] 未能构造有效的切图 URL，请检查其 MapID 是否为已注册的主资产。",
 		       *GetNameSafe(NextExperience));
 		return;
 	}
 
 	bMatchTravelStarted = true;
 
-	UE_LOG(LogHeroAssignment, Log, TEXT("选人完成，切换到对局关卡 [%s]。"), *URL);
+	UE_LOGF(LogHeroAssignment, Log, "选人完成，切换到对局关卡 [%ls]。", *URL);
 
 	World->ServerTravel(URL);
 }

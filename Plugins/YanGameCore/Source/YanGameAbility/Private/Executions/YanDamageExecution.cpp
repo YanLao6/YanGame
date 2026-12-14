@@ -100,7 +100,7 @@ void UYanDamageExecution::Execute_Implementation(const FGameplayEffectCustomExec
 	}
 	else
 	{
-		UE_LOG(LogModularGameplayAbilities, Error, TEXT("伤害结算无法推断 %s 的伤害来源位置，回退为 WORLD_MAX 距离"), *GetPathNameSafe(Spec.Def));
+		UE_LOGF(LogModularGameplayAbilities, Error, "伤害结算无法推断 %ls 的伤害来源位置，回退为 WORLD_MAX 距离", *GetPathNameSafe(Spec.Def));
 	}
 
 	float PhysicalMaterialAttenuation = 1.0f;

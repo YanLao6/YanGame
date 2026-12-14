@@ -160,7 +160,7 @@ void UChaosCharacterLaunchPadCheck::Trigger_Implementation(const FSimulationTick
 {
 	if (!Simulation)
 	{
-		UE_LOG(LogChaosMover, Warning, TEXT("UChaosCharacterLaunchPadCheck 缺少 Simulation"));
+		UE_LOGF(LogChaosMover, Warning, "UChaosCharacterLaunchPadCheck 缺少 Simulation");
 		return;
 	}
 

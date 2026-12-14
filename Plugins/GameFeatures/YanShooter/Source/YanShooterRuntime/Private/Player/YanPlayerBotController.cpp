@@ -77,7 +77,7 @@ void AYanPlayerBotController::OnRep_PlayerState()
 
 void AYanPlayerBotController::SetGenericTeamId(const FGenericTeamId& NewTeamID)
 {
-	UE_LOG(LogYanShooter, Error, TEXT("Bot 控制器 (%s) 的队伍编号由其 PlayerState 驱动，不可直接设置。"), *GetPathNameSafe(this));
+	UE_LOGF(LogYanShooter, Error, "Bot 控制器 (%ls) 的队伍编号由其 PlayerState 驱动，不可直接设置。", *GetPathNameSafe(this));
 }
 
 FGenericTeamId AYanPlayerBotController::GetGenericTeamId() const

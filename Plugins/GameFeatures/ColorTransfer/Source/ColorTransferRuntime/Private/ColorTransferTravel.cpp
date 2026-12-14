@@ -16,7 +16,7 @@ bool ColorTransfer::ServerTravelToLevel(const AActor* Instigator, const TSoftObj
 	const FString NextMap = NextLevel.GetLongPackageName();
 	if (NextMap.IsEmpty())
 	{
-		UE_LOG(LogColorTransfer, Error, TEXT("%s 没有配置下一关"), *GetNameSafe(Instigator));
+		UE_LOGF(LogColorTransfer, Error, "%ls 没有配置下一关", *GetNameSafe(Instigator));
 		return false;
 	}
 
@@ -43,12 +43,12 @@ bool ColorTransfer::ServerTravelToLevel(const AActor* Instigator, const TSoftObj
 	FString URLString = URL.ToString();
 	// 相对切关保留监听端口，传入的 URL 不包含主机地址与端口。
 	URLString.RemoveFromStart(URL.GetHostPortString());
-	UE_LOG(LogColorTransfer, Log, TEXT("%s 切关：%s"), *GetNameSafe(Instigator), *URLString);
+	UE_LOGF(LogColorTransfer, Log, "%ls 切关：%ls", *GetNameSafe(Instigator), *URLString);
 	const bool bTravelAccepted = World->ServerTravel(URLString, /*bAbsolute=*/false);
 	if (!bTravelAccepted)
 	{
 		WorldContext.LastURL = PreviousURL;
-		UE_LOG(LogColorTransfer, Error, TEXT("%s 切关请求被拒绝：%s"), *GetNameSafe(Instigator), *URLString);
+		UE_LOGF(LogColorTransfer, Error, "%ls 切关请求被拒绝：%ls", *GetNameSafe(Instigator), *URLString);
 	}
 	return bTravelAccepted;
 }

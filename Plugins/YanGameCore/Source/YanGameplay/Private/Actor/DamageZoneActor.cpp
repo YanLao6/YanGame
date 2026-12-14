@@ -44,7 +44,7 @@ void ADamageZoneActor::HandleBeginOverlap(UPrimitiveComponent*, AActor* OtherAct
 
 	if (!DamageEffect)
 	{
-		UE_LOG(LogDamageZone, Log, TEXT("%s: 未配置 DamageEffect，未施加任何效果。"), *GetName());
+		UE_LOGF(LogDamageZone, Log, "%ls: 未配置 DamageEffect，未施加任何效果。", *GetName());
 		return;
 	}
 

@@ -411,13 +411,13 @@ void AYanPawn::SetGenericTeamId(const FGenericTeamId& NewTeamID)
 {
 	if (GetController() != nullptr)
 	{
-		UE_LOG(LogModularTeams, Error, TEXT("You can't set the team ID on a possessed pawn (%s); it's driven by the associated controller"), *GetPathNameSafe(this));
+		UE_LOGF(LogModularTeams, Error, "You can't set the team ID on a possessed pawn (%ls); it's driven by the associated controller", *GetPathNameSafe(this));
 		return;
 	}
 
 	if (!HasAuthority())
 	{
-		UE_LOG(LogModularTeams, Error, TEXT("You can't set the team ID on a pawn (%s) except on the authority"), *GetPathNameSafe(this));
+		UE_LOGF(LogModularTeams, Error, "You can't set the team ID on a pawn (%ls) except on the authority", *GetPathNameSafe(this));
 		return;
 	}
 

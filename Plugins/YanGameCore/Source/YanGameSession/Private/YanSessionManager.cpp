@@ -176,7 +176,7 @@ void UYanSessionManager::HostViaLobby(APlayerController* HostingPlayer, UCommonS
 	const UModularUserFacingExperienceDefinition* LobbyExperience = GetDefault<UYanSessionSettings>()->LobbyExperience.LoadSynchronous();
 	if (!LobbyExperience)
 	{
-		UE_LOG(LogYanSession, Warning, TEXT("未配置等待大厅（Yan 会话设置 > LobbyExperience），开房直接进入对局。"));
+		UE_LOGF(LogYanSession, Warning, "未配置等待大厅（Yan 会话设置 > LobbyExperience），开房直接进入对局。");
 		SessionSub->HostSession(HostingPlayer, MatchRequest);
 		return;
 	}
@@ -320,7 +320,7 @@ void UYanSessionManager::JoinSessionByRoomCode(APlayerController* JoiningPlayer,
 	}
 
 	const FString Code = NormalizeRoomCode(RoomCode);
-	UE_LOG(LogYanSession, Log, TEXT("[RoomCode] 按房间码加入：输入 [%s]，规范化后 [%s]"), *RoomCode, *Code);
+	UE_LOGF(LogYanSession, Log, "[RoomCode] 按房间码加入：输入 [%ls]，规范化后 [%ls]", *RoomCode, *Code);
 
 	if (Code.IsEmpty())
 	{
@@ -553,7 +553,7 @@ void UYanSessionManager::HandleCreateComplete(const FOnlineResultInformation& Re
 		? FText::FromString(TEXT("房间已创建，正在进入游戏…"))
 		: Result.ErrorText;
 
-	UE_LOG(LogYanSession, Log, TEXT("[Host] 开房结果：%s，房间码 [%s]，错误 [%s] %s"),
+	UE_LOGF(LogYanSession, Log, "[Host] 开房结果：%ls，房间码 [%ls]，错误 [%ls] %ls",
 		Result.bWasSuccessful ? TEXT("成功") : TEXT("失败"), *GetCurrentRoomCode(), *Result.ErrorId, *Result.ErrorText.ToString());
 
 	if (Result.bWasSuccessful)
@@ -579,7 +579,7 @@ void UYanSessionManager::HandleJoinComplete(const FOnlineResultInformation& Resu
 	CachedLastSessionOpMessage = Result.bWasSuccessful ? FText::FromString(TEXT("加入成功，正在进入游戏…")) : FailureText;
 
 	// 成功只代表加入了平台 Lobby，之后的 P2P 连接失败见 LogNet / TravelLocalSessionFailure
-	UE_LOG(LogYanSession, Log, TEXT("[Join] 加入结果：%s，错误 [%s] %s"),
+	UE_LOGF(LogYanSession, Log, "[Join] 加入结果：%ls，错误 [%ls] %ls",
 		Result.bWasSuccessful ? TEXT("成功") : TEXT("失败"), *Result.ErrorId, *Result.ErrorText.ToString());
 
 	if (Result.bWasSuccessful)
@@ -638,7 +638,7 @@ void UYanSessionManager::FinishRoomCodeSearch(bool bSucceeded, const FText& Erro
 	PendingRoomCode.Reset();
 	PendingRoomCodeJoiner.Reset();
 
-	UE_LOG(LogYanSession, Log, TEXT("[RoomCode] 搜索房间码 [%s] 完成：%s，结果 %d 个，错误 [%s]"),
+	UE_LOGF(LogYanSession, Log, "[RoomCode] 搜索房间码 [%ls] 完成：%ls，结果 %d 个，错误 [%ls]",
 		*Code, bSucceeded ? TEXT("成功") : TEXT("失败"),
 		PendingSearchRequest ? PendingSearchRequest->Results.Num() : -1, *ErrorMessage.ToString());
 
@@ -670,7 +670,7 @@ void UYanSessionManager::FinishRoomCodeSearch(bool bSucceeded, const FText& Erro
 				bool bFoundProject = false;
 				Result->GetStringSetting(YanSessionKeys::Project, ResultProject, bFoundProject);
 
-				UE_LOG(LogYanSession, Log, TEXT("[RoomCode] \t候选：%s，项目 [%s]，房间码 [%s]，空位 %d，Ping %d ms"),
+				UE_LOGF(LogYanSession, Log, "[RoomCode] \t候选：%ls，项目 [%ls]，房间码 [%ls]，空位 %d，Ping %d ms",
 					*Result->GetDescription(), *ResultProject, *ResultCode,
 					Result->GetNumOpenPublicConnections(), Result->GetPingInMs());
 			}
@@ -685,7 +685,7 @@ void UYanSessionManager::FinishRoomCodeSearch(bool bSucceeded, const FText& Erro
 
 	if (!Matched)
 	{
-		UE_LOG(LogYanSession, Warning, TEXT("[RoomCode] 没有候选匹配房间码 [%s]"), *Code);
+		UE_LOGF(LogYanSession, Warning, "[RoomCode] 没有候选匹配房间码 [%ls]", *Code);
 		OnSessionJoined.Broadcast(false, FText::FromString(TEXT("没有找到该房间码对应的房间，请确认房间仍在开放")));
 		return;
 	}

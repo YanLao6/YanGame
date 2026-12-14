@@ -84,7 +84,7 @@ void UGameplayMessageSubsystem::BroadcastMessageInternal(FGameplayTag Channel, c
 
 		FString HumanReadableMessage;
 		StructType->ExportText(/*out*/ HumanReadableMessage, MessageBytes, /*Defaults=*/ nullptr, /*OwnerObject=*/ nullptr, PPF_None, /*ExportRootScope=*/ nullptr);
-		UE_LOG(LogGameplayMessageSubsystem, Log, TEXT("BroadcastMessage(%s, %s, %s)"), pContextString ? **pContextString : *GetPathNameSafe(this), *Channel.ToString(), *HumanReadableMessage);
+		UE_LOGF(LogGameplayMessageSubsystem, Log, "BroadcastMessage(%ls, %ls, %ls)", pContextString ? **pContextString : *GetPathNameSafe(this), *Channel.ToString(), *HumanReadableMessage);
 	}
 
 	// Broadcast the message
@@ -102,7 +102,7 @@ void UGameplayMessageSubsystem::BroadcastMessageInternal(FGameplayTag Channel, c
 				{
 					if (Listener.bHadValidType && !Listener.ListenerStructType.IsValid())
 					{
-						UE_LOG(LogGameplayMessageSubsystem, Warning, TEXT("Listener struct type has gone invalid on Channel %s. Removing listener from list"), *Channel.ToString());
+						UE_LOGF(LogGameplayMessageSubsystem, Warning, "Listener struct type has gone invalid on Channel %ls. Removing listener from list", *Channel.ToString());
 						UnregisterListenerInternal(Channel, Listener.HandleID);
 						continue;
 					}
@@ -114,7 +114,7 @@ void UGameplayMessageSubsystem::BroadcastMessageInternal(FGameplayTag Channel, c
 					}
 					else
 					{
-						UE_LOG(LogGameplayMessageSubsystem, Error, TEXT("Struct type mismatch on channel %s (broadcast type %s, listener at %s was expecting type %s)"),
+						UE_LOGF(LogGameplayMessageSubsystem, Error, "Struct type mismatch on channel %ls (broadcast type %ls, listener at %ls was expecting type %ls)",
 							*Channel.ToString(),
 							*StructType->GetPathName(),
 							*Tag.ToString(),
@@ -180,7 +180,7 @@ void UGameplayMessageSubsystem::UnregisterListener(FGameplayMessageListenerHandl
 	}
 	else
 	{
-		UE_LOG(LogGameplayMessageSubsystem, Warning, TEXT("Trying to unregister an invalid Handle."));
+		UE_LOGF(LogGameplayMessageSubsystem, Warning, "Trying to unregister an invalid Handle.");
 	}
 }
 

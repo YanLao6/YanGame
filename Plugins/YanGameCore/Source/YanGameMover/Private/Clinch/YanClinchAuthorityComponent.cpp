@@ -151,7 +151,7 @@ void UYanClinchAuthorityComponent::BeginPlay()
 	CachedMoverComp = Owner->FindComponentByClass<UMoverComponent>();
 	if (!CachedMoverComp)
 	{
-		UE_LOG(LogChaosMover, Warning, TEXT("UYanClinchAuthorityComponent 所在 Actor 未挂载 MoverComponent，抓取裁决不会生效"));
+		UE_LOGF(LogChaosMover, Warning, "UYanClinchAuthorityComponent 所在 Actor 未挂载 MoverComponent，抓取裁决不会生效");
 		SetComponentTickEnabled(false);
 	}
 }

@@ -25,7 +25,7 @@ UPawnDataFragmentState* UPawnDataFragment_AddAbilities::Apply(const FPawnDataFra
 	UModularAbilitySystemComponent* ModularASC = Cast<UModularAbilitySystemComponent>(UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Target));
 	if (!ModularASC)
 	{
-		UE_LOG(LogModularGameplayAbilities, Error, TEXT("Add Abilities Fragment 无法在 [%s] 上找到 ModularAbilitySystemComponent，技能未授予。"), *GetNameSafe(Target));
+		UE_LOGF(LogModularGameplayAbilities, Error, "Add Abilities Fragment 无法在 [%ls] 上找到 ModularAbilitySystemComponent，技能未授予。", *GetNameSafe(Target));
 		return nullptr;
 	}
 

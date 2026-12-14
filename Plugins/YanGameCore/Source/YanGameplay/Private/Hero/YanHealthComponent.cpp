@@ -67,7 +67,7 @@ void UYanHealthComponent::BeginPlay()
 	}
 	else
 	{
-		UE_LOG(LogModularGameplayAbilities, Error, TEXT("生命组件：拥有者 [%s] 上没有 Ability 扩展组件，生命属性不会被监听。"), *GetNameSafe(Owner));
+		UE_LOGF(LogModularGameplayAbilities, Error, "生命组件：拥有者 [%ls] 上没有 Ability 扩展组件，生命属性不会被监听。", *GetNameSafe(Owner));
 	}
 }
 
@@ -97,21 +97,21 @@ void UYanHealthComponent::InitializeWithAbilitySystem(UModularAbilitySystemCompo
 
 	if (AbilitySystemComponent)
 	{
-		UE_LOG(LogModularGameplayAbilities, Error, TEXT("生命组件：拥有者 [%s] 的生命组件已完成能力系统绑定，不可重复绑定。"), *GetNameSafe(Owner));
+		UE_LOGF(LogModularGameplayAbilities, Error, "生命组件：拥有者 [%ls] 的生命组件已完成能力系统绑定，不可重复绑定。", *GetNameSafe(Owner));
 		return;
 	}
 
 	AbilitySystemComponent = InASC;
 	if (!AbilitySystemComponent)
 	{
-		UE_LOG(LogModularGameplayAbilities, Error, TEXT("生命组件：拥有者 [%s] 传入的能力系统为空，无法完成绑定。"), *GetNameSafe(Owner));
+		UE_LOGF(LogModularGameplayAbilities, Error, "生命组件：拥有者 [%ls] 传入的能力系统为空，无法完成绑定。", *GetNameSafe(Owner));
 		return;
 	}
 
 	HealthSet = AbilitySystemComponent->GetSet<UYanHealthSet>();
 	if (!HealthSet)
 	{
-		UE_LOG(LogModularGameplayAbilities, Error, TEXT("生命组件：拥有者 [%s] 的能力系统上没有生命属性集，无法完成绑定。"), *GetNameSafe(Owner));
+		UE_LOGF(LogModularGameplayAbilities, Error, "生命组件：拥有者 [%ls] 的能力系统上没有生命属性集，无法完成绑定。", *GetNameSafe(Owner));
 		return;
 	}
 
@@ -231,7 +231,7 @@ void UYanHealthComponent::OnRep_DeathState(EYanDeathState OldDeathState)
 
 	if (OldDeathState > NewDeathState)
 	{
-		UE_LOG(LogModularGameplayAbilities, Warning, TEXT("生命组件：本地预测已越过服务端死亡阶段 [%d] -> [%d]，拥有者 [%s]。"), (uint8)OldDeathState, (uint8)NewDeathState, *GetNameSafe(GetOwner()));
+		UE_LOGF(LogModularGameplayAbilities, Warning, "生命组件：本地预测已越过服务端死亡阶段 [%d] -> [%d]，拥有者 [%ls]。", (uint8)OldDeathState, (uint8)NewDeathState, *GetNameSafe(GetOwner()));
 		return;
 	}
 
@@ -248,7 +248,7 @@ void UYanHealthComponent::OnRep_DeathState(EYanDeathState OldDeathState)
 		}
 		else
 		{
-			UE_LOG(LogModularGameplayAbilities, Error, TEXT("生命组件：非法的死亡阶段跃迁 [%d] -> [%d]，拥有者 [%s]。"), (uint8)OldDeathState, (uint8)NewDeathState, *GetNameSafe(GetOwner()));
+			UE_LOGF(LogModularGameplayAbilities, Error, "生命组件：非法的死亡阶段跃迁 [%d] -> [%d]，拥有者 [%ls]。", (uint8)OldDeathState, (uint8)NewDeathState, *GetNameSafe(GetOwner()));
 		}
 	}
 	else if (OldDeathState == EYanDeathState::DeathStarted)
@@ -259,7 +259,7 @@ void UYanHealthComponent::OnRep_DeathState(EYanDeathState OldDeathState)
 		}
 		else
 		{
-			UE_LOG(LogModularGameplayAbilities, Error, TEXT("生命组件：非法的死亡阶段跃迁 [%d] -> [%d]，拥有者 [%s]。"), (uint8)OldDeathState, (uint8)NewDeathState, *GetNameSafe(GetOwner()));
+			UE_LOGF(LogModularGameplayAbilities, Error, "生命组件：非法的死亡阶段跃迁 [%d] -> [%d]，拥有者 [%ls]。", (uint8)OldDeathState, (uint8)NewDeathState, *GetNameSafe(GetOwner()));
 		}
 	}
 
@@ -320,7 +320,7 @@ void UYanHealthComponent::DamageSelfDestruct(bool bFellOutOfWorld)
 	const TSubclassOf<UGameplayEffect> DamageGE = UModularAbilityData::Get().DamageGameplayEffect_SetByCaller.LoadSynchronous();
 	if (!DamageGE)
 	{
-		UE_LOG(LogModularGameplayAbilities, Error, TEXT("生命组件：拥有者 [%s] 的自毁失败，未能加载伤害 GE。"), *GetNameSafe(GetOwner()));
+		UE_LOGF(LogModularGameplayAbilities, Error, "生命组件：拥有者 [%ls] 的自毁失败，未能加载伤害 GE。", *GetNameSafe(GetOwner()));
 		return;
 	}
 
@@ -329,7 +329,7 @@ void UYanHealthComponent::DamageSelfDestruct(bool bFellOutOfWorld)
 
 	if (!Spec)
 	{
-		UE_LOG(LogModularGameplayAbilities, Error, TEXT("生命组件：拥有者 [%s] 的自毁失败，未能生成 [%s] 的 Spec。"), *GetNameSafe(GetOwner()), *GetNameSafe(DamageGE));
+		UE_LOGF(LogModularGameplayAbilities, Error, "生命组件：拥有者 [%ls] 的自毁失败，未能生成 [%ls] 的 Spec。", *GetNameSafe(GetOwner()), *GetNameSafe(DamageGE));
 		return;
 	}
 

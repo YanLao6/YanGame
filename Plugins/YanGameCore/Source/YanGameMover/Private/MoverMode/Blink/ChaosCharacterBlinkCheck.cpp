@@ -117,7 +117,7 @@ void UChaosCharacterBlinkCheck::Trigger_Implementation(const FSimulationTickPara
 {
 	if (!Simulation)
 	{
-		UE_LOG(LogChaosMover, Warning, TEXT("UChaosCharacterBlinkCheck 缺少 Simulation"));
+		UE_LOGF(LogChaosMover, Warning, "UChaosCharacterBlinkCheck 缺少 Simulation");
 		return;
 	}
 
@@ -125,7 +125,7 @@ void UChaosCharacterBlinkCheck::Trigger_Implementation(const FSimulationTickPara
 	const FMoverDefaultSyncState* SyncState = Params.StartState.SyncState.SyncStateCollection.FindDataByType<FMoverDefaultSyncState>();
 	if (!YanInputs || !SyncState || !YanMoverSecurity::IsFiniteVector(YanInputs->BlinkTargetPoint))
 	{
-		UE_LOG(LogChaosMover, Warning, TEXT("UChaosCharacterBlinkCheck 缺少解算瞬移轨迹所需的输入或状态"));
+		UE_LOGF(LogChaosMover, Warning, "UChaosCharacterBlinkCheck 缺少解算瞬移轨迹所需的输入或状态");
 		return;
 	}
 

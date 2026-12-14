@@ -52,7 +52,7 @@ bool UYanMoverComponent::PrepareMovementConfiguration()
 		PawnData->FindFragments(Fragments);
 		if (Fragments.Num() > 1)
 		{
-			UE_LOG(LogChaosMover, Error, TEXT("%s: PawnData 中只能配置一个 Mover Sets Fragment"), *GetNameSafe(GetOwner()));
+			UE_LOGF(LogChaosMover, Error, "%ls: PawnData 中只能配置一个 Mover Sets Fragment", *GetNameSafe(GetOwner()));
 			bMovementConfigurationRejected = true;
 			return false;
 		}
@@ -77,7 +77,7 @@ bool UYanMoverComponent::InstallMoverSets(const UPawnDataFragment_MoverSets& Con
 	{
 		for (const FText& Error : Errors)
 		{
-			UE_LOG(LogChaosMover, Error, TEXT("%s: %s"), *GetNameSafe(GetOwner()), *Error.ToString());
+			UE_LOGF(LogChaosMover, Error, "%ls: %ls", *GetNameSafe(GetOwner()), *Error.ToString());
 		}
 		bMovementConfigurationRejected = true;
 		return false;
@@ -147,7 +147,7 @@ bool UYanMoverComponent::InstallMoverSets(const UPawnDataFragment_MoverSets& Con
 		{
 			if (!RequiredSettingsClasses.Contains(Entry.SettingsClass.Get()))
 			{
-				UE_LOG(LogChaosMover, Error, TEXT("%s: Shared settings %s are not required by the combined movement configuration."), *GetNameSafe(GetOwner()), *GetNameSafe(Entry.SettingsClass.Get()));
+				UE_LOGF(LogChaosMover, Error, "%ls: Shared settings %ls are not required by the combined movement configuration.", *GetNameSafe(GetOwner()), *GetNameSafe(Entry.SettingsClass.Get()));
 				bMovementConfigurationRejected = true;
 				return false;
 			}

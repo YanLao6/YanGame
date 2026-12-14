@@ -32,9 +32,9 @@ void AModularExperiencePlayerState::SetPawnData(const UModularPawnData* InPawnDa
 
 	if (PawnData)
 	{
-		UE_LOG(LogModularGameplayExperiences,
+		UE_LOGF(LogModularGameplayExperiences,
 		       Error,
-		       TEXT("Trying to set PawnData [%s] on player state [%s] that already has valid PawnData [%s]."),
+		       "Trying to set PawnData [%ls] on player state [%ls] that already has valid PawnData [%ls].",
 		       *GetNameSafe(InPawnData),
 		       *GetNameSafe(this),
 		       *GetNameSafe(PawnData));
@@ -88,9 +88,9 @@ void AModularExperiencePlayerState::ApplyPawnDataFragments()
 	if (AppliedPawnData)
 	{
 		// 上一份注入尚未撤销，继续应用会产生无法回收的残留。
-		UE_LOG(LogModularGameplayExperiences,
+		UE_LOGF(LogModularGameplayExperiences,
 		       Error,
-		       TEXT("PlayerState [%s] 在未撤销 PawnData [%s] 的情况下重复应用注入。"),
+		       "PlayerState [%ls] 在未撤销 PawnData [%ls] 的情况下重复应用注入。",
 		       *GetNameSafe(this),
 		       *GetNameSafe(AppliedPawnData));
 		return;
@@ -113,9 +113,9 @@ void AModularExperiencePlayerState::ApplyPawnDataFragments()
 	else if (bHasAuthority && PawnData->HasFragmentInScope(EPawnDataFragmentScope::Controller))
 	{
 		// 仅在 Authority 上告警：客户端持有的远端玩家 PlayerState 本就没有 Controller。
-		UE_LOG(LogModularGameplayExperiences,
+		UE_LOGF(LogModularGameplayExperiences,
 		       Warning,
-		       TEXT("PlayerState [%s] 应用 PawnData [%s] 时尚无 Controller，其 Controller 作用域 Fragment 未生效。"),
+		       "PlayerState [%ls] 应用 PawnData [%ls] 时尚无 Controller，其 Controller 作用域 Fragment 未生效。",
 		       *GetNameSafe(this),
 		       *GetNameSafe(PawnData));
 	}
@@ -204,7 +204,7 @@ void AModularExperiencePlayerState::OnExperienceLoaded(const UModularExperienceD
 		}
 		else
 		{
-			UE_LOG(LogModularGameplayExperiences, Error, TEXT("AModularExperiencePlayerState::OnExperienceLoaded(): Unable to find PawnData to initialize player state [%s]!"), *GetNameSafe(this));
+			UE_LOGF(LogModularGameplayExperiences, Error, "AModularExperiencePlayerState::OnExperienceLoaded(): Unable to find PawnData to initialize player state [%ls]!", *GetNameSafe(this));
 		}
 	}
 }

@@ -51,14 +51,14 @@ void UYanDoubleJumpCheck::Trigger_Implementation(const FSimulationTickParams& Pa
 
 	if (!Simulation)
 	{
-		UE_LOG(LogChaosMover, Warning, TEXT("UYanDoubleJumpCheck 缺少 Simulation，请确认使用 Chaos 后端"));
+		UE_LOGF(LogChaosMover, Warning, "UYanDoubleJumpCheck 缺少 Simulation，请确认使用 Chaos 后端");
 		return;
 	}
 
 	const FChaosMoverSimulationDefaultInputs* SimInputs = Simulation->GetLocalSimInput().FindDataByType<FChaosMoverSimulationDefaultInputs>();
 	if (!SimInputs)
 	{
-		UE_LOG(LogChaosMover, Warning, TEXT("UYanDoubleJumpCheck 需要 FChaosMoverSimulationDefaultInputs"));
+		UE_LOGF(LogChaosMover, Warning, "UYanDoubleJumpCheck 需要 FChaosMoverSimulationDefaultInputs");
 		return;
 	}
 

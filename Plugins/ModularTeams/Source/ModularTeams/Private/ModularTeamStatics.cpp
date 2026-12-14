@@ -31,13 +31,13 @@ void UModularTeamStatics::FindTeamFromObject(const UObject* Agent, bool& bIsPart
 
 				if ((DisplayAsset == nullptr) && bLogIfNotSet)
 				{
-					UE_LOG(LogModularTeams, Log, TEXT("FindTeamFromObject(%s) called too early (found team %d but no display asset set yet)"), *GetPathNameSafe(Agent), TeamId);
+					UE_LOGF(LogModularTeams, Log, "FindTeamFromObject(%ls) called too early (found team %d but no display asset set yet)", *GetPathNameSafe(Agent), TeamId);
 				}
 			}
 		}
 		else
 		{
-			UE_LOG(LogModularTeams, Error, TEXT("FindTeamFromObject(%s) failed: Team subsystem does not exist yet"), *GetPathNameSafe(Agent));
+			UE_LOGF(LogModularTeams, Error, "FindTeamFromObject(%ls) failed: Team subsystem does not exist yet", *GetPathNameSafe(Agent));
 		}
 	}
 }

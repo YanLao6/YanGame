@@ -54,7 +54,7 @@ void ULocalStashStorageProvider::LoadStash(const ULocalPlayer* LocalPlayer, FSta
 
 	if (!bScheduled)
 	{
-		UE_LOG(LogModularGameplayAbilities, Warning, TEXT("仓库存档读取未能发起，玩家 [%s]。"), *GetNameSafe(LocalPlayer));
+		UE_LOGF(LogModularGameplayAbilities, Warning, "仓库存档读取未能发起，玩家 [%ls]。", *GetNameSafe(LocalPlayer));
 		OnComplete.ExecuteIfBound(false, FStashSnapshot());
 	}
 }
@@ -64,7 +64,7 @@ void ULocalStashStorageProvider::SaveStash(const ULocalPlayer* LocalPlayer, cons
 	if (LoadedSaveGame == nullptr)
 	{
 		// 读取建立了存档对象与玩家的关联，没有这层关联就无从确定写往哪个槽位。
-		UE_LOG(LogModularGameplayAbilities, Warning, TEXT("仓库尚未读取便请求写入，本次写入被丢弃。"));
+		UE_LOGF(LogModularGameplayAbilities, Warning, "仓库尚未读取便请求写入，本次写入被丢弃。");
 		OnComplete.ExecuteIfBound(false);
 		return;
 	}

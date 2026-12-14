@@ -91,7 +91,7 @@ void UHeroSelectionComponent::ServerSelectHero_Implementation(FPrimaryAssetId He
 	// 只接受目录内的角色，拒绝客户端上报的非法 Id
 	if (!HeroCatalog || !HeroCatalog->FindPawnData(HeroId))
 	{
-		UE_LOG(LogHeroAssignment, Warning, TEXT("拒绝非法的角色选择 [%s]。"), *HeroId.ToString());
+		UE_LOGF(LogHeroAssignment, Warning, "拒绝非法的角色选择 [%ls]。", *HeroId.ToString());
 		return;
 	}
 
@@ -106,9 +106,9 @@ void UHeroSelectionComponent::ServerSelectHero_Implementation(FPrimaryAssetId He
 	{
 		if (!Board->SetSelection(PlayerState, HeroId))
 		{
-			UE_LOG(LogHeroAssignment,
+			UE_LOGF(LogHeroAssignment,
 			       Log,
-			       TEXT("玩家 [%s] 选择角色 [%s] 未被接受：已被他人选走或本人已确认。"),
+			       "玩家 [%ls] 选择角色 [%ls] 未被接受：已被他人选走或本人已确认。",
 			       *PlayerState->GetPlayerName(),
 			       *HeroId.ToString());
 			return;
@@ -129,9 +129,9 @@ void UHeroSelectionComponent::ServerSelectHero_Implementation(FPrimaryAssetId He
 	// 复制不会回调到写入端，Listen Server 的本地玩家需在此手动广播
 	OnRep_SelectedHeroId();
 
-	UE_LOG(LogHeroAssignment,
+	UE_LOGF(LogHeroAssignment,
 	       Log,
-	       TEXT("玩家 [%s] 选择角色 [%s]。"),
+	       "玩家 [%ls] 选择角色 [%ls]。",
 	       *PlayerState->GetPlayerName(),
 	       *HeroId.ToString());
 }

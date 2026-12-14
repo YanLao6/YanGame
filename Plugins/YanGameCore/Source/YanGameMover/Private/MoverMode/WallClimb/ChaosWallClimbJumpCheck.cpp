@@ -33,7 +33,7 @@ void UChaosWallClimbJumpCheck::Trigger_Implementation(const FSimulationTickParam
 {
 	if (!Simulation)
 	{
-		UE_LOG(LogChaosMover, Warning, TEXT("UChaosWallClimbJumpCheck 缺少 Simulation"));
+		UE_LOGF(LogChaosMover, Warning, "UChaosWallClimbJumpCheck 缺少 Simulation");
 		return;
 	}
 
@@ -42,7 +42,7 @@ void UChaosWallClimbJumpCheck::Trigger_Implementation(const FSimulationTickParam
 	const FMoverDefaultSyncState*             SyncState        = Params.StartState.SyncState.SyncStateCollection.FindDataByType<FMoverDefaultSyncState>();
 	if (!DefaultSimInputs || !CharacterInputs || !SyncState)
 	{
-		UE_LOG(LogChaosMover, Warning, TEXT("UChaosWallClimbJumpCheck 缺少求解起跳所需的输入或状态"));
+		UE_LOGF(LogChaosMover, Warning, "UChaosWallClimbJumpCheck 缺少求解起跳所需的输入或状态");
 		return;
 	}
 

@@ -26,7 +26,7 @@ UPawnDataFragmentState* UPawnDataFragment_Loadout::Apply(const FPawnDataFragment
 	if (LoadoutComponent == nullptr)
 	{
 		// 发放组件由 Experience 侧注入，缺它说明本局没有配置开局配装这条链路。
-		UE_LOG(LogGameFeatures, Warning, TEXT("Loadout Fragment：[%s] 上没有发放组件，英雄专属配装不会生效。"), *Controller->GetPathName());
+		UE_LOGF(LogGameFeatures, Warning, "Loadout Fragment：[%ls] 上没有发放组件，英雄专属配装不会生效。", *Controller->GetPathName());
 		return nullptr;
 	}
 

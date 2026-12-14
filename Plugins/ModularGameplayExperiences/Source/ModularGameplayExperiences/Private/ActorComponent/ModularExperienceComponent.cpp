@@ -129,9 +129,9 @@ void UModularExperienceComponent::StartExperienceLoad()
 	check(CurrentExperience != nullptr);
 	check(LoadState == EModularExperienceLoadState::Unloaded);
 
-	UE_LOG(LogModularGameplayExperiences,
+	UE_LOGF(LogModularGameplayExperiences,
 	       Log,
-	       TEXT("EXPERIENCE: StartExperienceLoad(CurrentExperience = %s, %s)"),
+	       "EXPERIENCE: StartExperienceLoad(CurrentExperience = %ls, %ls)",
 	       *CurrentExperience->GetPrimaryAssetId().ToString(),
 	       *GetClientServerContextString(this));
 
@@ -233,9 +233,9 @@ void UModularExperienceComponent::OnExperienceLoadComplete()
 	check(LoadState == EModularExperienceLoadState::Loading);
 	check(CurrentExperience != nullptr);
 
-	UE_LOG(LogModularGameplayExperiences,
+	UE_LOGF(LogModularGameplayExperiences,
 	       Log,
-	       TEXT("EXPERIENCE: OnExperienceLoadComplete(CurrentExperience = %s, %s)"),
+	       "EXPERIENCE: OnExperienceLoadComplete(CurrentExperience = %ls, %ls)",
 	       *CurrentExperience->GetPrimaryAssetId().ToString(),
 	       *GetClientServerContextString(this));
 
@@ -490,7 +490,7 @@ void UModularExperienceComponent::EndPlay(const EEndPlayReason::Type EndPlayReas
 
 		if (NumExpectedPausers > 0)
 		{
-			UE_LOG(LogModularGameplayExperiences, Error, TEXT("Actions that have asynchronous deactivation aren't fully supported yet in Lyra experiences"));
+			UE_LOGF(LogModularGameplayExperiences, Error, "Actions that have asynchronous deactivation aren't fully supported yet in Lyra experiences");
 		}
 
 		if (NumExpectedPausers == NumObservedPausers)

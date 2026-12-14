@@ -39,7 +39,7 @@ UModularAssetManager& UModularAssetManager::Get()
 		return *Singleton;
 	}
 
-	UE_LOG(LogModularGameplayData, Fatal, TEXT("Invalid AssetManagerClassName in DefaultEngine.ini.  It must be set to ModularAssetManager!"));
+	UE_LOGF(LogModularGameplayData, Fatal, "Invalid AssetManagerClassName in DefaultEngine.ini.  It must be set to ModularAssetManager!");
 
 	// 上述 Fatal 正常情况下不会执行到此处
 	return *NewObject<UModularAssetManager>();
@@ -86,15 +86,15 @@ void UModularAssetManager::AddLoadedAsset(const UObject* Asset)
 
 void UModularAssetManager::DumpLoadedAssets()
 {
-	UE_LOG(LogModularGameplayData, Log, TEXT("========== Start Dumping Loaded Assets =========="));
+	UE_LOGF(LogModularGameplayData, Log, "========== Start Dumping Loaded Assets ==========");
 
 	for (const UObject* LoadedAsset : Get().LoadedAssets)
 	{
-		UE_LOG(LogModularGameplayData, Log, TEXT("  %s"), *GetNameSafe(LoadedAsset));
+		UE_LOGF(LogModularGameplayData, Log, "  %ls", *GetNameSafe(LoadedAsset));
 	}
 
-	UE_LOG(LogModularGameplayData, Log, TEXT("... %d assets in loaded pool"), Get().LoadedAssets.Num());
-	UE_LOG(LogModularGameplayData, Log, TEXT("========== Finish Dumping Loaded Assets =========="));
+	UE_LOGF(LogModularGameplayData, Log, "... %d assets in loaded pool", Get().LoadedAssets.Num());
+	UE_LOGF(LogModularGameplayData, Log, "========== Finish Dumping Loaded Assets ==========");
 }
 
 void UModularAssetManager::StartInitialLoading()
@@ -136,7 +136,7 @@ UPrimaryDataAsset* UModularAssetManager::LoadGameDataOfClass(TSubclassOf<UPrimar
 		constexpr bool bAllowInPIE = true;
 		SlowTask.MakeDialog(bShowCancelButton, bAllowInPIE);
 #endif
-		UE_LOG(LogModularGameplayData, Log, TEXT("Loading GameData: %s ..."), *DataClassPath.ToString());
+		UE_LOGF(LogModularGameplayData, Log, "Loading GameData: %ls ...", *DataClassPath.ToString());
 		SCOPE_LOG_TIME_IN_SECONDS(TEXT("    ... GameData loaded!"), nullptr);
 
 		// Editor 中可能因 PostLoad 等按需递归调用：Primary 同步加载，其余走异步批量
@@ -165,7 +165,7 @@ UPrimaryDataAsset* UModularAssetManager::LoadGameDataOfClass(TSubclassOf<UPrimar
 	else
 	{
 		// GameData 加载失败不可恢复，否则后续易出现难以排查的软错误
-		UE_LOG(LogModularGameplayData, Fatal, TEXT("Failed to load GameData asset at %s. Type %s. This is not recoverable and likely means you do not have the correct data to run %s."), *DataClassPath.ToString(), *PrimaryAssetType.ToString(), FApp::GetProjectName());
+		UE_LOGF(LogModularGameplayData, Fatal, "Failed to load GameData asset at %ls. Type %ls. This is not recoverable and likely means you do not have the correct data to run %ls.", *DataClassPath.ToString(), *PrimaryAssetType.ToString(), FApp::GetProjectName());
 	}
 
 	return Asset;
@@ -224,7 +224,7 @@ void UModularAssetManager::DoAllStartupJobs()
 
 	StartupJobs.Empty();
 
-	UE_LOG(LogModularGameplayData, Display, TEXT("All startup jobs took %.2f seconds to complete"), FPlatformTime::Seconds() - AllStartupJobsStartTime);
+	UE_LOGF(LogModularGameplayData, Display, "All startup jobs took %.2f seconds to complete", FPlatformTime::Seconds() - AllStartupJobsStartTime);
 }
 
 void UModularAssetManager::UpdateInitialGameContentLoadPercent(float GameContentPercent)

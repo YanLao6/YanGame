@@ -98,14 +98,14 @@ namespace
 
 		if (ResultClass == nullptr)
 		{
-			UE_LOG(LogConsoleResponse, Warning, TEXT("未找到名为 %s 的 %s 类"), *SearchToken, *DesiredBaseClass->GetName());
+			UE_LOGF(LogConsoleResponse, Warning, "未找到名为 %ls 的 %ls 类", *SearchToken, *DesiredBaseClass->GetName());
 
 			return nullptr;
 		}
 
 		if (!ResultClass->IsChildOf(DesiredBaseClass))
 		{
-			UE_LOG(LogConsoleResponse, Warning, TEXT("找到资产 %s，但其类型不是 %s"), *ResultClass->GetPathName(), *DesiredBaseClass->GetName());
+			UE_LOGF(LogConsoleResponse, Warning, "找到资产 %ls，但其类型不是 %ls", *ResultClass->GetPathName(), *DesiredBaseClass->GetName());
 
 			return nullptr;
 		}

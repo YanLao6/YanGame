@@ -85,7 +85,7 @@ void ABounceWallActor::StartCooldown(UAbilitySystemComponent& TargetASC)
 {
 	if (!BounceCooldownEffect)
 	{
-		UE_LOG(LogBounceWall, Log, TEXT("%s: 未配置 BounceCooldownEffect，弹射不受冷却限制。"), *GetName());
+		UE_LOGF(LogBounceWall, Log, "%ls: 未配置 BounceCooldownEffect，弹射不受冷却限制。", *GetName());
 		return;
 	}
 

@@ -52,7 +52,7 @@ void AWeaponSpawner::BeginPlay()
 	{
 		if (!World->IsPlayingReplay())
 		{
-			UE_LOG(LogModularGameplayAbilities, Error, TEXT("'%s' 未配置有效的武器定义，请在关卡实例上设置。"), *GetNameSafe(this));
+			UE_LOGF(LogModularGameplayAbilities, Error, "'%ls' 未配置有效的武器定义，请在关卡实例上设置。", *GetNameSafe(this));
 		}
 	}
 }

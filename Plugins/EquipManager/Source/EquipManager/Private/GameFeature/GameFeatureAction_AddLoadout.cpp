@@ -128,7 +128,7 @@ void UGameFeatureAction_AddLoadout::AddLoadoutComponent(AActor* Actor, FPerConte
 	AController* Controller = Cast<AController>(Actor);
 	if (Controller == nullptr)
 	{
-		UE_LOG(LogGameFeatures, Error, TEXT("Add Loadout：[%s] 不是控制器，发放组件依赖控制器上的背包与快捷栏。"), *GetNameSafe(Actor));
+		UE_LOGF(LogGameFeatures, Error, "Add Loadout：[%ls] 不是控制器，发放组件依赖控制器上的背包与快捷栏。", *GetNameSafe(Actor));
 		return;
 	}
 

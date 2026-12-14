@@ -22,20 +22,20 @@ void ASliceableCollectionActor::BeginPlay()
 	const UGeometryCollection* RestCollection = Collection->GetRestCollection();
 	if (!RestCollection)
 	{
-		UE_LOG(LogSliceableCollection, Warning, TEXT("%s：未设置 RestCollection。"), *GetName());
+		UE_LOGF(LogSliceableCollection, Warning, "%ls：未设置 RestCollection。", *GetName());
 	}
 	else if (Collection->GetCurrentTransforms().Num() <= 1)
 	{
-		UE_LOG(LogSliceableCollection, Warning, TEXT("%s：RestCollection [%s] 没有可斩开的预破碎结构。"), *GetName(), *RestCollection->GetName());
+		UE_LOGF(LogSliceableCollection, Warning, "%ls：RestCollection [%ls] 没有可斩开的预破碎结构。", *GetName(), *RestCollection->GetName());
 	}
 
 	if (Collection->ObjectType != EObjectStateTypeEnum::Chaos_Object_Dynamic && ReleaseRadius <= 0.0f)
 	{
-		UE_LOG(LogSliceableCollection, Warning, TEXT("%s：非动态破碎体需要正的 ReleaseRadius 才能让断开的碎块掉落。"), *GetName());
+		UE_LOGF(LogSliceableCollection, Warning, "%ls：非动态破碎体需要正的 ReleaseRadius 才能让断开的碎块掉落。", *GetName());
 	}
 	if (!Collection->bNotifyCollisions)
 	{
-		UE_LOG(LogSliceableCollection, Warning, TEXT("%s：Notify Collisions 未启用，请启用碰撞通知或直接调用 SliceByAngle。"), *GetName());
+		UE_LOGF(LogSliceableCollection, Warning, "%ls：Notify Collisions 未启用，请启用碰撞通知或直接调用 SliceByAngle。", *GetName());
 	}
 
 	FGeometryCollectionDamagePropagationData PropagationData;
@@ -71,7 +71,7 @@ void ASliceableCollectionActor::SliceByPlane(FVector WorldOrigin, FVector WorldN
 	const FVector PlaneNormal = WorldNormal.GetSafeNormal();
 	if (PlaneNormal.IsNearlyZero())
 	{
-		UE_LOG(LogSliceableCollection, Warning, TEXT("%s：切面法线为零，忽略本次斩击。"), *GetName());
+		UE_LOGF(LogSliceableCollection, Warning, "%ls：切面法线为零，忽略本次斩击。", *GetName());
 		return;
 	}
 
@@ -156,10 +156,10 @@ void ASliceableCollectionActor::ReportSliceCoverage(UGeometryCollectionComponent
 	{
 		ThresholdText += FString::Printf(TEXT(" %g"), Threshold);
 	}
-	UE_LOG(LogSliceableCollection, Log, TEXT("%s：RestCollection [%s]，切割带覆盖 %d/%d，SliceStrain %g，DamageThreshold:%s。"),
+	UE_LOGF(LogSliceableCollection, Log, "%ls：RestCollection [%ls]，切割带覆盖 %d/%d，SliceStrain %g，DamageThreshold:%ls。",
 		*GetName(), *GetNameSafe(Collection.GetRestCollection()), CoveredCount, BoneTransforms.Num(), SliceStrain, *ThresholdText);
 	if (Collection.bUseSizeSpecificDamageThreshold)
 	{
-		UE_LOG(LogSliceableCollection, Log, TEXT("%s：已启用 Size Specific Damage Threshold，阈值按碎块尺寸计算。"), *GetName());
+		UE_LOGF(LogSliceableCollection, Log, "%ls：已启用 Size Specific Damage Threshold，阈值按碎块尺寸计算。", *GetName());
 	}
 }

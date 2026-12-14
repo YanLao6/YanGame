@@ -115,7 +115,7 @@ void AModularExperienceGameState::SetRecorderPlayerState(APlayerState* NewPlayer
 	}
 	else
 	{
-		UE_LOG(LogModularGameplayExperiences, Warning, TEXT("SetRecorderPlayerState was called on %s but should only be called once per game on the primary user"), *GetName());
+		UE_LOGF(LogModularGameplayExperiences, Warning, "SetRecorderPlayerState was called on %ls but should only be called once per game on the primary user", *GetName());
 	}
 }
 

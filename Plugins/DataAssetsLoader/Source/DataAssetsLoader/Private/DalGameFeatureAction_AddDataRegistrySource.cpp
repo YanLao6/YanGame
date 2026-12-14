@@ -451,12 +451,12 @@ bool UDalGameFeatureAction_AddDataRegistrySource::ApplyEntry(int32 EntryIndex)
 	{
 		if (!Source.DataTableToAdd.IsNull() && !Source.DataTableToAdd.IsValid())
 		{
-			UE_LOG(LogTemp, Log, TEXT("ApplyEntry %s: DataRegistry source asset %s was not loaded before activation, this may cause a long hitch"), *GetPathName(), *Source.DataTableToAdd.ToString());
+			UE_LOGF(LogTemp, Log, "ApplyEntry %ls: DataRegistry source asset %ls was not loaded before activation, this may cause a long hitch", *GetPathName(), *Source.DataTableToAdd.ToString());
 		}
 
 		if (!Source.CurveTableToAdd.IsNull() && !Source.CurveTableToAdd.IsValid())
 		{
-			UE_LOG(LogTemp, Log, TEXT("ApplyEntry %s: DataRegistry source asset %s was not loaded before activation, this may cause a long hitch"), *GetPathName(), *Source.CurveTableToAdd.ToString());
+			UE_LOGF(LogTemp, Log, "ApplyEntry %ls: DataRegistry source asset %ls was not loaded before activation, this may cause a long hitch", *GetPathName(), *Source.CurveTableToAdd.ToString());
 		}
 	}
 #endif // !UE_BUILD_SHIPPING
@@ -487,7 +487,7 @@ void UDalGameFeatureAction_AddDataRegistrySource::RemoveEntry(int32 EntryIndex)
 	{
 		if (!DataRegistrySubsystem->UnregisterSpecificAsset(RegistryType, Source.DataTableToAdd.ToSoftObjectPath()))
 		{
-			UE_LOG(LogTemp, Log, TEXT("RemoveEntry %s: DataRegistry data table %s failed to unregister"), *GetPathName(), *Source.DataTableToAdd.ToString());
+			UE_LOGF(LogTemp, Log, "RemoveEntry %ls: DataRegistry data table %ls failed to unregister", *GetPathName(), *Source.DataTableToAdd.ToString());
 		}
 	}
 
@@ -495,7 +495,7 @@ void UDalGameFeatureAction_AddDataRegistrySource::RemoveEntry(int32 EntryIndex)
 	{
 		if (!DataRegistrySubsystem->UnregisterSpecificAsset(RegistryType, Source.CurveTableToAdd.ToSoftObjectPath()))
 		{
-			UE_LOG(LogTemp, Log, TEXT("RemoveEntry %s: DataRegistry curve table %s failed to unregister"), *GetPathName(), *Source.CurveTableToAdd.ToString());
+			UE_LOGF(LogTemp, Log, "RemoveEntry %ls: DataRegistry curve table %ls failed to unregister", *GetPathName(), *Source.CurveTableToAdd.ToString());
 		}
 	}
 }

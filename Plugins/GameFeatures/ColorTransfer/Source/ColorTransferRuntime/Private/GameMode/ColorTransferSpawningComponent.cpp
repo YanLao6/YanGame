@@ -32,7 +32,7 @@ void UColorTransferSpawningComponent::BeginPlay()
 	const UModularPlayerSpawningComponent* ActiveSpawning = GetGameStateChecked<AGameStateBase>()->FindComponentByClass<UModularPlayerSpawningComponent>();
 	if (ActiveSpawning != this)
 	{
-		UE_LOG(LogColorTransfer, Error, TEXT("出生点组件 %s 抢在 %s 之前，从 Experience 中移除多余的出生规则"), *GetNameSafe(ActiveSpawning), *GetName());
+		UE_LOGF(LogColorTransfer, Error, "出生点组件 %ls 抢在 %ls 之前，从 Experience 中移除多余的出生规则", *GetNameSafe(ActiveSpawning), *GetName());
 	}
 }
 
@@ -106,7 +106,7 @@ void UColorTransferSpawningComponent::OnFinishRestartPlayer(AController* Player,
 	}
 	else
 	{
-		UE_LOG(LogColorTransfer, Warning, TEXT("%s 出生时没有 UColorPigmentSet，检查 Experience 是否授予了颜料属性集"), *GetNameSafe(Player));
+		UE_LOGF(LogColorTransfer, Warning, "%ls 出生时没有 UColorPigmentSet，检查 Experience 是否授予了颜料属性集", *GetNameSafe(Player));
 	}
 
 	// 须在颜料重置之后，才能按满额颜料重新裁决

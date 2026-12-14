@@ -89,9 +89,9 @@ bool UHeroAssignmentComponent::ChangeHeroForController(AController* Controller, 
 	const UModularPawnData* NewHero = FindSelectableHero(HeroId);
 	if (!NewHero)
 	{
-		UE_LOG(LogHeroAssignment,
+		UE_LOGF(LogHeroAssignment,
 		       Warning,
-		       TEXT("玩家 [%s] 请求更换的角色 [%s] 不在本局目录内，已拒绝。"),
+		       "玩家 [%ls] 请求更换的角色 [%ls] 不在本局目录内，已拒绝。",
 		       *GetNameSafe(Controller->PlayerState),
 		       *HeroId.ToString());
 		return false;
@@ -127,9 +127,9 @@ bool UHeroAssignmentComponent::ChangeHeroForController(AController* Controller, 
 		GameMode->RequestPlayerRestartNextFrame(Controller);
 	}
 
-	UE_LOG(LogHeroAssignment,
+	UE_LOGF(LogHeroAssignment,
 	       Log,
-	       TEXT("玩家 [%s] 已更换角色为 [%s]。"),
+	       "玩家 [%ls] 已更换角色为 [%ls]。",
 	       *GetNameSafe(Controller->PlayerState),
 	       *GetNameSafe(NewHero));
 
@@ -177,9 +177,9 @@ const UModularPawnData* UHeroAssignmentComponent::ChooseHeroForController(const 
 				// 选择已登记却不在目录内，说明大厅与本局引用了不同的目录资产
 				if (SelectedHeroId.IsValid() && !Hero)
 				{
-					UE_LOG(LogHeroAssignment,
+					UE_LOGF(LogHeroAssignment,
 					       Warning,
-					       TEXT("玩家 [%s] 选择的角色 [%s] 不在本局目录内，将回退到兜底分配。"),
+					       "玩家 [%ls] 选择的角色 [%ls] 不在本局目录内，将回退到兜底分配。",
 					       *PlayerState->GetPlayerName(),
 					       *SelectedHeroId.ToString());
 				}
@@ -190,9 +190,9 @@ const UModularPawnData* UHeroAssignmentComponent::ChooseHeroForController(const 
 	if (!Hero)
 	{
 		Hero = ChooseUnclaimedHero(Controller);
-		UE_LOG(LogHeroAssignment,
+		UE_LOGF(LogHeroAssignment,
 		       Log,
-		       TEXT("玩家 [%s] 无可用选择，兜底分配角色 [%s]。"),
+		       "玩家 [%ls] 无可用选择，兜底分配角色 [%ls]。",
 		       *GetNameSafe(Controller->PlayerState),
 		       *GetNameSafe(Hero));
 	}

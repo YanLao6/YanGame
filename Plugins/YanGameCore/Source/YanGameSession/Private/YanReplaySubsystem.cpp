@@ -120,7 +120,7 @@ void UYanReplaySubsystem::OnEnumerateStreamsCompleteForDelete(const FEnumerateSt
 	if (StreamsToDelete.Num() > DeletingReplaysNumberToKeep)
 	{
 		const FString ReplayName = StreamsToDelete[DeletingReplaysNumberToKeep].Name;
-		UE_LOG(LogYanSession, Log, TEXT("回放子系统请求删除回放 %s。"), *ReplayName);
+		UE_LOGF(LogYanSession, Log, "回放子系统请求删除回放 %ls。", *ReplayName);
 		CurrentReplayStreamer->DeleteFinishedStream(
 			ReplayName, LocalPlayerDeletingReplays->GetPlatformUserIndex(),
 			FDeleteFinishedStreamCallback::CreateUObject(this, &ThisClass::OnDeleteReplay));
@@ -151,7 +151,7 @@ void UYanReplaySubsystem::OnDeleteReplay(const FDeleteFinishedStreamResult& Dele
 	}
 	else
 	{
-		UE_LOG(LogYanSession, Warning, TEXT("删除回放失败，错误码 %d。"), (int32)DeleteResult.Result);
+		UE_LOGF(LogYanSession, Warning, "删除回放失败，错误码 %d。", (int32)DeleteResult.Result);
 
 		CurrentReplayStreamer = nullptr;
 		LocalPlayerDeletingReplays = nullptr;

@@ -51,11 +51,11 @@ void UModularAbilityExtensionComponent::InitializeAbilitySystem(UModularAbilityS
 	AModularExperiencePawn* Pawn           = GetPawnChecked<AModularExperiencePawn>();
 	const AActor*           ExistingAvatar = InASC->GetAvatarActor();
 
-	UE_LOG(LogModularGameplayAbilities, Verbose, TEXT("Setting up ASC [%s] on pawn [%s] owner [%s], existing [%s] "), *GetNameSafe(InASC), *GetNameSafe(Pawn), *GetNameSafe(InOwnerActor), *GetNameSafe(ExistingAvatar));
+	UE_LOGF(LogModularGameplayAbilities, Verbose, "Setting up ASC [%ls] on pawn [%ls] owner [%ls], existing [%ls] ", *GetNameSafe(InASC), *GetNameSafe(Pawn), *GetNameSafe(InOwnerActor), *GetNameSafe(ExistingAvatar));
 
 	if ((ExistingAvatar != nullptr) && (ExistingAvatar != Pawn))
 	{
-		UE_LOG(LogModularGameplayAbilities, Log, TEXT("Existing avatar (authority=%d)"), ExistingAvatar->HasAuthority() ? 1 : 0);
+		UE_LOGF(LogModularGameplayAbilities, Log, "Existing avatar (authority=%d)", ExistingAvatar->HasAuthority() ? 1 : 0);
 
 		// ASC 上已有其他 Pawn 作为 Avatar：需要先踢掉旧 Avatar（常见于 Client 延迟导致新 Pawn 先 Possess）。
 		ensure(!ExistingAvatar->HasAuthority());
@@ -473,9 +473,9 @@ void UModularAbilityExtensionComponent::OnRegister()
 
 	if (!GetPawn<APawn>())
 	{
-		UE_LOG(LogModularGameplayAbilities,
+		UE_LOGF(LogModularGameplayAbilities,
 		       Error,
-		       TEXT("[UModularAbilityExtensionComponent::OnRegister] This component has been added to a blueprint whose base class is not a Pawn. To use this component, it MUST be placed on a Pawn Blueprint."));
+		       "[UModularAbilityExtensionComponent::OnRegister] This component has been added to a blueprint whose base class is not a Pawn. To use this component, it MUST be placed on a Pawn Blueprint.");
 
 #if WITH_EDITOR
 		if (GIsEditor)

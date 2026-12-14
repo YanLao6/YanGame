@@ -152,7 +152,7 @@ void UModularGameplayUIStateComponent::FlowStep_TryShowPressStartScreen(FControl
 	if (RootLayout == nullptr)
 	{
 		// Client 时序：主玩家 PlayerState 或根布局尚未就绪，下一帧重试而非静默丢弃 Flow
-		UE_LOG(LogModularGameplayUIFlow, Verbose, TEXT("Press Start 步骤：RootLayout 未就绪，下一帧重试"));
+		UE_LOGF(LogModularGameplayUIFlow, Verbose, "Press Start 步骤：RootLayout 未就绪，下一帧重试");
 		GetWorld()->GetTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this, [this, SubFlow]()
 		{
 			FlowStep_TryShowPressStartScreen(SubFlow);
@@ -243,7 +243,7 @@ void UModularGameplayUIStateComponent::FlowStep_TryShowMainScreen(FControlFlowNo
 	if (RootLayout == nullptr)
 	{
 		// 同 Press Start：布局未就绪时下一帧重试，避免 Client 下 Flow 悬停
-		UE_LOG(LogModularGameplayUIFlow, Verbose, TEXT("Main Screen 步骤：RootLayout 未就绪，下一帧重试"));
+		UE_LOGF(LogModularGameplayUIFlow, Verbose, "Main Screen 步骤：RootLayout 未就绪，下一帧重试");
 		GetWorld()->GetTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this, [this, SubFlow]()
 		{
 			FlowStep_TryShowMainScreen(SubFlow);

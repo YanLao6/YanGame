@@ -30,7 +30,7 @@ void UModularTeamCheats::CycleTeam()
 
 		const int32 ActualNewTeamId = TeamSubsystem->FindTeamFromObject(PC);
 
-		UE_LOG(LogConsoleResponse, Log, TEXT("Changed to team %d (from team %d)"), ActualNewTeamId, OldTeamId);
+		UE_LOGF(LogConsoleResponse, Log, "Changed to team %d (from team %d)", ActualNewTeamId, OldTeamId);
 	}
 }
 
@@ -55,7 +55,7 @@ void UModularTeamCheats::ListTeams()
 
 		for (const int32 TeamID : TeamIDs)
 		{
-			UE_LOG(LogConsoleResponse, Log, TEXT("Team ID %d"), TeamID);
+			UE_LOGF(LogConsoleResponse, Log, "Team ID %d", TeamID);
 		}
 	}
 }

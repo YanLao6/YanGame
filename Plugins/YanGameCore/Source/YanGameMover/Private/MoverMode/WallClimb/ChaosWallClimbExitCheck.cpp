@@ -58,14 +58,14 @@ void UChaosWallClimbExitCheck::Trigger_Implementation(const FSimulationTickParam
 
 	if (!Simulation)
 	{
-		UE_LOG(LogChaosMover, Warning, TEXT("UChaosWallClimbExitCheck 缺少 Simulation"));
+		UE_LOGF(LogChaosMover, Warning, "UChaosWallClimbExitCheck 缺少 Simulation");
 		return;
 	}
 
 	const FChaosMoverSimulationDefaultInputs* DefaultSimInputs = Simulation->GetLocalSimInput().FindDataByType<FChaosMoverSimulationDefaultInputs>();
 	if (!DefaultSimInputs)
 	{
-		UE_LOG(LogChaosMover, Warning, TEXT("UChaosWallClimbExitCheck 缺少模拟输入"));
+		UE_LOGF(LogChaosMover, Warning, "UChaosWallClimbExitCheck 缺少模拟输入");
 		return;
 	}
 

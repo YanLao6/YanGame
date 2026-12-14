@@ -56,14 +56,14 @@ void UChaosGrapplingMode::GenerateMove_Implementation(const FMoverSimContext& Si
 {
 	if (!Simulation)
 	{
-		UE_LOG(LogChaosMover, Warning, TEXT("No Simulation set on ChaosGrapplingMode"));
+		UE_LOGF(LogChaosMover, Warning, "No Simulation set on ChaosGrapplingMode");
 		return;
 	}
 
 	const FChaosMoverSimulationDefaultInputs* DefaultSimInputs = Simulation->GetLocalSimInput().FindDataByType<FChaosMoverSimulationDefaultInputs>();
 	if (!DefaultSimInputs)
 	{
-		UE_LOG(LogChaosMover, Warning, TEXT("ChaosGrapplingMode requires FChaosMoverSimulationDefaultInputs"));
+		UE_LOGF(LogChaosMover, Warning, "ChaosGrapplingMode requires FChaosMoverSimulationDefaultInputs");
 		return;
 	}
 

@@ -675,7 +675,7 @@ void UCommonSessionSubsystem::CreateOnlineSessionInternalOSSv2(ULocalPlayer* Loc
 
 void UCommonSessionSubsystem::OnCreateSessionComplete(FName SessionName, bool bWasSuccessful)
 {
-	UE_LOG(LogCommonSession, Log, TEXT("OnCreateSessionComplete(SessionName: %s, bWasSuccessful: %d)"), *SessionName.ToString(), bWasSuccessful);
+	UE_LOGF(LogCommonSession, Log, "OnCreateSessionComplete(SessionName: %ls, bWasSuccessful: %d)", *SessionName.ToString(), bWasSuccessful);
 
 #if COMMONUSER_OSSV1 // OSSv2 joins splitscreen players as part of the create call
 	// Add the splitscreen player if one exists
@@ -706,7 +706,7 @@ void UCommonSessionSubsystem::OnRegisterLocalPlayerComplete_CreateSession(const 
 
 void UCommonSessionSubsystem::OnStartSessionComplete(FName SessionName, bool bWasSuccessful)
 {
-	UE_LOG(LogCommonSession, Log, TEXT("OnStartSessionComplete(SessionName: %s, bWasSuccessful: %d)"), *SessionName.ToString(), bWasSuccessful);
+	UE_LOGF(LogCommonSession, Log, "OnStartSessionComplete(SessionName: %ls, bWasSuccessful: %d)", *SessionName.ToString(), bWasSuccessful);
 
 	if (bWantToDestroyPendingSession)
 	{
@@ -745,7 +745,7 @@ void UCommonSessionSubsystem::FinishSessionCreation(bool bWasSuccessful)
 			CreateSessionResult.ErrorText = ReturnReason;
 		}
 
-		UE_LOG(LogCommonSession, Error, TEXT("FinishSessionCreation(%s): %s"), *CreateSessionResult.ErrorId, *CreateSessionResult.ErrorText.ToString());
+		UE_LOGF(LogCommonSession, Error, "FinishSessionCreation(%ls): %ls", *CreateSessionResult.ErrorId, *CreateSessionResult.ErrorText.ToString());
 
 		NotifyCreateSessionComplete(CreateSessionResult);
 		NotifySessionInformationUpdated(ECommonSessionInformationState::OutOfGame);
@@ -755,18 +755,18 @@ void UCommonSessionSubsystem::FinishSessionCreation(bool bWasSuccessful)
 #if COMMONUSER_OSSV1
 void UCommonSessionSubsystem::OnUpdateSessionComplete(FName SessionName, bool bWasSuccessful)
 {
-	UE_LOG(LogCommonSession, Log, TEXT("OnUpdateSessionComplete(SessionName: %s, bWasSuccessful: %s"), *SessionName.ToString(), bWasSuccessful ? TEXT("true") : TEXT("false"));
+	UE_LOGF(LogCommonSession, Log, "OnUpdateSessionComplete(SessionName: %ls, bWasSuccessful: %ls", *SessionName.ToString(), bWasSuccessful ? TEXT("true") : TEXT("false"));
 }
 
 void UCommonSessionSubsystem::OnEndSessionComplete(FName SessionName, bool bWasSuccessful)
 {
-	UE_LOG(LogCommonSession, Log, TEXT("OnEndSessionComplete(SessionName: %s, bWasSuccessful: %s)"), *SessionName.ToString(), bWasSuccessful ? TEXT("true") : TEXT("false"));
+	UE_LOGF(LogCommonSession, Log, "OnEndSessionComplete(SessionName: %ls, bWasSuccessful: %ls)", *SessionName.ToString(), bWasSuccessful ? TEXT("true") : TEXT("false"));
 	CleanUpSessions();
 }
 
 void UCommonSessionSubsystem::OnDestroySessionComplete(FName SessionName, bool bWasSuccessful)
 {
-	UE_LOG(LogCommonSession, Log, TEXT("OnDestroySessionComplete(SessionName: %s, bWasSuccessful: %s)"), *SessionName.ToString(), bWasSuccessful ? TEXT("true") : TEXT("false"));
+	UE_LOGF(LogCommonSession, Log, "OnDestroySessionComplete(SessionName: %ls, bWasSuccessful: %ls)", *SessionName.ToString(), bWasSuccessful ? TEXT("true") : TEXT("false"));
 	bWantToDestroyPendingSession = false;
 }
 
@@ -782,7 +782,7 @@ void UCommonSessionSubsystem::FindSessions(APlayerController* SearchingPlayer, U
 {
 	if (Request == nullptr)
 	{
-		UE_LOG(LogCommonSession, Error, TEXT("FindSessions passed a null request"));
+		UE_LOGF(LogCommonSession, Error, "FindSessions passed a null request");
 		return;
 	}
 
@@ -800,14 +800,14 @@ void UCommonSessionSubsystem::FindSessionsInternal(APlayerController* SearchingP
 		//@TODO: This is a poor user experience for the API user, we should let the additional search piggyback and
 		// just give it the same results as the currently pending one
 		// (or enqueue the request and service it when the previous one finishes or fails)
-		UE_LOG(LogCommonSession, Error, TEXT("A previous FindSessions call is still in progress, aborting"));
+		UE_LOGF(LogCommonSession, Error, "A previous FindSessions call is still in progress, aborting");
 		SearchSettings->SearchRequest->NotifySearchFinished(false, LOCTEXT("Error_FindSessionAlreadyInProgress", "Session search already in progress"));
 	}
 
 	ULocalPlayer* LocalPlayer = (SearchingPlayer != nullptr) ? SearchingPlayer->GetLocalPlayer() : nullptr;
 	if (LocalPlayer == nullptr)
 	{
-		UE_LOG(LogCommonSession, Error, TEXT("SearchingPlayer is invalid"));
+		UE_LOGF(LogCommonSession, Error, "SearchingPlayer is invalid");
 		InSearchSettings->SearchRequest->NotifySearchFinished(false, LOCTEXT("Error_FindSessionBadPlayer", "Session search was not provided a local player"));
 		return;
 	}
@@ -857,7 +857,7 @@ void UCommonSessionSubsystem::FindSessionsInternalOSSv2(ULocalPlayer* LocalPlaye
 			return;
 		}
 		const bool bWasSuccessful = FindResult.IsOk();
-		UE_LOG(LogCommonSession, Log, TEXT("FindLobbies(bWasSuccessful: %s)"), *LexToString(bWasSuccessful));
+		UE_LOGF(LogCommonSession, Log, "FindLobbies(bWasSuccessful: %ls)", *LexToString(bWasSuccessful));
 		check(SearchSettings.IsValid());
 		if (bWasSuccessful)
 		{
@@ -868,12 +868,12 @@ void UCommonSessionSubsystem::FindSessionsInternalOSSv2(ULocalPlayer* LocalPlaye
 			{
 				if (!Lobby->OwnerAccountId.IsValid())
 				{
-					UE_LOG(LogCommonSession, Verbose, TEXT("\tIgnoring Lobby with no owner (LobbyId: %s)"),
+					UE_LOGF(LogCommonSession, Verbose, "\tIgnoring Lobby with no owner (LobbyId: %ls)",
 						*ToLogString(Lobby->LobbyId));
 				}
 				else if (Lobby->Members.Num() == 0)
 				{
-					UE_LOG(LogCommonSession, Verbose, TEXT("\tIgnoring Lobby with no members (UserId: %s)"),
+					UE_LOGF(LogCommonSession, Verbose, "\tIgnoring Lobby with no members (UserId: %ls)",
 						*ToLogString(Lobby->OwnerAccountId));
 				}
 				else
@@ -882,7 +882,7 @@ void UCommonSessionSubsystem::FindSessionsInternalOSSv2(ULocalPlayer* LocalPlaye
 					Entry->Lobby = Lobby;
 					SearchSettings->SearchRequest->Results.Add(Entry);
 
-					UE_LOG(LogCommonSession, Log, TEXT("\tFound lobby (UserId: %s, NumOpenConns: %d)"),
+					UE_LOGF(LogCommonSession, Log, "\tFound lobby (UserId: %ls, NumOpenConns: %d)",
 						*ToLogString(Lobby->OwnerAccountId), Lobby->MaxMembers - Lobby->Members.Num());
 				}
 			}
@@ -902,11 +902,11 @@ void UCommonSessionSubsystem::FindSessionsInternalOSSv2(ULocalPlayer* LocalPlaye
 
 void UCommonSessionSubsystem::QuickPlaySession(APlayerController* JoiningOrHostingPlayer, UCommonSession_HostSessionRequest* HostRequest)
 {
-	UE_LOG(LogCommonSession, Log, TEXT("QuickPlay Requested"));
+	UE_LOGF(LogCommonSession, Log, "QuickPlay Requested");
 
 	if (HostRequest == nullptr)
 	{
-		UE_LOG(LogCommonSession, Error, TEXT("QuickPlaySession passed a null request"));
+		UE_LOGF(LogCommonSession, Error, "QuickPlaySession passed a null request");
 		return;
 	}
 
@@ -982,7 +982,7 @@ TSharedRef<FCommonOnlineSearchSettings> UCommonSessionSubsystem::CreateQuickPlay
 void UCommonSessionSubsystem::HandleQuickPlaySearchFinished(bool bSucceeded, const FText& ErrorMessage, TWeakObjectPtr<APlayerController> JoiningOrHostingPlayer, TStrongObjectPtr<UCommonSession_HostSessionRequest> HostRequest)
 {
 	const int32 ResultCount = SearchSettings->SearchRequest->Results.Num();
-	UE_LOG(LogCommonSession, Log, TEXT("QuickPlay Search Finished %s (Results %d) (Error: %s)"), bSucceeded ? TEXT("Success") : TEXT("Failed"), ResultCount, *ErrorMessage.ToString());
+	UE_LOGF(LogCommonSession, Log, "QuickPlay Search Finished %ls (Results %d) (Error: %ls)", bSucceeded ? TEXT("Success") : TEXT("Failed"), ResultCount, *ErrorMessage.ToString());
 
 	//@TODO: We have to check if the error message is empty because some OSS layers report a failure just because there are no sessions.  Please fix with OSS 2.0.
 	if (bSucceeded || ErrorMessage.IsEmpty())
@@ -1035,25 +1035,25 @@ void UCommonSessionSubsystem::CleanUpSessionsOSSv1()
 	check(Sessions);
 
 	EOnlineSessionState::Type SessionState = Sessions->GetSessionState(NAME_GameSession);
-	UE_LOG(LogCommonSession, Log, TEXT("Session state is %s"), EOnlineSessionState::ToString(SessionState));
+	UE_LOGF(LogCommonSession, Log, "Session state is %ls", EOnlineSessionState::ToString(SessionState));
 
 	if (EOnlineSessionState::InProgress == SessionState)
 	{
-		UE_LOG(LogCommonSession, Log, TEXT("Ending session because of return to front end"));
+		UE_LOGF(LogCommonSession, Log, "Ending session because of return to front end");
 		Sessions->EndSession(NAME_GameSession);
 	}
 	else if (EOnlineSessionState::Ending == SessionState)
 	{
-		UE_LOG(LogCommonSession, Log, TEXT("Waiting for session to end on return to main menu"));
+		UE_LOGF(LogCommonSession, Log, "Waiting for session to end on return to main menu");
 	}
 	else if (EOnlineSessionState::Ended == SessionState || EOnlineSessionState::Pending == SessionState)
 	{
-		UE_LOG(LogCommonSession, Log, TEXT("Destroying session on return to main menu"));
+		UE_LOGF(LogCommonSession, Log, "Destroying session on return to main menu");
 		Sessions->DestroySession(NAME_GameSession);
 	}
 	else if (EOnlineSessionState::Starting == SessionState || EOnlineSessionState::Creating == SessionState)
 	{
-		UE_LOG(LogCommonSession, Log, TEXT("Waiting for session to start, and then we will end it to return to main menu"));
+		UE_LOGF(LogCommonSession, Log, "Waiting for session to start, and then we will end it to return to main menu");
 	}
 }
 
@@ -1097,7 +1097,7 @@ void UCommonSessionSubsystem::CleanUpSessionsOSSv2()
 #if COMMONUSER_OSSV1
 void UCommonSessionSubsystem::OnFindSessionsComplete(bool bWasSuccessful)
 {
-	UE_LOG(LogCommonSession, Log, TEXT("OnFindSessionsComplete(bWasSuccessful: %s)"), bWasSuccessful ? TEXT("true") : TEXT("false"));
+	UE_LOGF(LogCommonSession, Log, "OnFindSessionsComplete(bWasSuccessful: %ls)", bWasSuccessful ? TEXT("true") : TEXT("false"));
 
 	if (!SearchSettings.IsValid())
 	{
@@ -1108,13 +1108,13 @@ void UCommonSessionSubsystem::OnFindSessionsComplete(bool bWasSuccessful)
 	FCommonOnlineSearchSettingsOSSv1& SearchSettingsV1 = *StaticCastSharedPtr<FCommonOnlineSearchSettingsOSSv1>(SearchSettings);
 	if (SearchSettingsV1.SearchState == EOnlineAsyncTaskState::InProgress)
 	{
-		UE_LOG(LogCommonSession, Error, TEXT("OnFindSessionsComplete called when search is still in progress!"));
+		UE_LOGF(LogCommonSession, Error, "OnFindSessionsComplete called when search is still in progress!");
 		return;
 	}
 
 	if (!ensure(SearchSettingsV1.SearchRequest))
 	{
-		UE_LOG(LogCommonSession, Error, TEXT("OnFindSessionsComplete called with invalid search request object!"));
+		UE_LOGF(LogCommonSession, Error, "OnFindSessionsComplete called with invalid search request object!");
 		return;
 	}
 
@@ -1142,7 +1142,7 @@ void UCommonSessionSubsystem::OnFindSessionsComplete(bool bWasSuccessful)
 				OwningUserId = Result.Session.OwningUserId->ToString();
 			}
 
-			UE_LOG(LogCommonSession, Log, TEXT("\tFound session (SessionId: %s, UserId: %s, UserName: %s, NumOpenPrivConns: %d, NumOpenPubConns: %d, Ping: %d ms"),
+			UE_LOGF(LogCommonSession, Log, "\tFound session (SessionId: %ls, UserId: %ls, UserName: %ls, NumOpenPrivConns: %d, NumOpenPubConns: %d, Ping: %d ms",
 				*SessionId,
 				*OwningUserId,
 				*Result.Session.OwningUserName,
@@ -1184,14 +1184,14 @@ void UCommonSessionSubsystem::JoinSession(APlayerController* JoiningPlayer, UCom
 
 	if (Request == nullptr)
 	{
-		UE_LOG(LogCommonSession, Error, TEXT("JoinSession passed a null request"));
+		UE_LOGF(LogCommonSession, Error, "JoinSession passed a null request");
 		return;
 	}
 
 	ULocalPlayer* LocalPlayer = (JoiningPlayer != nullptr) ? JoiningPlayer->GetLocalPlayer() : nullptr;
 	if (LocalPlayer == nullptr)
 	{
-		UE_LOG(LogCommonSession, Error, TEXT("JoiningPlayer is invalid"));
+		UE_LOGF(LogCommonSession, Error, "JoiningPlayer is invalid");
 		return;
 	}
 
@@ -1367,7 +1367,7 @@ void UCommonSessionSubsystem::FinishJoinSession(EOnJoinSessionCompleteResult::Ty
 		}
 
 		//@TODO: Error handling
-		UE_LOG(LogCommonSession, Error, TEXT("FinishJoinSession(Failed with Result: %s)"), *ReturnReason.ToString());
+		UE_LOGF(LogCommonSession, Error, "FinishJoinSession(Failed with Result: %ls)", *ReturnReason.ToString());
 
 		// No FOnlineError to initialize from
 		FOnlineResultInformation JoinSessionResult;
@@ -1414,7 +1414,7 @@ void UCommonSessionSubsystem::JoinSessionInternalOSSv2(ULocalPlayer* LocalPlayer
 				else
 				{
 					//@TODO: Error handling
-					UE_LOG(LogCommonSession, Error, TEXT("JoinLobby Failed with Result: %s"), *ToLogString(JoinResult.GetErrorValue()));
+					UE_LOGF(LogCommonSession, Error, "JoinLobby Failed with Result: %ls", *ToLogString(JoinResult.GetErrorValue()));
 				}
 			});
 	}
@@ -1443,7 +1443,7 @@ void UCommonSessionSubsystem::JoinSessionInternalOSSv2(ULocalPlayer* LocalPlayer
 		 		else
 		 		{
 		 			//@TODO: Error handling
-		 			UE_LOG(LogCommonSession, Error, TEXT("JoinLobby Failed with Result: %s"), *ToLogString(JoinResult.GetErrorValue()));
+		 			UE_LOGF(LogCommonSession, Error, "JoinLobby Failed with Result: %ls", *ToLogString(JoinResult.GetErrorValue()));
 		 		}
 		 	});
 	}
@@ -1474,7 +1474,7 @@ void UCommonSessionSubsystem::OnSessionJoinRequested(const UE::Online::FUISessio
 	}
 	else
 	{
-		UE_LOG(LogCommonSession, Error, TEXT("OnJoinSessionRequested: Failed to get account by local user id %s"), *UE::Online::ToLogString(EventParams.LocalAccountId));
+		UE_LOGF(LogCommonSession, Error, "OnJoinSessionRequested: Failed to get account by local user id %ls", *UE::Online::ToLogString(EventParams.LocalAccountId));
 	}
 }
 
@@ -1503,7 +1503,7 @@ void UCommonSessionSubsystem::OnLobbyJoinRequested(const UE::Online::FUILobbyJoi
 	}
 	else
 	{
-		UE_LOG(LogCommonSession, Error, TEXT("OnJoinLobbyRequested: Failed to get account by local user id %s"), *UE::Online::ToLogString(EventParams.LocalAccountId));
+		UE_LOGF(LogCommonSession, Error, "OnJoinLobbyRequested: Failed to get account by local user id %ls", *UE::Online::ToLogString(EventParams.LocalAccountId));
 	}
 }
 
@@ -1552,7 +1552,7 @@ void UCommonSessionSubsystem::InternalTravelToSession(const FName SessionName)
 	if (PlayerController == nullptr)
 	{
 		FText ReturnReason = NSLOCTEXT("NetworkErrors", "InvalidPlayerController", "Invalid Player Controller");
-		UE_LOG(LogCommonSession, Error, TEXT("InternalTravelToSession(Failed due to %s)"), *ReturnReason.ToString());
+		UE_LOGF(LogCommonSession, Error, "InternalTravelToSession(Failed due to %ls)", *ReturnReason.ToString());
 		return;
 	}
 
@@ -1568,7 +1568,7 @@ void UCommonSessionSubsystem::InternalTravelToSession(const FName SessionName)
 	if (!Sessions->GetResolvedConnectString(SessionName, URL))
 	{
 		FText FailReason = NSLOCTEXT("NetworkErrors", "TravelSessionFailed", "Travel to Session failed.");
-		UE_LOG(LogCommonSession, Error, TEXT("InternalTravelToSession(%s)"), *FailReason.ToString());
+		UE_LOGF(LogCommonSession, Error, "InternalTravelToSession(%ls)", *FailReason.ToString());
 		return;
 	}
 #else
@@ -1659,7 +1659,7 @@ void UCommonSessionSubsystem::CreateHostReservationBeacon()
 	if (!BeaconHostListener->InitHost())
 	{
 		// PIE/Listen Server 下 Beacon 常初始化失败，不断言，直接跳过 Beacon 流程
-		UE_LOG(LogCommonSession, Warning, TEXT("CreateHostReservationBeacon: InitHost failed (e.g. PIE), continuing without beacon."));
+		UE_LOGF(LogCommonSession, Warning, "CreateHostReservationBeacon: InitHost failed (e.g. PIE), continuing without beacon.");
 		BeaconHostListener->Destroy();
 		BeaconHostListener = nullptr;
 		return;
@@ -1704,7 +1704,7 @@ void UCommonSessionSubsystem::DestroyHostReservationBeacon()
 #if COMMONUSER_OSSV1
 void UCommonSessionSubsystem::HandleSessionFailure(const FUniqueNetId& NetId, ESessionFailure::Type FailureType)
 {
-	UE_LOG(LogCommonSession, Warning, TEXT("UCommonSessionSubsystem::HandleSessionFailure(NetId: %s, FailureType: %s)"), *NetId.ToDebugString(), LexToString(FailureType));
+	UE_LOGF(LogCommonSession, Warning, "UCommonSessionSubsystem::HandleSessionFailure(NetId: %ls, FailureType: %ls)", *NetId.ToDebugString(), LexToString(FailureType));
 	
 	//@TODO: Probably need to do a bit more...
 }
@@ -1741,7 +1741,7 @@ void UCommonSessionSubsystem::TravelLocalSessionFailure(UWorld* World, ETravelFa
 		return;
 	}
 
-	UE_LOG(LogCommonSession, Warning, TEXT("TravelLocalSessionFailure(World: %s, FailureType: %s, ReasonString: %s)"),
+	UE_LOGF(LogCommonSession, Warning, "TravelLocalSessionFailure(World: %ls, FailureType: %ls, ReasonString: %ls)",
 		*GetPathNameSafe(World),
 		ETravelFailure::ToString(FailureType),
 		*ReasonString);

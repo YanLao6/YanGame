@@ -87,7 +87,7 @@ void UYanGameplayCueManager::LoadAlwaysLoadedCues()
 		}
 		else
 		{
-			UE_LOG(LogModularGameplayAbilities, Warning, TEXT("常驻 Cue 标签列表含无效标签 %s"), *CueTagName.ToString());
+			UE_LOGF(LogModularGameplayAbilities, Warning, "常驻 Cue 标签列表含无效标签 %ls", *CueTagName.ToString());
 		}
 	}
 }
@@ -128,35 +128,35 @@ void UYanGameplayCueManager::DumpGameplayCues(const TArray<FString>& Args)
 	UYanGameplayCueManager* CueManager = Get();
 	if (!CueManager)
 	{
-		UE_LOG(LogModularGameplayAbilities, Error, TEXT("DumpGameplayCues 失败：未找到 UYanGameplayCueManager"));
+		UE_LOGF(LogModularGameplayAbilities, Error, "DumpGameplayCues 失败：未找到 UYanGameplayCueManager");
 		return;
 	}
 
 	const bool bIncludeRefs = Args.Contains(TEXT("Refs"));
 
-	UE_LOG(LogModularGameplayAbilities, Log, TEXT("=========== 常驻 GameplayCue ==========="));
+	UE_LOGF(LogModularGameplayAbilities, Log, "=========== 常驻 GameplayCue ===========");
 	for (UClass* CueClass : CueManager->AlwaysLoadedCues)
 	{
-		UE_LOG(LogModularGameplayAbilities, Log, TEXT("  %s"), *GetPathNameSafe(CueClass));
+		UE_LOGF(LogModularGameplayAbilities, Log, "  %ls", *GetPathNameSafe(CueClass));
 	}
 
-	UE_LOG(LogModularGameplayAbilities, Log, TEXT("=========== 预载 GameplayCue ==========="));
+	UE_LOGF(LogModularGameplayAbilities, Log, "=========== 预载 GameplayCue ===========");
 	for (UClass* CueClass : CueManager->PreloadedCues)
 	{
 		const TSet<FObjectKey>* ReferencerSet = CueManager->PreloadedCueReferencers.Find(CueClass);
 		const int32             NumRefs       = ReferencerSet ? ReferencerSet->Num() : 0;
-		UE_LOG(LogModularGameplayAbilities, Log, TEXT("  %s (%d 个引用)"), *GetPathNameSafe(CueClass), NumRefs);
+		UE_LOGF(LogModularGameplayAbilities, Log, "  %ls (%d 个引用)", *GetPathNameSafe(CueClass), NumRefs);
 
 		if (bIncludeRefs && ReferencerSet)
 		{
 			for (const FObjectKey& Ref : *ReferencerSet)
 			{
-				UE_LOG(LogModularGameplayAbilities, Log, TEXT("    ^- %s"), *GetPathNameSafe(Ref.ResolveObjectPtr()));
+				UE_LOGF(LogModularGameplayAbilities, Log, "    ^- %ls", *GetPathNameSafe(Ref.ResolveObjectPtr()));
 			}
 		}
 	}
 
-	UE_LOG(LogModularGameplayAbilities, Log, TEXT("=========== 按需加载的 GameplayCue ==========="));
+	UE_LOGF(LogModularGameplayAbilities, Log, "=========== 按需加载的 GameplayCue ===========");
 	int32 NumMissingCuesLoaded = 0;
 	if (CueManager->RuntimeGameplayCueObjectLibrary.CueSet)
 	{
@@ -167,16 +167,16 @@ void UYanGameplayCueManager::DumpGameplayCues(const TArray<FString>& Args)
 				&& !CueManager->PreloadedCues.Contains(CueData.LoadedGameplayCueClass))
 			{
 				++NumMissingCuesLoaded;
-				UE_LOG(LogModularGameplayAbilities, Log, TEXT("  %s"), *CueData.LoadedGameplayCueClass->GetPathName());
+				UE_LOGF(LogModularGameplayAbilities, Log, "  %ls", *CueData.LoadedGameplayCueClass->GetPathName());
 			}
 		}
 	}
 
-	UE_LOG(LogModularGameplayAbilities, Log, TEXT("=========== 汇总 ==========="));
-	UE_LOG(LogModularGameplayAbilities, Log, TEXT("  ... 常驻 %d 个"), CueManager->AlwaysLoadedCues.Num());
-	UE_LOG(LogModularGameplayAbilities, Log, TEXT("  ... 预载 %d 个"), CueManager->PreloadedCues.Num());
-	UE_LOG(LogModularGameplayAbilities, Log, TEXT("  ... 按需 %d 个"), NumMissingCuesLoaded);
-	UE_LOG(LogModularGameplayAbilities, Log, TEXT("  ... 合计 %d 个"), CueManager->AlwaysLoadedCues.Num() + CueManager->PreloadedCues.Num() + NumMissingCuesLoaded);
+	UE_LOGF(LogModularGameplayAbilities, Log, "=========== 汇总 ===========");
+	UE_LOGF(LogModularGameplayAbilities, Log, "  ... 常驻 %d 个", CueManager->AlwaysLoadedCues.Num());
+	UE_LOGF(LogModularGameplayAbilities, Log, "  ... 预载 %d 个", CueManager->PreloadedCues.Num());
+	UE_LOGF(LogModularGameplayAbilities, Log, "  ... 按需 %d 个", NumMissingCuesLoaded);
+	UE_LOGF(LogModularGameplayAbilities, Log, "  ... 合计 %d 个", CueManager->AlwaysLoadedCues.Num() + CueManager->PreloadedCues.Num() + NumMissingCuesLoaded);
 }
 
 void UYanGameplayCueManager::OnGameplayTagLoaded(const FGameplayTag& Tag)
@@ -242,7 +242,7 @@ void UYanGameplayCueManager::ProcessLoadedTags()
 
 	if (!RuntimeGameplayCueObjectLibrary.CueSet)
 	{
-		UE_LOG(LogModularGameplayAbilities, Warning, TEXT("处理已加载 Cue 标签时 RuntimeGameplayCueObjectLibrary.CueSet 为空，跳过"));
+		UE_LOGF(LogModularGameplayAbilities, Warning, "处理已加载 Cue 标签时 RuntimeGameplayCueObjectLibrary.CueSet 为空，跳过");
 		return;
 	}
 

@@ -89,7 +89,7 @@ bool UGameplayAbility_RangedWeapon::CanActivateAbility(const FGameplayAbilitySpe
 	{
 		if (GetWeaponInstance() == nullptr)
 		{
-			UE_LOG(LogModularGameplayAbilities, Error, TEXT("武器能力 %s 无法激活：没有关联的远程武器实例（当前装备实例为 %s，需要派生自 %s）"),
+			UE_LOGF(LogModularGameplayAbilities, Error, "武器能力 %ls 无法激活：没有关联的远程武器实例（当前装备实例为 %ls，需要派生自 %ls）",
 				*GetPathName(),
 				*GetPathNameSafe(GetAssociatedEquipment()),
 				*URangedWeaponInstance::StaticClass()->GetName());
@@ -487,7 +487,7 @@ void UGameplayAbility_RangedWeapon::OnTargetDataReadyCallback(const FGameplayAbi
 		}
 		else
 		{
-			UE_LOG(LogModularGameplayAbilities, Warning, TEXT("武器能力 %s 提交失败（命中数据有效性=%d）"), *GetPathName(), bIsTargetDataValid ? 1 : 0);
+			UE_LOGF(LogModularGameplayAbilities, Warning, "武器能力 %ls 提交失败（命中数据有效性=%d）", *GetPathName(), bIsTargetDataValid ? 1 : 0);
 			K2_EndAbility();
 		}
 	}

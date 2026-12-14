@@ -33,13 +33,7 @@ public:
 	 * 仅消费垂直于当前水平前向的横向分量（忽略后退），按 CarryAirControlRatio、MaxCarryTurnRateDegPerSec
 	 * 与 MaxTotalSteerAngleDegrees 钳制偏航，按 MaxPitchDegrees 钳制俯仰。
 	 */
-	static UE_API FVector ComputeSteeredCarryDirection(
-		const FVector& InitialDirection,
-		const FVector& CurrentDirection,
-		const FVector& MoveInputWorld,
-		const FRotator& ControlRotation,
-		const FWallDragCarryParams& Params,
-		float DeltaSeconds);
+	static UE_API FVector ComputeSteeredCarryDirection(const FVector& InitialDirection, const FVector& CurrentDirection, const FVector& MoveInputWorld, const FRotator& ControlRotation, const FWallDragCarryParams& Params, float DeltaSeconds);
 
 	//~Begin UBaseMovementMode Interface
 	UE_API virtual void GenerateMove_Implementation(const FMoverSimContext& SimContext, const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const override;

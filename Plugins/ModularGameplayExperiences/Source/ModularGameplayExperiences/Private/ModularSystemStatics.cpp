@@ -28,7 +28,7 @@ TSoftObjectPtr<UObject> UModularSystemStatics::GetTypedSoftObjectReferenceFromPr
 			}
 			else
 			{
-				UE_LOG(LogModularGameplayExperiences, Warning, TEXT("由 PrimaryAssetId (%s, %s) 取软引用：基类未加载，无法校验类型，返回空。"),
+				UE_LOGF(LogModularGameplayExperiences, Warning, "由 PrimaryAssetId (%ls, %ls) 取软引用：基类未加载，无法校验类型，返回空。",
 					*PrimaryAssetId.ToString(),
 					*GetPathNameSafe(*ExpectedAssetType));
 			}

@@ -91,7 +91,7 @@ void UWeaponInstance::ApplyAnimLayer()
 
 	LinkedAnimLayer = DesiredLayer;
 
-	UE_LOG(LogModularGameplayAbilities, Verbose, TEXT("WeaponInstance [%s]：动画层链接为 [%s]，装备状态 %d。"),
+	UE_LOGF(LogModularGameplayAbilities, Verbose, "WeaponInstance [%ls]：动画层链接为 [%ls]，装备状态 %d。",
 	       *GetName(), *GetNameSafe(DesiredLayer), IsEquipped() ? 1 : 0);
 }
 

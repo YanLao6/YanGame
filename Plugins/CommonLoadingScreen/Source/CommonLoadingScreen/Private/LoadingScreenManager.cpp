@@ -248,7 +248,7 @@ void ULoadingScreenManager::UpdateLoadingScreen()
 
 	if (bLogLoadingScreenStatus)
 	{
-		UE_LOG(LogLoadingScreen, Log, TEXT("Loading screen showing: %d. Reason: %s"), bCurrentlyShowingLoadingScreen ? 1 : 0, *DebugReasonForShowingOrHidingLoadingScreen);
+		UE_LOGF(LogLoadingScreen, Log, "Loading screen showing: %d. Reason: %ls", bCurrentlyShowingLoadingScreen ? 1 : 0, *DebugReasonForShowingOrHidingLoadingScreen);
 	}
 }
 
@@ -493,13 +493,13 @@ void ULoadingScreenManager::ShowLoadingScreen()
 
 	if (IsShowingInitialLoadingScreen())
 	{
-		UE_LOG(LogLoadingScreen, Log, TEXT("Showing loading screen when 'IsShowingInitialLoadingScreen()' is true."));
-		UE_LOG(LogLoadingScreen, Log, TEXT("%s"), *DebugReasonForShowingOrHidingLoadingScreen);
+		UE_LOGF(LogLoadingScreen, Log, "Showing loading screen when 'IsShowingInitialLoadingScreen()' is true.");
+		UE_LOGF(LogLoadingScreen, Log, "%ls", *DebugReasonForShowingOrHidingLoadingScreen);
 	}
 	else
 	{
-		UE_LOG(LogLoadingScreen, Log, TEXT("Showing loading screen when 'IsShowingInitialLoadingScreen()' is false."));
-		UE_LOG(LogLoadingScreen, Log, TEXT("%s"), *DebugReasonForShowingOrHidingLoadingScreen);
+		UE_LOGF(LogLoadingScreen, Log, "Showing loading screen when 'IsShowingInitialLoadingScreen()' is false.");
+		UE_LOGF(LogLoadingScreen, Log, "%ls", *DebugReasonForShowingOrHidingLoadingScreen);
 
 		UGameInstance* LocalGameInstance = GetGameInstance();
 
@@ -516,7 +516,7 @@ void ULoadingScreenManager::ShowLoadingScreen()
 		}
 		else
 		{
-			UE_LOG(LogLoadingScreen, Error, TEXT("Failed to load the loading screen widget %s, falling back to placeholder."), *Settings->LoadingScreenWidget.ToString());
+			UE_LOGF(LogLoadingScreen, Error, "Failed to load the loading screen widget %ls, falling back to placeholder.", *Settings->LoadingScreenWidget.ToString());
 			LoadingScreenWidget = SNew(SThrobber);
 		}
 
@@ -545,15 +545,15 @@ void ULoadingScreenManager::HideLoadingScreen()
 
 	if (IsShowingInitialLoadingScreen())
 	{
-		UE_LOG(LogLoadingScreen, Log, TEXT("Hiding loading screen when 'IsShowingInitialLoadingScreen()' is true."));
-		UE_LOG(LogLoadingScreen, Log, TEXT("%s"), *DebugReasonForShowingOrHidingLoadingScreen);
+		UE_LOGF(LogLoadingScreen, Log, "Hiding loading screen when 'IsShowingInitialLoadingScreen()' is true.");
+		UE_LOGF(LogLoadingScreen, Log, "%ls", *DebugReasonForShowingOrHidingLoadingScreen);
 	}
 	else
 	{
-		UE_LOG(LogLoadingScreen, Log, TEXT("Hiding loading screen when 'IsShowingInitialLoadingScreen()' is false."));
-		UE_LOG(LogLoadingScreen, Log, TEXT("%s"), *DebugReasonForShowingOrHidingLoadingScreen);
+		UE_LOGF(LogLoadingScreen, Log, "Hiding loading screen when 'IsShowingInitialLoadingScreen()' is false.");
+		UE_LOGF(LogLoadingScreen, Log, "%ls", *DebugReasonForShowingOrHidingLoadingScreen);
 
-		UE_LOG(LogLoadingScreen, Log, TEXT("Garbage Collecting before dropping load screen"));
+		UE_LOGF(LogLoadingScreen, Log, "Garbage Collecting before dropping load screen");
 		GEngine->ForceGarbageCollection(true);
 
 		RemoveWidgetFromViewport();
@@ -567,7 +567,7 @@ void ULoadingScreenManager::HideLoadingScreen()
 	CSV_EVENT(LoadingScreen, TEXT("Hide"));
 
 	const double LoadingScreenDuration = FPlatformTime::Seconds() - TimeLoadingScreenShown;
-	UE_LOG(LogLoadingScreen, Log, TEXT("LoadingScreen was visible for %.2fs"), LoadingScreenDuration);
+	UE_LOGF(LogLoadingScreen, Log, "LoadingScreen was visible for %.2fs", LoadingScreenDuration);
 
 	bCurrentlyShowingLoadingScreen = false;
 }

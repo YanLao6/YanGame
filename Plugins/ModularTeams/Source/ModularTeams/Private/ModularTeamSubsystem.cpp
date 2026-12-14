@@ -247,7 +247,7 @@ void UModularTeamSubsystem::AddTeamTagStack(int32 TeamId, FGameplayTag Tag, int3
 {
 	auto FailureHandler = [&](const FString& ErrorMessage)
 	{
-		UE_LOG(LogModularTeams, Error, TEXT("AddTeamTagStack(TeamId: %d, Tag: %s, StackCount: %d) %s"), TeamId, *Tag.ToString(), StackCount, *ErrorMessage);
+		UE_LOGF(LogModularTeams, Error, "AddTeamTagStack(TeamId: %d, Tag: %ls, StackCount: %d) %ls", TeamId, *Tag.ToString(), StackCount, *ErrorMessage);
 	};
 
 	if (FModularTeamTrackingInfo* Entry = TeamMap.Find(TeamId))
@@ -278,7 +278,7 @@ void UModularTeamSubsystem::RemoveTeamTagStack(int32 TeamId, FGameplayTag Tag, i
 {
 	auto FailureHandler = [&](const FString& ErrorMessage)
 	{
-		UE_LOG(LogModularTeams, Error, TEXT("RemoveTeamTagStack(TeamId: %d, Tag: %s, StackCount: %d) %s"), TeamId, *Tag.ToString(), StackCount, *ErrorMessage);
+		UE_LOGF(LogModularTeams, Error, "RemoveTeamTagStack(TeamId: %d, Tag: %ls, StackCount: %d) %ls", TeamId, *Tag.ToString(), StackCount, *ErrorMessage);
 	};
 
 	if (FModularTeamTrackingInfo* Entry = TeamMap.Find(TeamId))
@@ -314,7 +314,7 @@ int32 UModularTeamSubsystem::GetTeamTagStackCount(int32 TeamId, FGameplayTag Tag
 		return PublicStackCount + PrivateStackCount;
 	}
 
-	UE_LOG(LogModularTeams, Verbose, TEXT("GetTeamTagStackCount(TeamId: %d, Tag: %s) failed because it was passed an unknown team id"), TeamId, *Tag.ToString());
+	UE_LOGF(LogModularTeams, Verbose, "GetTeamTagStackCount(TeamId: %d, Tag: %ls) failed because it was passed an unknown team id", TeamId, *Tag.ToString());
 	return 0;
 }
 

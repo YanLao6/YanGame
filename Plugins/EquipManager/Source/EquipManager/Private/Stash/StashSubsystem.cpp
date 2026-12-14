@@ -233,7 +233,7 @@ void UStashSubsystem::Flush()
 	if (!bLoaded)
 	{
 		// 读取未完成就写回，会把空仓库盖到玩家已有的存档上。
-		UE_LOG(LogModularGameplayAbilities, Warning, TEXT("仓库尚未读取完成，本次写盘被跳过以免覆盖已有存档。"));
+		UE_LOGF(LogModularGameplayAbilities, Warning, "仓库尚未读取完成，本次写盘被跳过以免覆盖已有存档。");
 		return;
 	}
 
@@ -244,7 +244,7 @@ void UStashSubsystem::Flush()
 		{
 			if (!bSuccess)
 			{
-				UE_LOG(LogModularGameplayAbilities, Warning, TEXT("仓库写盘失败。"));
+				UE_LOGF(LogModularGameplayAbilities, Warning, "仓库写盘失败。");
 			}
 		}));
 }

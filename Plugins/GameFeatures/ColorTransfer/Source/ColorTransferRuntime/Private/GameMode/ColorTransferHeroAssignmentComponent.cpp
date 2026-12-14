@@ -34,7 +34,7 @@ const UModularPawnData* UColorTransferHeroAssignmentComponent::ChooseHeroForCont
 		return *TeamHero;
 	}
 
-	UE_LOG(LogColorTransfer, Warning, TEXT("%s 所在队伍 %d 没有配置角色，退回默认分配"), *GetNameSafe(Controller), TeamId);
+	UE_LOGF(LogColorTransfer, Warning, "%ls 所在队伍 %d 没有配置角色，退回默认分配", *GetNameSafe(Controller), TeamId);
 	return Super::ChooseHeroForController(Controller);
 }
 

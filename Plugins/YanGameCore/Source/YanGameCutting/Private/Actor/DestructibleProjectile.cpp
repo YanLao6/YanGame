@@ -20,7 +20,7 @@ void ADestructibleProjectile::BeginPlay()
 	UGeometryCollectionComponent* Collection = GetGeometryCollectionComponent();
 	if (!Collection->bNotifyCollisions)
 	{
-		UE_LOG(LogDestructibleProjectile, Warning, TEXT("%s：Notify Collisions 未启用，无法收到 Chaos 撞击事件。"), *GetName());
+		UE_LOGF(LogDestructibleProjectile, Warning, "%ls：Notify Collisions 未启用，无法收到 Chaos 撞击事件。", *GetName());
 	}
 	Collection->OnChaosPhysicsCollision.AddUniqueDynamic(this, &ADestructibleProjectile::HandlePhysicsCollision);
 
@@ -43,7 +43,7 @@ void ADestructibleProjectile::Launch(FVector Direction, float Speed)
 	const FVector LaunchDirection = Direction.GetSafeNormal();
 	if (LaunchDirection.IsNearlyZero())
 	{
-		UE_LOG(LogDestructibleProjectile, Warning, TEXT("%s：发射方向为零，忽略 Launch。"), *GetName());
+		UE_LOGF(LogDestructibleProjectile, Warning, "%ls：发射方向为零，忽略 Launch。", *GetName());
 		return;
 	}
 

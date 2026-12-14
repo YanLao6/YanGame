@@ -23,7 +23,7 @@
 {																																						\
 	if (!ensure(IsInstantiated()))																														\
 	{																																					\
-		ABILITY_LOG(Error, TEXT("%s: " #FunctionName " cannot be called on a non-instanced ability. Check the instancing policy."), *GetPathName());	\
+		ABILITY_LOGF(Error, "%ls: " #FunctionName " cannot be called on a non-instanced ability. Check the instancing policy.", *GetPathName());	\
 		return ReturnValue;																																\
 	}																																					\
 }
@@ -202,7 +202,7 @@ void UModularGameplayAbility::SetCanBeCanceled(bool bCanBeCanceled)
 	// Exclusive_Replaceable 不允许阻止被取消。
 	if (!bCanBeCanceled && (ActivationGroup == EModularAbilityActivationGroup::Exclusive_Replaceable))
 	{
-		UE_LOG(LogModularGameplayAbilities, Error, TEXT("SetCanBeCanceled: Ability [%s] can not block canceling because its activation group is replaceable."), *GetName());
+		UE_LOGF(LogModularGameplayAbilities, Error, "SetCanBeCanceled: Ability [%ls] can not block canceling because its activation group is replaceable.", *GetName());
 		return;
 	}
 

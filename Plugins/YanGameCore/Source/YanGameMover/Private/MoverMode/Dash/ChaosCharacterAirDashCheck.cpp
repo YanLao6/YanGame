@@ -85,7 +85,7 @@ void UChaosCharacterAirDashCheck::Trigger_Implementation(const FSimulationTickPa
 {
 	if (!Simulation)
 	{
-		UE_LOG(LogChaosMover, Warning, TEXT("UChaosCharacterAirDashCheck 缺少 Simulation"));
+		UE_LOGF(LogChaosMover, Warning, "UChaosCharacterAirDashCheck 缺少 Simulation");
 		return;
 	}
 

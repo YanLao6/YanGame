@@ -60,7 +60,7 @@ namespace LoadoutResolver
 
 		if (Definitions.IsEmpty())
 		{
-			UE_LOG(LogModularGameplayAbilities, Warning, TEXT("配装决议未拿到任何配装资产，本局不发放任何物品。"));
+			UE_LOGF(LogModularGameplayAbilities, Warning, "配装决议未拿到任何配装资产，本局不发放任何物品。");
 			return Result;
 		}
 
@@ -108,26 +108,26 @@ namespace LoadoutResolver
 		{
 			if (!IsSlotOverridable(Definitions, RequestEntry.SlotIndex))
 			{
-				UE_LOG(LogModularGameplayAbilities, Warning, TEXT("配装决议：槽位 %d 不允许覆盖，该条请求被丢弃。"), RequestEntry.SlotIndex);
+				UE_LOGF(LogModularGameplayAbilities, Warning, "配装决议：槽位 %d 不允许覆盖，该条请求被丢弃。", RequestEntry.SlotIndex);
 				continue;
 			}
 
 			if (!IsItemAllowed(Definitions, RequestEntry.ItemId))
 			{
-				UE_LOG(LogModularGameplayAbilities, Warning, TEXT("配装决议：物品 [%s] 不在本模式的准入名单内，该条请求被丢弃。"), *RequestEntry.ItemId.ToString());
+				UE_LOGF(LogModularGameplayAbilities, Warning, "配装决议：物品 [%ls] 不在本模式的准入名单内，该条请求被丢弃。", *RequestEntry.ItemId.ToString());
 				continue;
 			}
 
 			if (Catalog == nullptr)
 			{
-				UE_LOG(LogModularGameplayAbilities, Warning, TEXT("配装决议：没有物品目录，无法解析标识 [%s]。"), *RequestEntry.ItemId.ToString());
+				UE_LOGF(LogModularGameplayAbilities, Warning, "配装决议：没有物品目录，无法解析标识 [%ls]。", *RequestEntry.ItemId.ToString());
 				continue;
 			}
 
 			const TSoftClassPtr<UInventoryItemDefinition> ItemDefinition = Catalog->FindItemDefinition(RequestEntry.ItemId);
 			if (ItemDefinition.IsNull())
 			{
-				UE_LOG(LogModularGameplayAbilities, Warning, TEXT("配装决议：标识 [%s] 未在物品目录中登记，该条请求被丢弃。"), *RequestEntry.ItemId.ToString());
+				UE_LOGF(LogModularGameplayAbilities, Warning, "配装决议：标识 [%ls] 未在物品目录中登记，该条请求被丢弃。", *RequestEntry.ItemId.ToString());
 				continue;
 			}
 
@@ -136,7 +136,7 @@ namespace LoadoutResolver
 			OverriddenSlots.Add(RequestEntry.SlotIndex, &bSlotAlreadyOverridden);
 			if (bSlotAlreadyOverridden)
 			{
-				UE_LOG(LogModularGameplayAbilities, Warning, TEXT("配装决议：槽位 %d 被重复请求，后一条被丢弃。"), RequestEntry.SlotIndex);
+				UE_LOGF(LogModularGameplayAbilities, Warning, "配装决议：槽位 %d 被重复请求，后一条被丢弃。", RequestEntry.SlotIndex);
 				continue;
 			}
 

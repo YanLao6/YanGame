@@ -27,7 +27,7 @@ namespace ColorPigmentEffects
 		const TSubclassOf<UGameplayEffect> LoadedClass = UModularAssetManager::GetSubclass(EffectClass);
 		if (!LoadedClass)
 		{
-			UE_LOG(LogColorTransfer, Error, TEXT("颜料 GE 未配置或加载失败：%s，检查 UColorTransferGameData"), *EffectClass.ToString());
+			UE_LOGF(LogColorTransfer, Error, "颜料 GE 未配置或加载失败：%ls，检查 UColorTransferGameData", *EffectClass.ToString());
 			return FActiveGameplayEffectHandle();
 		}
 

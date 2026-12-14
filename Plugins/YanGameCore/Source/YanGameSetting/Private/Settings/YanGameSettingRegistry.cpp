@@ -115,7 +115,7 @@ static void DumpSettingRecursive(UGameSetting* Setting, int32 Depth)
 		StateText = TEXT(" [已禁用]");
 	}
 
-	UE_LOG(LogYanGameSettingRegistry, Display, TEXT("%s%s (%s)%s%s"),
+	UE_LOGF(LogYanGameSettingRegistry, Display, "%ls%ls (%ls)%ls%ls",
 		*Indent, *Setting->GetDisplayName().ToString(), *Setting->GetDevName().ToString(), *ValueText, *StateText);
 
 	for (UGameSetting* Child : Setting->GetChildSettings())
@@ -126,7 +126,7 @@ static void DumpSettingRecursive(UGameSetting* Setting, int32 Depth)
 
 void UYanGameSettingRegistry::DumpSettings()
 {
-	UE_LOG(LogYanGameSettingRegistry, Display, TEXT("===== 设置树 (初始化完成: %s) ====="), IsFinishedInitializing() ? TEXT("是") : TEXT("否"));
+	UE_LOGF(LogYanGameSettingRegistry, Display, "===== 设置树 (初始化完成: %ls) =====", IsFinishedInitializing() ? TEXT("是") : TEXT("否"));
 
 	for (UGameSetting* Setting : TopLevelSettings)
 	{
@@ -150,7 +150,7 @@ static FAutoConsoleCommandWithWorld GDumpYanSettingsCmd(
 			}
 			else
 			{
-				UE_LOG(LogYanGameSettingRegistry, Warning, TEXT("未找到本地玩家"));
+				UE_LOGF(LogYanGameSettingRegistry, Warning, "未找到本地玩家");
 			}
 		}));
 

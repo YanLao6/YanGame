@@ -70,7 +70,7 @@ void UYanContextEffectsFunctionLibrary::PlayEffectsFromLibraries(const FYanConte
 
 		if (!Library->IsLoaded())
 		{
-			UE_LOG(LogYanContextEffects, Verbose, TEXT("特效库 %s 尚未加载完成，丢弃事件 %s"),
+			UE_LOGF(LogYanContextEffects, Verbose, "特效库 %ls 尚未加载完成，丢弃事件 %ls",
 				*Library->GetName(), *Request.EffectTag.ToString());
 			continue;
 		}

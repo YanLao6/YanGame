@@ -22,7 +22,7 @@ const UInputAction* UModularInputConfig::FindNativeInputActionForTag(const FGame
 
 	if (bLogNotFound)
 	{
-		UE_LOG(LogModularGameplayData, Error, TEXT("Can't find NativeInputAction for InputTag [%s] on InputConfig [%s]."), *InputGameplayTag.ToString(), *GetNameSafe(this));
+		UE_LOGF(LogModularGameplayData, Error, "Can't find NativeInputAction for InputTag [%ls] on InputConfig [%ls].", *InputGameplayTag.ToString(), *GetNameSafe(this));
 	}
 
 	return nullptr;
@@ -40,7 +40,7 @@ const UInputAction* UModularInputConfig::FindAbilityInputActionForTag(const FGam
 
 	if (bLogNotFound)
 	{
-		UE_LOG(LogModularGameplayData, Error, TEXT("Can't find AbilityInputAction for InputTag [%s] on InputConfig [%s]."), *InputGameplayTag.ToString(), *GetNameSafe(this));
+		UE_LOGF(LogModularGameplayData, Error, "Can't find AbilityInputAction for InputTag [%ls] on InputConfig [%ls].", *InputGameplayTag.ToString(), *GetNameSafe(this));
 	}
 
 	return nullptr;

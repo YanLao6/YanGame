@@ -93,7 +93,7 @@ void UAimAssistTargetManagerComponent::GetVisibleTargets(const FAimAssistFilter&
 	
 	if (!PC)
 	{
-		UE_LOG(LogAimAssist, Error, TEXT("Invalid player controller passed to GetVisibleTargets!"));
+		UE_LOGF(LogAimAssist, Error, "Invalid player controller passed to GetVisibleTargets!");
 		return;
 	}
 
@@ -101,7 +101,7 @@ void UAimAssistTargetManagerComponent::GetVisibleTargets(const FAimAssistFilter&
 
 	if (!OwnerPawn)
 	{
-		UE_LOG(LogAimAssist, Error, TEXT("Could not find a valid pawn for aim assist!"));
+		UE_LOGF(LogAimAssist, Error, "Could not find a valid pawn for aim assist!");
 		return;	
 	}
 	
@@ -423,7 +423,7 @@ void UAimAssistTargetManagerComponent::DetermineTargetVisibility(FYanAimAssistTa
 			}
 			else
 			{
-				UE_LOG(LogAimAssist, Warning, TEXT("UAimAssistTargetManagerComponent::DetermineTargetVisibility() - Failed to find async visibility trace data!"));
+				UE_LOGF(LogAimAssist, Warning, "UAimAssistTargetManagerComponent::DetermineTargetVisibility() - Failed to find async visibility trace data!");
 				Target.bIsVisible = false;
 			}
 

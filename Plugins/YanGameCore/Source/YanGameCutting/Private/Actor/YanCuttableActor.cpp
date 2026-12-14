@@ -47,7 +47,7 @@ void AYanCuttableActor::InitializeFromStaticMesh(UStaticMesh* StaticMesh)
 	if (!FGeometryCollectionEngineConversion::AppendStaticMesh(StaticMesh, SrcMaterials, FTransform::Identity,
 		NewCollection, /*bReindexMaterials=*/true, /*bAddInternalMaterials=*/false))
 	{
-		UE_LOG(LogTemp, Warning, TEXT("%s：无法从静态网格 %s 构建切割用 Geometry Collection。"), *GetName(), *StaticMesh->GetName());
+		UE_LOGF(LogTemp, Warning, "%ls：无法从静态网格 %ls 构建切割用 Geometry Collection。", *GetName(), *StaticMesh->GetName());
 		return;
 	}
 

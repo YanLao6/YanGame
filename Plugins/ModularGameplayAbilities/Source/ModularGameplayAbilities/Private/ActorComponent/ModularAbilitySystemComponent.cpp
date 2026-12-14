@@ -119,7 +119,7 @@ void UModularAbilitySystemComponent::CancelAbilitiesByFunc(TShouldCancelAbilityF
 				}
 				else
 				{
-					UE_LOG(LogModularGameplayAbilities, Error, TEXT("CancelAbilitiesByFunc: Can't cancel ability [%s] because CanBeCanceled is false."), *ModularAbilityInstance->GetName());
+					UE_LOGF(LogModularGameplayAbilities, Error, "CancelAbilitiesByFunc: Can't cancel ability [%ls] because CanBeCanceled is false.", *ModularAbilityInstance->GetName());
 				}
 			}
 		}
@@ -509,7 +509,7 @@ void UModularAbilitySystemComponent::AddAbilityToActivationGroup(EModularAbility
 	                                 + ActivationGroupCounts[StaticCast<uint8>(EModularAbilityActivationGroup::Exclusive_Blocking)];
 		!ensure(ExclusiveCount <= 1))
 	{
-		UE_LOG(LogModularGameplayAbilities, Error, TEXT("AddAbilityToActivationGroup: Multiple exclusive abilities are running."));
+		UE_LOGF(LogModularGameplayAbilities, Error, "AddAbilityToActivationGroup: Multiple exclusive abilities are running.");
 	}
 }
 
@@ -536,7 +536,7 @@ void UModularAbilitySystemComponent::AddDynamicTagGameplayEffect(const FGameplay
 	const TSubclassOf<UGameplayEffect> DynamicTagGE = UModularAssetManager::GetSubclass(UModularAbilityData::Get().DynamicTagGameplayEffect);
 	if (!DynamicTagGE)
 	{
-		UE_LOG(LogModularGameplayAbilities, Warning, TEXT("AddDynamicTagGameplayEffect: Unable to find DynamicTagGameplayEffect [%s]."), *UModularAbilityData::Get().DynamicTagGameplayEffect.GetAssetName());
+		UE_LOGF(LogModularGameplayAbilities, Warning, "AddDynamicTagGameplayEffect: Unable to find DynamicTagGameplayEffect [%ls].", *UModularAbilityData::Get().DynamicTagGameplayEffect.GetAssetName());
 		return;
 	}
 
@@ -545,7 +545,7 @@ void UModularAbilitySystemComponent::AddDynamicTagGameplayEffect(const FGameplay
 
 	if (!Spec)
 	{
-		UE_LOG(LogModularGameplayAbilities, Warning, TEXT("AddDynamicTagGameplayEffect: Unable to make outgoing spec for [%s]."), *GetNameSafe(DynamicTagGE));
+		UE_LOGF(LogModularGameplayAbilities, Warning, "AddDynamicTagGameplayEffect: Unable to make outgoing spec for [%ls].", *GetNameSafe(DynamicTagGE));
 		return;
 	}
 
@@ -559,7 +559,7 @@ void UModularAbilitySystemComponent::RemoveDynamicTagGameplayEffect(const FGamep
 	const TSubclassOf<UGameplayEffect> DynamicTagGE = UModularAssetManager::GetSubclass(UModularAbilityData::Get().DynamicTagGameplayEffect);
 	if (!DynamicTagGE)
 	{
-		UE_LOG(LogModularGameplayAbilities, Warning, TEXT("RemoveDynamicTagGameplayEffect: Unable to find gameplay effect [%s]."), *UModularAbilityData::Get().DynamicTagGameplayEffect.GetAssetName());
+		UE_LOGF(LogModularGameplayAbilities, Warning, "RemoveDynamicTagGameplayEffect: Unable to find gameplay effect [%ls].", *UModularAbilityData::Get().DynamicTagGameplayEffect.GetAssetName());
 		return;
 	}
 

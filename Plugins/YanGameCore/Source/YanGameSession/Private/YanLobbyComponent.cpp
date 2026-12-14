@@ -79,7 +79,7 @@ void UYanLobbyComponent::RequestStartMatch()
 {
 	if (!HasAuthority())
 	{
-		UE_LOG(LogYanLobby, Warning, TEXT("非 Authority 请求开局，已忽略。开局只能由房主发起。"));
+		UE_LOGF(LogYanLobby, Warning, "非 Authority 请求开局，已忽略。开局只能由房主发起。");
 		return;
 	}
 
@@ -124,7 +124,7 @@ void UYanLobbyComponent::EvaluateAutoStart()
 		}
 	}
 
-	UE_LOG(LogYanLobby, Log, TEXT("全员已准备，自动开局。"));
+	UE_LOGF(LogYanLobby, Log, "全员已准备，自动开局。");
 	StartMatchTravel();
 }
 
@@ -140,9 +140,9 @@ void UYanLobbyComponent::StartMatchTravel()
 	FString URL = MatchRequest ? MatchRequest->ConstructTravelURL() : FString();
 	if (URL.IsEmpty())
 	{
-		UE_LOG(LogYanLobby,
+		UE_LOGF(LogYanLobby,
 		       Warning,
-		       TEXT("对局请求 [%s] 未能构造有效的切图 URL，请检查其 MapID 是否为已注册的主资产。"),
+		       "对局请求 [%ls] 未能构造有效的切图 URL，请检查其 MapID 是否为已注册的主资产。",
 		       MatchRequest ? *MatchRequest->ModeNameForAdvertisement : TEXT("None"));
 		return;
 	}
@@ -170,7 +170,7 @@ void UYanLobbyComponent::StartMatchTravel()
 
 	bMatchTravelStarted = true;
 
-	UE_LOG(LogYanLobby, Log, TEXT("开局，切换到对局关卡 [%s]。"), *URL);
+	UE_LOGF(LogYanLobby, Log, "开局，切换到对局关卡 [%ls]。", *URL);
 
 	World->ServerTravel(URL);
 }

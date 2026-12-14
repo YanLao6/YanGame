@@ -207,7 +207,7 @@ void UGameFeatureAction_AddAbilities::AddActorAbilities(AActor* Actor, const FGa
 	}
 	else
 	{
-		UE_LOG(LogGameFeatures, Error, TEXT("Failed to find/add an ability component to '%s'. Abilities will not be granted."), *Actor->GetPathName());
+		UE_LOGF(LogGameFeatures, Error, "Failed to find/add an ability component to '%ls'. Abilities will not be granted.", *Actor->GetPathName());
 	}
 }
 

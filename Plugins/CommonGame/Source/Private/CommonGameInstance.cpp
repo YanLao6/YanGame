@@ -38,7 +38,7 @@ void UCommonGameInstance::HandlePrivilegeChanged(const UCommonUserInfo* UserInfo
 	// By default show errors and disconnect if play privilege for first player is lost
 	if (Privilege == ECommonUserPrivilege::CanPlay && OldAvailability == ECommonUserAvailability::NowAvailable && NewAvailability != ECommonUserAvailability::NowAvailable)
 	{
-		UE_LOG(LogCommonGame, Error, TEXT("HandlePrivilegeChanged: Player %d no longer has permission to play the game!"), UserInfo->LocalPlayerIndex);
+		UE_LOGF(LogCommonGame, Error, "HandlePrivilegeChanged: Player %d no longer has permission to play the game!", UserInfo->LocalPlayerIndex);
 		// TODO: Games can do something specific in subclass
 		// ReturnToMainMenu();
 	}
@@ -56,7 +56,7 @@ int32 UCommonGameInstance::AddLocalPlayer(ULocalPlayer* NewPlayer, FPlatformUser
 	{
 		if (!PrimaryPlayer.IsValid())
 		{
-			UE_LOG(LogCommonGame, Log, TEXT("AddLocalPlayer: Set %s to Primary Player"), *NewPlayer->GetName());
+			UE_LOGF(LogCommonGame, Log, "AddLocalPlayer: Set %ls to Primary Player", *NewPlayer->GetName());
 			PrimaryPlayer = NewPlayer;
 		}
 		
@@ -72,7 +72,7 @@ bool UCommonGameInstance::RemoveLocalPlayer(ULocalPlayer* ExistingPlayer)
 	{
 		//TODO: do we want to fall back to another player?
 		PrimaryPlayer.Reset();
-		UE_LOG(LogCommonGame, Log, TEXT("RemoveLocalPlayer: Unsetting Primary Player from %s"), *ExistingPlayer->GetName());
+		UE_LOGF(LogCommonGame, Log, "RemoveLocalPlayer: Unsetting Primary Player from %ls", *ExistingPlayer->GetName());
 	}
 	GetSubsystem<UGameUIManagerSubsystem>()->NotifyPlayerDestroyed(Cast<UCommonLocalPlayer>(ExistingPlayer));
 
@@ -142,7 +142,7 @@ void UCommonGameInstance::OnDestroySessionRequested(const FPlatformUserId& Platf
 {
 	// When a session destroy is requested, please make sure that your project is in the right state to destroy the session and transition out of it
 
-	UE_LOG(LogCommonGame, Verbose, TEXT("[%hs] PlatformUserId:%d, SessionName: %s)"), __FUNCTION__, PlatformUserId.GetInternalId(), *SessionName.ToString());
+	UE_LOGF(LogCommonGame, Verbose, "[%s] PlatformUserId:%d, SessionName: %ls)", __FUNCTION__, PlatformUserId.GetInternalId(), *SessionName.ToString());
 
 	ReturnToMainMenu();
 }

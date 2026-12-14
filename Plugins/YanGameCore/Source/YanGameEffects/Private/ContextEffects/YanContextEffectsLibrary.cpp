@@ -156,5 +156,5 @@ void UYanContextEffectsLibrary::ResolveLoadedEffects()
 
 	bLoaded = true;
 
-	UE_LOG(LogYanContextEffects, Verbose, TEXT("特效库 %s 加载完成，共 %d 条条目"), *GetName(), LoadedEffects.Num());
+	UE_LOGF(LogYanContextEffects, Verbose, "特效库 %ls 加载完成，共 %d 条条目", *GetName(), LoadedEffects.Num());
 }

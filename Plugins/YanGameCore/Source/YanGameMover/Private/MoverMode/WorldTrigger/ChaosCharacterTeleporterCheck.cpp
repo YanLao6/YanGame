@@ -162,7 +162,7 @@ void UChaosCharacterTeleporterCheck::Trigger_Implementation(const FSimulationTic
 {
 	if (!Simulation)
 	{
-		UE_LOG(LogChaosMover, Warning, TEXT("UChaosCharacterTeleporterCheck 缺少 Simulation"));
+		UE_LOGF(LogChaosMover, Warning, "UChaosCharacterTeleporterCheck 缺少 Simulation");
 		return;
 	}
 

@@ -130,7 +130,7 @@ void UYanSimulatedInputWidget::InputKeyValue(const FVector& Value)
 	}
 	else
 	{
-		UE_LOG(LogTemp, Error, TEXT("'%s' is attempting to simulate input but has no player input!"), *GetNameSafe(this));
+		UE_LOGF(LogTemp, Error, "'%ls' is attempting to simulate input but has no player input!", *GetNameSafe(this));
 	}
 }
 

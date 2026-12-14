@@ -36,7 +36,7 @@ UPawnDataFragmentState* UPawnDataFragment_AddComponents::Apply(const FPawnDataFr
 		UClass* ComponentClass = Entry.ComponentClass.LoadSynchronous();
 		if (!ComponentClass)
 		{
-			UE_LOG(LogModularGameplayData, Error, TEXT("Add Components Fragment 上的组件类无法加载，目标 [%s]。"), *GetNameSafe(Target));
+			UE_LOGF(LogModularGameplayData, Error, "Add Components Fragment 上的组件类无法加载，目标 [%ls]。", *GetNameSafe(Target));
 			continue;
 		}
 

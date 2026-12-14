@@ -63,7 +63,7 @@ void UPrimaryGameLayout::SetIsDormant(bool InDormant)
 		const TCHAR* OldDormancyStr = bIsDormant ? TEXT("Dormant") : TEXT("Not-Dormant");
 		const TCHAR* NewDormancyStr = InDormant ? TEXT("Dormant") : TEXT("Not-Dormant");
 		const TCHAR* PrimaryPlayerStr = LP && LP->IsPrimaryPlayer() ? TEXT("[Primary]") : TEXT("[Non-Primary]");
-		UE_LOG(LogCommonGame, Display, TEXT("%s PrimaryGameLayout Dormancy changed for [%d] from [%s] to [%s]"), PrimaryPlayerStr, PlayerId, OldDormancyStr, NewDormancyStr);
+		UE_LOGF(LogCommonGame, Display, "%ls PrimaryGameLayout Dormancy changed for [%d] from [%ls] to [%ls]", PrimaryPlayerStr, PlayerId, OldDormancyStr, NewDormancyStr);
 
 		bIsDormant = InDormant;
 		OnIsDormantChanged();

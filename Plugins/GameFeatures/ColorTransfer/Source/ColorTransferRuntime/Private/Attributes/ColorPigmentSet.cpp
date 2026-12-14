@@ -130,7 +130,7 @@ bool UColorPigmentSet::PreGameplayEffectExecute(FGameplayEffectModCallbackData& 
 
 	if (IsPigmentAttribute(Data.EvaluatedData.Attribute))
 	{
-		UE_LOG(LogColorTransfer, Warning, TEXT("%s 直接修改了颜色属性 %s，已拒绝；颜料须经 UColorTransferGameData 中的颜料 GE 改写 meta 属性"),
+		UE_LOGF(LogColorTransfer, Warning, "%ls 直接修改了颜色属性 %ls，已拒绝；颜料须经 UColorTransferGameData 中的颜料 GE 改写 meta 属性",
 			*GetNameSafe(Data.EffectSpec.Def), *Data.EvaluatedData.Attribute.GetName());
 		return false;
 	}

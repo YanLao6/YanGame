@@ -69,7 +69,7 @@ bool UYanGASCheatExtension::FindAttribute(UAbilitySystemComponent* AbilitySystem
 
 void UYanGASCheatExtension::Report(const FString& Message) const
 {
-	UE_LOG(LogYanGASDebug, Display, TEXT("%s"), *Message);
+	UE_LOGF(LogYanGASDebug, Display, "%ls", *Message);
 	if (GEngine)
 	{
 		GEngine->AddOnScreenDebugMessage(INDEX_NONE, 5.0f, FColor::Cyan, Message);

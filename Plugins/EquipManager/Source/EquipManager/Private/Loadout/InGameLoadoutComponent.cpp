@@ -37,7 +37,7 @@ void UInGameLoadoutComponent::AddLoadoutDefinition(TSoftObjectPtr<UInGameLoadout
 
 	if (bGranted)
 	{
-		UE_LOG(LogModularGameplayAbilities, Warning, TEXT("开局配装已发放，此时追加配装资产 [%s] 不会生效。"), *InDefinition.ToString());
+		UE_LOGF(LogModularGameplayAbilities, Warning, "开局配装已发放，此时追加配装资产 [%ls] 不会生效。", *InDefinition.ToString());
 		return;
 	}
 
@@ -200,7 +200,7 @@ void UInGameLoadoutComponent::GrantLoadout()
 	UInventoryManagerComponent* Inventory = OwningController->FindComponentByClass<UInventoryManagerComponent>();
 	if (Inventory == nullptr)
 	{
-		UE_LOG(LogModularGameplayAbilities, Error, TEXT("开局配装：[%s] 上没有背包组件，物品不会被发放。"), *OwningController->GetPathName());
+		UE_LOGF(LogModularGameplayAbilities, Error, "开局配装：[%ls] 上没有背包组件，物品不会被发放。", *OwningController->GetPathName());
 		return;
 	}
 
@@ -225,14 +225,14 @@ void UInGameLoadoutComponent::GrantLoadout()
 		TSubclassOf<UInventoryItemDefinition> ItemDef = Entry.ItemDefinition.LoadSynchronous();
 		if (ItemDef == nullptr)
 		{
-			UE_LOG(LogModularGameplayAbilities, Warning, TEXT("开局配装：物品定义 [%s] 加载失败。"), *Entry.ItemDefinition.ToString());
+			UE_LOGF(LogModularGameplayAbilities, Warning, "开局配装：物品定义 [%ls] 加载失败。", *Entry.ItemDefinition.ToString());
 			continue;
 		}
 
 		UInventoryItemInstance* Instance = Inventory->AddItemDefinition(ItemDef, FMath::Max(1, Entry.StackCount));
 		if (Instance == nullptr)
 		{
-			UE_LOG(LogModularGameplayAbilities, Warning, TEXT("开局配装：物品 [%s] 未能加入背包。"), *ItemDef->GetName());
+			UE_LOGF(LogModularGameplayAbilities, Warning, "开局配装：物品 [%ls] 未能加入背包。", *ItemDef->GetName());
 			continue;
 		}
 
@@ -245,14 +245,14 @@ void UInGameLoadoutComponent::GrantLoadout()
 
 		if (QuickBar == nullptr)
 		{
-			UE_LOG(LogModularGameplayAbilities, Warning, TEXT("开局配装：[%s] 上没有快捷栏组件，物品 [%s] 只会留在背包中。"), *OwningController->GetPathName(), *ItemDef->GetName());
+			UE_LOGF(LogModularGameplayAbilities, Warning, "开局配装：[%ls] 上没有快捷栏组件，物品 [%ls] 只会留在背包中。", *OwningController->GetPathName(), *ItemDef->GetName());
 			continue;
 		}
 
 		// 配置指定了目标槽位，因此校验该槽位本身而不另找空位。
 		if (!QuickBar->CanAddItemToSlot(Entry.QuickBarSlot, Instance))
 		{
-			UE_LOG(LogModularGameplayAbilities, Warning, TEXT("开局配装：槽位 %d 无效、已被占用或不接受该物品类别，物品 [%s] 只会留在背包中。"), Entry.QuickBarSlot, *ItemDef->GetName());
+			UE_LOGF(LogModularGameplayAbilities, Warning, "开局配装：槽位 %d 无效、已被占用或不接受该物品类别，物品 [%ls] 只会留在背包中。", Entry.QuickBarSlot, *ItemDef->GetName());
 			continue;
 		}
 
@@ -349,7 +349,7 @@ void UInGameLoadoutComponent::OnLoadoutRequestTimeout()
 		return;
 	}
 
-	UE_LOG(LogModularGameplayAbilities, Log, TEXT("开局配装：等待玩家配装上行超时，改以模式配置发放。"));
+	UE_LOGF(LogModularGameplayAbilities, Log, "开局配装：等待玩家配装上行超时，改以模式配置发放。");
 
 	bRequestSettled = true;
 	TryGrantLoadout();

@@ -133,7 +133,7 @@ void UModularPawnComponent::SetPawnData(const UModularPawnData* InPawnData)
 
 	if (PawnData)
 	{
-		UE_LOG(LogModularGameplayExperiences, Error, TEXT("Trying to set PawnData [%s] on pawn [%s] that already has valid PawnData [%s]."), *GetNameSafe(InPawnData), *GetNameSafe(Pawn), *GetNameSafe(PawnData));
+		UE_LOGF(LogModularGameplayExperiences, Error, "Trying to set PawnData [%ls] on pawn [%ls] that already has valid PawnData [%ls].", *GetNameSafe(InPawnData), *GetNameSafe(Pawn), *GetNameSafe(PawnData));
 		return;
 	}
 

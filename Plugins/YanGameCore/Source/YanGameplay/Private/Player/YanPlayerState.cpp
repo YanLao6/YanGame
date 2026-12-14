@@ -94,7 +94,7 @@ void AYanPlayerState::SetGenericTeamId(const FGenericTeamId& NewTeamID)
 	}
 	else
 	{
-		UE_LOG(LogModularTeams, Error, TEXT("Cannot set team for %s on non-authority"), *GetPathName(this));
+		UE_LOGF(LogModularTeams, Error, "Cannot set team for %ls on non-authority", *GetPathName(this));
 	}
 }
 

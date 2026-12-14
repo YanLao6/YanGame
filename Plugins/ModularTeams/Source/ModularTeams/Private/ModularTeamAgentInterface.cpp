@@ -23,7 +23,7 @@ void IModularTeamAgentInterface::ConditionalBroadcastTeamChanged(TScriptInterfac
 		UObject* ThisObj = This.GetObject();
 		const AActor* ContextActor = Cast<AActor>(ThisObj);
 		const TCHAR* NetContext = (ContextActor != nullptr) ? (ContextActor->HasAuthority() ? TEXT("Server") : TEXT("Client")) : TEXT("Unknown");
-		UE_LOG(LogModularTeams, Verbose, TEXT("[%s] %s assigned team %d"), NetContext, *GetPathNameSafe(ThisObj), NewTeamIndex);
+		UE_LOGF(LogModularTeams, Verbose, "[%ls] %ls assigned team %d", NetContext, *GetPathNameSafe(ThisObj), NewTeamIndex);
 
 		This.GetInterface()->GetTeamChangedDelegateChecked().Broadcast(ThisObj, OldTeamIndex, NewTeamIndex);
 	}

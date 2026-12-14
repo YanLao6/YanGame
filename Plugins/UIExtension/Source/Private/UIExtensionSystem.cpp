@@ -103,19 +103,19 @@ FUIExtensionPointHandle UUIExtensionSubsystem::RegisterExtensionPointForContext(
 {
 	if (!ExtensionPointTag.IsValid())
 	{
-		UE_LOG(LogUIExtension, Warning, TEXT("Trying to register an invalid extension point."));
+		UE_LOGF(LogUIExtension, Warning, "Trying to register an invalid extension point.");
 		return FUIExtensionPointHandle();
 	}
 
 	if (!ExtensionCallback.IsBound())
 	{
-		UE_LOG(LogUIExtension, Warning, TEXT("Trying to register an invalid extension point."));
+		UE_LOGF(LogUIExtension, Warning, "Trying to register an invalid extension point.");
 		return FUIExtensionPointHandle();
 	}
 
 	if (AllowedDataClasses.Num() == 0)
 	{
-		UE_LOG(LogUIExtension, Warning, TEXT("Trying to register an invalid extension point."));
+		UE_LOGF(LogUIExtension, Warning, "Trying to register an invalid extension point.");
 		return FUIExtensionPointHandle();
 	}
 
@@ -128,7 +128,7 @@ FUIExtensionPointHandle UUIExtensionSubsystem::RegisterExtensionPointForContext(
 	Entry->AllowedDataClasses = AllowedDataClasses;
 	Entry->Callback = MoveTemp(ExtensionCallback);
 
-	UE_LOG(LogUIExtension, Verbose, TEXT("Extension Point [%s] Registered"), *ExtensionPointTag.ToString());
+	UE_LOGF(LogUIExtension, Verbose, "Extension Point [%ls] Registered", *ExtensionPointTag.ToString());
 
 	NotifyExtensionPointOfExtensions(Entry);
 
@@ -149,13 +149,13 @@ FUIExtensionHandle UUIExtensionSubsystem::RegisterExtensionAsData(const FGamepla
 {
 	if (!ExtensionPointTag.IsValid())
 	{
-		UE_LOG(LogUIExtension, Warning, TEXT("Trying to register an invalid extension."));
+		UE_LOGF(LogUIExtension, Warning, "Trying to register an invalid extension.");
 		return FUIExtensionHandle();
 	}
 
 	if (!Data)
 	{
-		UE_LOG(LogUIExtension, Warning, TEXT("Trying to register an invalid extension."));
+		UE_LOGF(LogUIExtension, Warning, "Trying to register an invalid extension.");
 		return FUIExtensionHandle();
 	}
 
@@ -169,11 +169,11 @@ FUIExtensionHandle UUIExtensionSubsystem::RegisterExtensionAsData(const FGamepla
 
 	if (ContextObject)
 	{
-		UE_LOG(LogUIExtension, Verbose, TEXT("Extension [%s] @ [%s] Registered"), *GetNameSafe(Data), *ExtensionPointTag.ToString());
+		UE_LOGF(LogUIExtension, Verbose, "Extension [%ls] @ [%ls] Registered", *GetNameSafe(Data), *ExtensionPointTag.ToString());
 	}
 	else
 	{
-		UE_LOG(LogUIExtension, Verbose, TEXT("Extension [%s] for [%s] @ [%s] Registered"), *GetNameSafe(Data), *GetNameSafe(ContextObject), *ExtensionPointTag.ToString());
+		UE_LOGF(LogUIExtension, Verbose, "Extension [%ls] for [%ls] @ [%ls] Registered", *GetNameSafe(Data), *GetNameSafe(ContextObject), *ExtensionPointTag.ToString());
 	}
 
 	NotifyExtensionPointsOfExtension(EUIExtensionAction::Added, Entry);
@@ -245,11 +245,11 @@ void UUIExtensionSubsystem::UnregisterExtension(const FUIExtensionHandle& Extens
 		{
 			if (Extension->ContextObject.IsExplicitlyNull())
 			{
-				UE_LOG(LogUIExtension, Verbose, TEXT("Extension [%s] @ [%s] Unregistered"), *GetNameSafe(Extension->Data), *Extension->ExtensionPointTag.ToString());
+				UE_LOGF(LogUIExtension, Verbose, "Extension [%ls] @ [%ls] Unregistered", *GetNameSafe(Extension->Data), *Extension->ExtensionPointTag.ToString());
 			}
 			else
 			{
-				UE_LOG(LogUIExtension, Verbose, TEXT("Extension [%s] for [%s] @ [%s] Unregistered"), *GetNameSafe(Extension->Data), *GetNameSafe(Extension->ContextObject.Get()), *Extension->ExtensionPointTag.ToString());
+				UE_LOGF(LogUIExtension, Verbose, "Extension [%ls] for [%ls] @ [%ls] Unregistered", *GetNameSafe(Extension->Data), *GetNameSafe(Extension->ContextObject.Get()), *Extension->ExtensionPointTag.ToString());
 			}
 
 			NotifyExtensionPointsOfExtension(EUIExtensionAction::Removed, Extension);
@@ -264,7 +264,7 @@ void UUIExtensionSubsystem::UnregisterExtension(const FUIExtensionHandle& Extens
 	}
 	else
 	{
-		UE_LOG(LogUIExtension, Warning, TEXT("Trying to unregister an invalid Handle."));
+		UE_LOGF(LogUIExtension, Warning, "Trying to unregister an invalid Handle.");
 	}
 }
 
@@ -277,7 +277,7 @@ void UUIExtensionSubsystem::UnregisterExtensionPoint(const FUIExtensionPointHand
 		const TSharedPtr<FUIExtensionPoint> ExtensionPoint = ExtensionPointHandle.DataPtr;
 		if (FExtensionPointList* ListPtr = ExtensionPointMap.Find(ExtensionPoint->ExtensionPointTag))
 		{
-			UE_LOG(LogUIExtension, Verbose, TEXT("Extension Point [%s] Unregistered"), *ExtensionPoint->ExtensionPointTag.ToString());
+			UE_LOGF(LogUIExtension, Verbose, "Extension Point [%ls] Unregistered", *ExtensionPoint->ExtensionPointTag.ToString());
 
 			ListPtr->RemoveSwap(ExtensionPoint);
 			if (ListPtr->Num() == 0)
@@ -288,7 +288,7 @@ void UUIExtensionSubsystem::UnregisterExtensionPoint(const FUIExtensionPointHand
 	}
 	else
 	{
-		UE_LOG(LogUIExtension, Warning, TEXT("Trying to unregister an invalid Handle."));
+		UE_LOGF(LogUIExtension, Warning, "Trying to unregister an invalid Handle.");
 	}
 }
 

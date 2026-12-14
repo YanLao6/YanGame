@@ -50,7 +50,7 @@ void AColorFusionOrb::PostInitializeComponents()
 		}
 	}
 
-	UE_CLOG(!OrbMesh || !TargetMesh, LogColorTransfer, Error, TEXT("%s 找不到网格组件 %s / %s"), *GetName(), *OrbMeshName.ToString(), *TargetMeshName.ToString());
+	UE_CLOGF(!OrbMesh || !TargetMesh, LogColorTransfer, Error, "%ls 找不到网格组件 %ls / %ls", *GetName(), *OrbMeshName.ToString(), *TargetMeshName.ToString());
 }
 
 void AColorFusionOrb::BeginPlay()

@@ -143,7 +143,7 @@ void UModularGamePhaseSubsystem::OnBeginPhase(const UModularGamePhaseAbility* Ph
 {
 	const FGameplayTag IncomingPhaseTag = PhaseAbility->GetGamePhaseTag();
 
-	UE_LOG(LogModularGamePhase, Log, TEXT("Beginning Phase '%s' (%s)"), *IncomingPhaseTag.ToString(), *GetNameSafe(PhaseAbility));
+	UE_LOGF(LogModularGamePhase, Log, "Beginning Phase '%ls' (%ls)", *IncomingPhaseTag.ToString(), *GetNameSafe(PhaseAbility));
 
 	const UWorld*                   World         = GetWorld();
 	UModularAbilitySystemComponent* GameState_ASC = World->GetGameState()->FindComponentByClass<UModularAbilitySystemComponent>();
@@ -173,7 +173,7 @@ void UModularGamePhaseSubsystem::OnBeginPhase(const UModularGamePhaseAbility* Ph
 			// continue.  Similarly if we activated Game.GameOver, all the Game.Playing* phases would end.
 			if (!IncomingPhaseTag.MatchesTag(ActivePhaseTag))
 			{
-				UE_LOG(LogModularGamePhase, Log, TEXT("\tEnding Phase '%s' (%s)"), *ActivePhaseTag.ToString(), *GetNameSafe(ActivePhaseAbility));
+				UE_LOGF(LogModularGamePhase, Log, "\tEnding Phase '%ls' (%ls)", *ActivePhaseTag.ToString(), *GetNameSafe(ActivePhaseAbility));
 
 				FGameplayAbilitySpecHandle HandleToEnd = ActivePhase->Handle;
 				GameState_ASC->CancelAbilitiesByFunc([HandleToEnd](const UModularGameplayAbility* ModularAbility, FGameplayAbilitySpecHandle Handle)
@@ -201,7 +201,7 @@ void UModularGamePhaseSubsystem::OnBeginPhase(const UModularGamePhaseAbility* Ph
 void UModularGamePhaseSubsystem::OnEndPhase(const UModularGamePhaseAbility* PhaseAbility, const FGameplayAbilitySpecHandle PhaseAbilityHandle)
 {
 	const FGameplayTag EndedPhaseTag = PhaseAbility->GetGamePhaseTag();
-	UE_LOG(LogModularGamePhase, Log, TEXT("Ended Phase '%s' (%s)"), *EndedPhaseTag.ToString(), *GetNameSafe(PhaseAbility));
+	UE_LOGF(LogModularGamePhase, Log, "Ended Phase '%ls' (%ls)", *EndedPhaseTag.ToString(), *GetNameSafe(PhaseAbility));
 
 	const FModularGamePhaseEntry& Entry = ActivePhaseMap.FindChecked(PhaseAbilityHandle);
 	Entry.PhaseEndedCallback.ExecuteIfBound(PhaseAbility);

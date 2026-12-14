@@ -161,7 +161,7 @@ APawn* AModularExperienceGameMode::SpawnDefaultPawnAtTransform_Implementation(AC
 				}
 				else
 				{
-					UE_LOG(LogModularGameplayExperiences, Error, TEXT("Game mode was unable to set PawnData on the spawned pawn [%s]."), *GetNameSafe(SpawnedPawn));
+					UE_LOGF(LogModularGameplayExperiences, Error, "Game mode was unable to set PawnData on the spawned pawn [%ls].", *GetNameSafe(SpawnedPawn));
 				}
 			}
 
@@ -169,11 +169,11 @@ APawn* AModularExperienceGameMode::SpawnDefaultPawnAtTransform_Implementation(AC
 
 			return SpawnedPawn;
 		}
-		UE_LOG(LogModularGameplayExperiences, Error, TEXT("Game mode was unable to spawn Pawn of class [%s] at [%s]."), *GetNameSafe(PawnClass), *ActualSpawnTransform.ToHumanReadableString());
+		UE_LOGF(LogModularGameplayExperiences, Error, "Game mode was unable to spawn Pawn of class [%ls] at [%ls].", *GetNameSafe(PawnClass), *ActualSpawnTransform.ToHumanReadableString());
 	}
 	else
 	{
-		UE_LOG(LogModularGameplayExperiences, Error, TEXT("Game mode was unable to spawn Pawn due to NULL pawn class."));
+		UE_LOGF(LogModularGameplayExperiences, Error, "Game mode was unable to spawn Pawn due to NULL pawn class.");
 	}
 
 	return nullptr;
@@ -260,9 +260,9 @@ void AModularExperienceGameMode::FailedToRestartPlayer(AController* NewPlayer)
 			}
 			else
 			{
-				UE_LOG(LogModularGameplayExperiences,
+				UE_LOGF(LogModularGameplayExperiences,
 				       Verbose,
-				       TEXT("FailedToRestartPlayer(%s) and PlayerCanRestart returned false, so we're not going to try again."),
+				       "FailedToRestartPlayer(%ls) and PlayerCanRestart returned false, so we're not going to try again.",
 				       *GetPathNameSafe(NewPlayer));
 			}
 		}
@@ -273,9 +273,9 @@ void AModularExperienceGameMode::FailedToRestartPlayer(AController* NewPlayer)
 	}
 	else
 	{
-		UE_LOG(LogModularGameplayExperiences,
+		UE_LOGF(LogModularGameplayExperiences,
 		       Verbose,
-		       TEXT("FailedToRestartPlayer(%s) but there's no pawn class so giving up."),
+		       "FailedToRestartPlayer(%ls) but there's no pawn class so giving up.",
 		       *GetPathNameSafe(NewPlayer));
 	}
 }
@@ -295,13 +295,13 @@ void AModularExperienceGameMode::OnUserInitializedForDedicatedServer(const UComm
 		if (bSuccess)
 		{
 			// 在线登录成功：全 Online Hosting
-			UE_LOG(LogModularGameplayExperiences, Log, TEXT("Dedicated server online login succeeded, starting online server"));
+			UE_LOGF(LogModularGameplayExperiences, Log, "Dedicated server online login succeeded, starting online server");
 			HostDedicatedServerMatch(ECommonSessionOnlineMode::Online);
 		}
 		else
 		{
 			// 登录失败仍尝试 Hosting（无 Online），便于局域网/测试
-			UE_LOG(LogModularGameplayExperiences, Log, TEXT("Dedicated server online login failed, starting LAN-only server"));
+			UE_LOGF(LogModularGameplayExperiences, Log, "Dedicated server online login failed, starting LAN-only server");
 			HostDedicatedServerMatch(ECommonSessionOnlineMode::LAN);
 		}
 	}
@@ -339,9 +339,9 @@ void AModularExperienceGameMode::OnMatchAssignmentGiven(const FPrimaryAssetId& E
 {
 	if (ExperienceId.IsValid())
 	{
-		UE_LOG(LogModularGameplayExperiences,
+		UE_LOGF(LogModularGameplayExperiences,
 		       Log,
-		       TEXT("Identified experience %s (Source: %s)"),
+		       "Identified experience %ls (Source: %ls)",
 		       *ExperienceId.ToString(),
 		       *ExperienceIdSource);
 
@@ -351,9 +351,9 @@ void AModularExperienceGameMode::OnMatchAssignmentGiven(const FPrimaryAssetId& E
 	}
 	else
 	{
-		UE_LOG(LogModularGameplayExperiences,
+		UE_LOGF(LogModularGameplayExperiences,
 		       Error,
-		       TEXT("Failed to identify experience, loading screen will stay up forever"));
+		       "Failed to identify experience, loading screen will stay up forever");
 	}
 }
 
@@ -406,7 +406,7 @@ void AModularExperienceGameMode::HandleMatchAssignmentIfNotExpectingOne()
 	UModularAssetManager& AssetManager = UModularAssetManager::Get();
 	if (FAssetData Dummy; ExperienceId.IsValid() && !AssetManager.GetPrimaryAssetData(ExperienceId, /*out*/ Dummy))
 	{
-		UE_LOG(LogModularGameplayExperiences, Error, TEXT("EXPERIENCE: Wanted to use %s but couldn't find it, falling back to the default)"), *ExperienceId.ToString());
+		UE_LOGF(LogModularGameplayExperiences, Error, "EXPERIENCE: Wanted to use %ls but couldn't find it, falling back to the default)", *ExperienceId.ToString());
 		ExperienceId = FPrimaryAssetId();
 	}
 

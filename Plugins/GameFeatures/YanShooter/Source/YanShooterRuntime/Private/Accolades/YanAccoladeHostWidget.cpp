@@ -54,7 +54,7 @@ void UYanAccoladeHostWidget::OnNotificationMessage(FGameplayTag Channel, const F
 		const FDataRegistryId ItemID(NAME_AccoladeRegistryID, Notification.PayloadTag.GetTagName());
 		if (!UDataRegistrySubsystem::Get()->AcquireItem(ItemID, FDataRegistryItemAcquiredCallback::CreateUObject(this, &ThisClass::OnRegistryLoadCompleted, NextID)))
 		{
-			UE_LOG(LogYanShooter, Error, TEXT("未能取到 Tag %s 对应的嘉奖数据，该嘉奖将不会展示。"), *Notification.PayloadTag.GetTagName().ToString());
+			UE_LOGF(LogYanShooter, Error, "未能取到 Tag %ls 对应的嘉奖数据，该嘉奖将不会展示。", *Notification.PayloadTag.GetTagName().ToString());
 			--AllocatedSequenceID;
 		}
 	}
