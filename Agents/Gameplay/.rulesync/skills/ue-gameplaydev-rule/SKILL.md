@@ -61,6 +61,7 @@ targets:
   - 必须针对当前的 YanGame.uproject，使用以下构建目标：
     YanGameEditor Win64 Development
   - 如果 Rider Run 配置不可用或不适合当前情况，则使用指定 Target 的 Engine/Build/BatchFiles/Build.bat 作为备用方案。
+  - **禁止直接调用 Rider MCP 的 `build_solution_start`（不带 `--filesToRebuild`）进行整解决方案构建**：`YanGame.slnx` 中默认启用了大量引擎测试与工具工程（`AnimationWarpingRuntimeTests`、`ApplicationCoreInputTests`、`AutoRTFMTests` 等 60+ 目标），无参调用 `build_solution_start` 会编译全部启用目标并长时间占用 UBT 单实例锁，且 Rider MCP 没有取消构建工具。仅校验 C++ 编译且不启动编辑器时，直接使用 `E:/UnrealEngine6/Engine/Build/BatchFiles/Build.bat YanGameEditor Win64 Development -Project="E:/UnrealEngine/Projecties/YanGame/YanGame.uproject" -WaitMutex -FromMsBuild`；仅改少量文件时可显式传入 `--filesToRebuild`。
   
 Unreal Engine MCP
 在当前工作区的 .mcp.json 中，通过 unreal-mcp-proxy 使用官方 Unreal Engine MCP。

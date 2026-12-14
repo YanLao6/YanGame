@@ -64,7 +64,7 @@ Every Rider tool also takes `rootFolder`. Pass the solution root whenever it is 
 | Trace what the method under test calls or needs | `analyze_calls --symbolFqn <FullyQualifiedCallable> --analysisKind OUTGOING_CALLS` |
 | Check one changed test file | `get_file_problems --filePath <path>` |
 | Check several changed files | `lint_files --files '["Source/FooTests/Private/FooTests.cpp"]'` |
-| Build through Rider, for broad changes only | `build_solution_start`, then poll `build_solution_state` until `state` is not `Running` |
+| Build through Rider (game-only solution or `--filesToRebuild`) | `build_solution_start`, then poll `build_solution_state` until `state` is not `Running` |
 | Project-wide problems after a successful build | `get_project_problems` |
 | Reformat changed files | `reformat_file --files '["Source/FooTests/Private/FooTests.cpp"]'` |
 
@@ -116,7 +116,9 @@ Use the full quality path only when creating a new test module, adding a framewo
 
 1. `get_file_problems` / `lint_files` on changed files → fix errors and relevant warnings.
 2. Start a build only once changed-file diagnostics are clean. Do not start or keep polling a build while errors remain. Do not write off include, registration, or generated-code diagnostics as indexing noise unless a re-run after `reformat_file` is clean, or a build has already compiled that file successfully.
-3. `build_solution_start`; poll `build_solution_state`; fix build errors.
+3. Trigger the narrowest valid build and monitor it:
+   - **Pitfall on source-built / multi-target UE solutions (`.slnx`/`.sln`):** `build_solution_start` without `--filesToRebuild` builds **every enabled project in the solution**, including Engine tests/programs (`*Tests`, workers, tools), which can hold the UBT mutex for hours, and Rider MCP exposes **no cancel-build tool**. If Engine targets are enabled in `.slnx`/`.sln`, pass `--filesToRebuild '[...]'` or invoke `Engine/Build/BatchFiles/Build.bat <Target> Win64 Development -Project="<path>.uproject" -WaitMutex -FromMsBuild` directly instead of bare `build_solution_start`.
+   - Otherwise `build_solution_start`; poll `build_solution_state`; fix build errors.
 4. `get_project_problems` after a successful build, filtered to changed files.
 5. `reformat_file` on the changed files.
 

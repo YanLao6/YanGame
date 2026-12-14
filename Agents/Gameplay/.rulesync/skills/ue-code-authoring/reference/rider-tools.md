@@ -26,6 +26,7 @@ Only when a local IDE build is the requested or necessary validation.
 2. `get_file_problems` / `lint_files` on the changed files → fix errors and relevant warnings.
 3. `execute_tool(command="build_solution_start")` → poll `execute_tool(command="build_solution_state")` until `state` is not `Running`, then check `buildIsSuccess`. A UE build takes minutes: wait ~60s between polls (`sleep 60`) and expect under ~10 polls — every poll is a full turn that re-sends the context.
    - Never start the build while changed-file diagnostics still report errors.
+   - **Multi-target UE solution warning:** In source-built UE solutions (`.sln`/`.slnx`) that include Engine tests and programs, bare `build_solution_start` builds every enabled solution project and Rider MCP has **no cancel-build tool**. Check `.slnx`/`.sln` first; when Engine tests/programs are enabled, pass `--filesToRebuild` for small edits or run `Engine/Build/BatchFiles/Build.bat <GameEditor> Win64 Development -Project="<path>.uproject" -WaitMutex -FromMsBuild` directly.
    - `build_solution_start --filesToRebuild '["<path>"]'` compiles just the changed files.
    - For Unreal, Rider triggers a Hot Reload compile when the editor is connected and Live Coding is available; otherwise UBT compiles the primary Editor target.
 4. Succeeded → `execute_tool(command="get_project_problems")` → fix issues on the changed files.

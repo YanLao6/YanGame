@@ -91,7 +91,7 @@ Reformat + analysis in one call, returning Claude Code hook-protocol JSON. It ex
 ## Build
 
 ### `build_solution_start`
-Optional `--rebuild true|false` (default `false`), optional `--filesToRebuild '["path"]'`. Returns a `sessionId` immediately; fails if a build is already running. For Unreal: Hot Reload when the editor is connected and Live Coding is available, otherwise UBT compiles the primary Editor target. Never shell out to UBT instead.
+Optional `--rebuild true|false` (default `false`), optional `--filesToRebuild '["path"]'`. Returns a `sessionId` immediately; fails if a build is already running. There is **no cancel-build MCP tool**. For Unreal: Hot Reload when the editor is connected and Live Coding is available; otherwise Rider triggers an MSBuild solution build across **all enabled projects** in the `.sln`/`.slnx`. In full engine-source solutions where Engine test and program targets (`*Tests`, workers, tools) are enabled, bare `build_solution_start` compiles those unrelated targets too and holds the UBT mutex — use `--filesToRebuild` or run `Build.bat <Target> Win64 Development -Project=...` directly instead.
 
 ### `build_solution_state`
 Optional `--sessionId <id>` (omit for the most recent build). Returns `state` — `Running`, `Completed`, `Cancelled`, `NotFound` — plus problems accumulated so far, and `buildIsSuccess` once `Completed`. Safe to poll.

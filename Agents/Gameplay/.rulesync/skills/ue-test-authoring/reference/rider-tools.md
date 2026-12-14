@@ -28,6 +28,7 @@ Only for a new test module, a new framework, a `Build.cs` / plugin / target chan
 2. `get_file_problems` / `lint_files` on the changed files → fix errors and relevant warnings.
 3. `execute_tool(command="build_solution_start")` → poll `execute_tool(command="build_solution_state")` until `state` is not `Running`, then check `buildIsSuccess`.
    - Never start the build while changed-file diagnostics still report errors.
+   - **Multi-target UE solution warning:** In source-built UE solutions (`.sln`/`.slnx`) with Engine tests/programs enabled, bare `build_solution_start` builds every enabled project in the solution and Rider MCP has **no cancel-build tool**. Check `.slnx`/`.sln` first; pass `--filesToRebuild` for small edits or run `Engine/Build/BatchFiles/Build.bat <Target> Win64 Development -Project="<path>.uproject" -WaitMutex -FromMsBuild` directly instead.
    - `build_solution_start --filesToRebuild '["<path>"]'` compiles just the changed files.
    - For Unreal, Rider triggers a Hot Reload compile when the editor is connected and Live Coding is available; otherwise UBT compiles the primary Editor target.
 4. Succeeded → `execute_tool(command="get_project_problems")` → fix issues on the changed files. This is also where a newly created test module shows up as registered or not.

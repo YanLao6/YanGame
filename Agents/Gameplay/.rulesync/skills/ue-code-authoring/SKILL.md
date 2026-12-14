@@ -131,7 +131,7 @@ ToolSearch(query="+execute_tool", max_results=5)
 | Check several changed files | `lint_files --files '["Source/Module/Foo.h","Source/Module/Foo.cpp"]'` |
 | Rename, move, or re-sign an existing symbol | `rename_refactoring`, `move_type_to_namespace`, `change_api_signature` — `--preview true` first for public API |
 | Reformat changed files | `reformat_file --files '["Source/Module/Foo.h","Source/Module/Foo.cpp"]'` |
-| Build through Rider | `build_solution_start`, then poll `build_solution_state` on a ~60s cadence until `state` is not `Running` |
+| Build through Rider (game-only solution or `--filesToRebuild`) | `build_solution_start`, then poll `build_solution_state` on a ~60s cadence until `state` is not `Running` |
 | Build only the changed files | `build_solution_start --filesToRebuild '["Source/Module/Foo.cpp"]'`, then poll |
 | Project-wide problems after a successful build | `get_project_problems` |
 | Read a file the shell cannot reach (engine, SDK, external module) | `read_file --file_path <path> --offset <line> --limit <n>` |
@@ -170,7 +170,9 @@ Use the full quality path only when a local IDE build is the requested or necess
 
 1. `get_file_problems` / `lint_files` on changed files → fix errors and relevant warnings.
 2. Start a build only once changed-file diagnostics are clean of *real* errors. Do not start or keep polling a build while real errors remain in changed files. On UE sources the C++ resolver reports macro-expansion false positives at `ERROR` severity (attribute-accessor macros, `check(...)` / `PLATFORM_BREAK`, generated-header symbols). Separate them with **one** comparison: run the same check on a single untouched neighbour file of the same kind. Identical diagnostic there → resolver noise for the whole project; note the signature once and ignore it for the rest of the session. Do not confirm it against a third and fourth file, and never edit working code to silence it. Anything that does *not* reproduce on an untouched file is yours to fix.
-3. `build_solution_start`; poll `build_solution_state` on a ~60s cadence (see *Build stop rule*); fix build errors in changed files.
+3. Trigger the narrowest valid build and monitor it (see *Build stop rule*):
+   - **Pitfall on source-built / multi-target UE solutions (`.slnx`/`.sln`):** `build_solution_start` without `--filesToRebuild` builds **every enabled project in the solution**, not only the game's Editor target — in solutions that include Engine tests/programs (`*Tests`, workers, tools), it will compile dozens of unrelated targets for hours and hold the UBT mutex, and Rider MCP exposes **no cancel-build tool**. Check `.slnx`/`.sln` or `get_run_configurations` first: if Engine test/program targets are in the solution, either pass `--filesToRebuild '[...]'` for small source edits or invoke `Engine/Build/BatchFiles/Build.bat <GameEditor> Win64 Development -Project="<path>.uproject" -WaitMutex -FromMsBuild` directly instead of bare `build_solution_start`.
+   - Otherwise call `build_solution_start` and poll `build_solution_state` on a ~60s cadence; fix build errors in changed files.
 4. `get_project_problems` after a successful build, filtered to changed files.
 5. `reformat_file` on the changed files.
 
