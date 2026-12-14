@@ -2,7 +2,6 @@
 # Tracked in Perforce: .p4ignore, rulesync.jsonc, .rulesync/, .claude/tools/, .agents/plugins.json, AGENTS.md, .mcp.json
 
 # Generated agent rules & configs (re-generated via `npx rulesync generate`)
-CLAUDE.md
 opencode.jsonc
 
 # Generated agent directories

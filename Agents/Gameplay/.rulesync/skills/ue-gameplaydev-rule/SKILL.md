@@ -21,13 +21,14 @@ targets:
 
 ## 禁止事项（Prohibited Items）
 
-- 严格禁止在 C++ 和 AngelScript（AS）脚本中硬编码 ObjectPath。 C++ 模块导出约束（C++ Module Export Constraints）
+- 严格禁止在代码中硬编码 ObjectPath。 C++ 模块导出约束（C++ Module Export Constraints）
 - 在头文件中，统一在 *.generated.h 之后定义导出宏别名： #define UE_API <CURRENT_MODULE>_API
   声明时统一使用 UE_API，不要在每个声明中重复使用模块导出宏，并在文件末尾通过 #undef UE_API 取消定义。 例如： #define UE_API Yan_API
 
 - 对于使用 MinimalAPI 的类，需要跨模块链接的方法必须显式导出。
 - 同时检查 Server、Client、NetMulticast RPC 自动生成的 _Implementation 虚函数，不能因为 RPC 声明位于 private 区域就遗漏导出宏。
-GameplayTag 约束（GameplayTag Constraints）
+- 
+### GameplayTag 约束（GameplayTag Constraints）
 - 如果某个 Tag 名称高度特定于某个 GameFeature 游戏功能系统，则应在顶级分类（Top-level Category）下添加 GameFeature 插件或游戏功能名称作为前缀。 例如： Ability.GameFeaturePluginName.Shoot
 
 ## Gameplay 工作流程（Gameplay Workflow）
@@ -133,11 +134,5 @@ Unreal Engine MCP
 - 保持代码始终可编译、可运行
 - 文档保持精简，要保持索引和信息职责和单一信息，注意文档中多写索引和唯一信息，不能复述已经存在的逻辑，比如已有的代码逻辑，应该是指向相关的代码，而不是用文字将代码逻辑复述一遍，避免形成分叉，避免浪费上下文
 - 产出保持：Stateless Deliverable（无状态交付）：每次修改时都保持产物是直接可交付的，不包含版本补丁说明，解释为何怎么修改等过程描述，产品和代码中，也不要包含修改说明（包括这条也不要出现）
-- 预判用户需要哪些信息，主动同步信息，让用户能控制工程进展
+- 主动同步信息，让用户能控制工程进展
 - 对于常规、可逆的小决定，请自行做出合理假设并在结果中注明，直接一口气执行到验证完成为止；只有真正需要我拍板的关键事项，再停下来询问我。
-
-### 开发后
-
-- 积极、频繁地进行 p4 submit；每完成一个独立、可回滚的变更，通过相关验证后立即提交
-- 每次 submit 都必须保证代码可编译、可运行
-- submit 消息中要携带对话id
