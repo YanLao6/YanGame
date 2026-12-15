@@ -38,11 +38,11 @@ namespace
 {
 	uint64 GWallDragCarrySessionCounter = 0;
 
-	constexpr double FlingAlignmentTimeoutSeconds = 0.45;
-	constexpr float FlingAlignmentPollIntervalSeconds = 0.005f;
+	constexpr double                       FlingAlignmentTimeoutSeconds      = 0.45;
+	constexpr float                        FlingAlignmentPollIntervalSeconds = 0.005f;
 	constexpr FTimerManagerTimerParameters FlingAlignmentTimerParams{.bLoop = true, .bMaxOncePerFrame = true};
-	constexpr double MinGroundTransitionPathLength = 80.0;
-	constexpr EGameplayTagReplicationState WallDragLooseTagRep = EGameplayTagReplicationState::CountToOwner;
+	constexpr double                       MinGroundTransitionPathLength = 80.0;
+	constexpr EGameplayTagReplicationState WallDragLooseTagRep           = EGameplayTagReplicationState::CountToOwner;
 
 	uint64 AllocateWallDragSessionId()
 	{
@@ -108,9 +108,9 @@ namespace
 
 	FVector ResolveFallbackSlideDirection(const APawn& Attacker, const UMoverComponent* AttackerMover, const FVector& SurfaceNormal, const FVector& CarryDir)
 	{
-		const FVector UnitNormal = SurfaceNormal.GetSafeNormal();
-		const bool bIsWallSurface = FMath::Abs(UnitNormal.Z) <= 0.65;
-		const FVector RightAxis = FVector::CrossProduct(FVector::UpVector, UnitNormal).GetSafeNormal();
+		const FVector UnitNormal     = SurfaceNormal.GetSafeNormal();
+		const bool    bIsWallSurface = FMath::Abs(UnitNormal.Z) <= 0.65;
+		const FVector RightAxis      = FVector::CrossProduct(FVector::UpVector, UnitNormal).GetSafeNormal();
 
 		// 优先读取玩家横向移动输入，允许在垂直撞墙瞬间自主决定向左还是向右滑行。
 		if (IsValid(AttackerMover) && !UnitNormal.IsNearlyZero())
@@ -157,7 +157,7 @@ namespace
 		if (!RightAxis.IsNearlyZero())
 		{
 			const FVector AttackerRight = Attacker.GetActorRightVector().GetSafeNormal2D();
-			const double Sign = (!AttackerRight.IsNearlyZero() && FVector::DotProduct(RightAxis, AttackerRight) < 0.0) ? -1.0 : 1.0;
+			const double  Sign          = (!AttackerRight.IsNearlyZero() && FVector::DotProduct(RightAxis, AttackerRight) < 0.0) ? -1.0 : 1.0;
 			return RightAxis * Sign;
 		}
 
@@ -175,9 +175,9 @@ namespace
 		FVector Velocity = UnitDir * TargetSpeed;
 		if (MaxUpSpeed >= 0.0 && Velocity.Z > MaxUpSpeed)
 		{
-			const double ClampedZ = MaxUpSpeed;
-			const double RemainingHorizSq = FMath::Max(0.0, TargetSpeed * TargetSpeed - ClampedZ * ClampedZ);
-			const FVector HorizDir = UnitDir.GetSafeNormal2D();
+			const double  ClampedZ         = MaxUpSpeed;
+			const double  RemainingHorizSq = FMath::Max(0.0, TargetSpeed * TargetSpeed - ClampedZ * ClampedZ);
+			const FVector HorizDir         = UnitDir.GetSafeNormal2D();
 			if (!HorizDir.IsNearlyZero())
 			{
 				Velocity = HorizDir * FMath::Sqrt(RemainingHorizSq) + FVector(0.0, 0.0, ClampedZ);
@@ -198,10 +198,10 @@ namespace
 
 	bool TryExtractSceneFrameZeroRoots(
 		UContextualAnimSceneAsset* SceneAsset,
-		APawn& Attacker,
-		APawn& Victim,
-		FTransform& OutAttackerInScene,
-		FTransform& OutVictimInScene)
+		APawn&                     Attacker,
+		APawn&                     Victim,
+		FTransform&                OutAttackerInScene,
+		FTransform&                OutVictimInScene)
 	{
 		if (!IsValid(SceneAsset))
 		{
@@ -214,7 +214,7 @@ namespace
 			    FContextualAnimSceneBindingContext(&Attacker),
 			    FContextualAnimSceneBindingContext(&Victim),
 			    TempBindings)
-			|| !TempBindings.IsValid() || TempBindings.Num() != 2)
+		    || !TempBindings.IsValid() || TempBindings.Num() != 2)
 		{
 			return false;
 		}
@@ -225,8 +225,8 @@ namespace
 			return false;
 		}
 		const FContextualAnimSceneBinding& VictimBinding = TempBindings.GetBindings()[AttackerBinding == &TempBindings.GetBindings()[0] ? 1 : 0];
-		const USkeletalMeshComponent* AttackerMesh = AttackerBinding->GetSkeletalMeshComponent();
-		const USkeletalMeshComponent* VictimMesh = VictimBinding.GetSkeletalMeshComponent();
+		const USkeletalMeshComponent*      AttackerMesh  = AttackerBinding->GetSkeletalMeshComponent();
+		const USkeletalMeshComponent*      VictimMesh    = VictimBinding.GetSkeletalMeshComponent();
 		if (!AttackerMesh || !VictimMesh)
 		{
 			return false;
@@ -240,15 +240,15 @@ namespace
 	bool TryCalculateFlingAlignmentTargets(
 		const FTransform& AttackerInScene,
 		const FTransform& VictimInScene,
-		const FVector& AttackerLocation,
-		const FVector& VictimLocation,
-		const FVector& PreferredFlingDirection,
-		const FVector& NudgeOffset,
-		FTransform& OutAttackerTarget,
-		FTransform& OutVictimTarget)
+		const FVector&    AttackerLocation,
+		const FVector&    VictimLocation,
+		const FVector&    PreferredFlingDirection,
+		const FVector&    NudgeOffset,
+		FTransform&       OutAttackerTarget,
+		FTransform&       OutVictimTarget)
 	{
 		const FVector AuthoredDirection = (VictimInScene.GetLocation() - AttackerInScene.GetLocation()).GetSafeNormal2D();
-		FVector ActualDirection = PreferredFlingDirection.GetSafeNormal2D();
+		FVector       ActualDirection   = PreferredFlingDirection.GetSafeNormal2D();
 		if (ActualDirection.IsNearlyZero())
 		{
 			ActualDirection = (VictimLocation - AttackerLocation).GetSafeNormal2D();
@@ -258,8 +258,8 @@ namespace
 			return false;
 		}
 
-		const FQuat SceneRotation = FRotator(0.0, ActualDirection.Rotation().Yaw - AuthoredDirection.Rotation().Yaw, 0.0).Quaternion();
-		const FVector AnchoredVictimLocation = VictimLocation + NudgeOffset;
+		const FQuat      SceneRotation          = FRotator(0.0, ActualDirection.Rotation().Yaw - AuthoredDirection.Rotation().Yaw, 0.0).Quaternion();
+		const FVector    AnchoredVictimLocation = VictimLocation + NudgeOffset;
 		const FTransform SceneToWorld(SceneRotation, AnchoredVictimLocation - SceneRotation.RotateVector(VictimInScene.GetLocation()));
 		OutAttackerTarget = AttackerInScene * SceneToWorld;
 		OutVictimTarget   = VictimInScene * SceneToWorld;
@@ -274,8 +274,8 @@ namespace
 			return true;
 		}
 
-		constexpr float EncroachEpsilon = 0.15f;
-		FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(WallDragFlingOverlap), /*bInTraceComplex=*/false, &Actor);
+		constexpr float          EncroachEpsilon = 0.15f;
+		FCollisionQueryParams    QueryParams(SCENE_QUERY_STAT(WallDragFlingOverlap), /*bInTraceComplex=*/false, &Actor);
 		FCollisionResponseParams ResponseParams;
 		Capsule->InitSweepCollisionParams(QueryParams, ResponseParams);
 		QueryParams.AddIgnoredActor(&IgnoredPartner);
@@ -302,7 +302,7 @@ namespace
 
 UWallDragSessionComponent::UWallDragSessionComponent()
 {
-	PrimaryComponentTick.bCanEverTick = true;
+	PrimaryComponentTick.bCanEverTick          = true;
 	PrimaryComponentTick.bStartWithTickEnabled = false;
 }
 
@@ -331,11 +331,7 @@ UWallDragSessionComponent* UWallDragSessionComponent::Find(const AActor* Owner)
 	return IsValid(Owner) ? Owner->FindComponentByClass<UWallDragSessionComponent>() : nullptr;
 }
 
-EWallDragCarryImpactDecision UWallDragSessionComponent::EvaluateCarryImpactDecision(
-	const ESurfaceDragType SurfaceType,
-	const EGroundImpactBehavior GroundBehavior,
-	const bool bHasValidSurfacePath,
-	const bool bHasGroundSceneOrFallback)
+EWallDragCarryImpactDecision UWallDragSessionComponent::EvaluateCarryImpactDecision(const ESurfaceDragType SurfaceType, const EGroundImpactBehavior GroundBehavior, const bool bHasValidSurfacePath, const bool bHasGroundSceneOrFallback)
 {
 	if (!bHasValidSurfacePath)
 	{
@@ -344,41 +340,40 @@ EWallDragCarryImpactDecision UWallDragSessionComponent::EvaluateCarryImpactDecis
 
 	switch (SurfaceType)
 	{
-	case ESurfaceDragType::Wall:
-		return EWallDragCarryImpactDecision::EnterWallDrag;
+		case ESurfaceDragType::Wall:
+			return EWallDragCarryImpactDecision::EnterWallDrag;
 
-	case ESurfaceDragType::Ground:
-		if (GroundBehavior == EGroundImpactBehavior::GroundDrag && bHasGroundSceneOrFallback)
-		{
-			return EWallDragCarryImpactDecision::EnterGroundDrag;
-		}
-		return EWallDragCarryImpactDecision::EnterDirectFling;
+		case ESurfaceDragType::Ground:
+			if (GroundBehavior == EGroundImpactBehavior::GroundDrag && bHasGroundSceneOrFallback)
+			{
+				return EWallDragCarryImpactDecision::EnterGroundDrag;
+			}
+			return EWallDragCarryImpactDecision::EnterDirectFling;
 
-	case ESurfaceDragType::Ceiling:
-	default:
-		return EWallDragCarryImpactDecision::EnterDirectFling;
+		case ESurfaceDragType::Ceiling:
+		default:
+			return EWallDragCarryImpactDecision::EnterDirectFling;
 	}
 }
 
-void UWallDragSessionComponent::ComputeSurfaceFrameFormationOffsets(
-	const ESurfaceDragType SurfaceType,
-	const FTransform& AttackerRootInScene,
-	const FTransform& VictimRootInScene,
-	const float AttackerCapsuleRadius,
-	const float VictimCapsuleRadius,
-	const float WallNormalGap,
-	const float GroundLateralOffset,
-	const float GroundTrailingOffset,
-	const bool bDeriveWallOffsetFromCAS,
-	const float ConfigAttackerYawOffset,
-	const float ConfigVictimYawOffset,
-	FVector& OutAttackerOffset,
-	FVector& OutVictimOffset,
-	float& OutAttackerYawOffset,
-	float& OutVictimYawOffset)
+void UWallDragSessionComponent::ComputeSurfaceFrameFormationOffsets(const ESurfaceDragType SurfaceType,
+                                                                    const FTransform&      AttackerRootInScene,
+                                                                    const FTransform&      VictimRootInScene,
+                                                                    const float            AttackerCapsuleRadius,
+                                                                    const float            VictimCapsuleRadius,
+                                                                    const float            WallNormalGap,
+                                                                    const float            GroundLateralOffset,
+                                                                    const float            GroundTrailingOffset,
+                                                                    const bool             bDeriveWallOffsetFromCAS,
+                                                                    const float            ConfigAttackerYawOffset,
+                                                                    const float            ConfigVictimYawOffset,
+                                                                    FVector&               OutAttackerOffset,
+                                                                    FVector&               OutVictimOffset,
+                                                                    float&                 OutAttackerYawOffset,
+                                                                    float&                 OutVictimYawOffset)
 {
 	// 守方始终紧贴基准支撑路径，由解析支撑距 d_support(N) 保证零穿墙与零悬空。
-	OutVictimOffset     = FVector::ZeroVector;
+	OutVictimOffset      = FVector::ZeroVector;
 	OutAttackerYawOffset = ConfigAttackerYawOffset;
 	OutVictimYawOffset   = ConfigVictimYawOffset;
 
@@ -394,33 +389,32 @@ void UWallDragSessionComponent::ComputeSurfaceFrameFormationOffsets(
 
 	// 墙面 / 斜墙标架：X 沿切线 T，Y 沿外法线 N_perp，Z 沿侧轴 B = N_perp × T。
 	const double MinSafeNormalLayer = FMath::Max(static_cast<double>(AttackerCapsuleRadius) * 0.5 + static_cast<double>(VictimCapsuleRadius) * 0.5, 34.0);
-	double NormalOffset = MinSafeNormalLayer + static_cast<double>(FMath::Max(WallNormalGap, 0.0f));
-	double TangentOffset = -20.0;
-	double LateralOffset = 0.0;
+	double       NormalOffset       = MinSafeNormalLayer + static_cast<double>(FMath::Max(WallNormalGap, 0.0f));
+	double       TangentOffset      = -20.0;
+	double       LateralOffset      = 0.0;
 
 	if (bDeriveWallOffsetFromCAS)
 	{
 		const FVector RelativeInScene = AttackerRootInScene.GetLocation() - VictimRootInScene.GetLocation();
-		const double SceneHorizDist = RelativeInScene.Size2D();
+		const double  SceneHorizDist  = RelativeInScene.Size2D();
 		if (SceneHorizDist > 1.0)
 		{
 			// 维持 CAS 制作时的双人间距并确保攻方严格处于墙面外侧（+N_perp），杜绝斜墙穿模。
 			const double ClampedDist = FMath::Clamp(SceneHorizDist, 36.0, 96.0);
-			NormalOffset  = FMath::Max(ClampedDist * 0.85, 34.0) + static_cast<double>(FMath::Max(WallNormalGap, 0.0f));
-			TangentOffset = -FMath::Clamp(ClampedDist * 0.35, 10.0, 40.0);
-			LateralOffset = FMath::Clamp(RelativeInScene.Z, -30.0, 30.0);
+			NormalOffset             = FMath::Max(ClampedDist * 0.85, 34.0) + static_cast<double>(FMath::Max(WallNormalGap, 0.0f));
+			TangentOffset            = -FMath::Clamp(ClampedDist * 0.35, 10.0, 40.0);
+			LateralOffset            = FMath::Clamp(RelativeInScene.Z, -30.0, 30.0);
 		}
 	}
 
 	OutAttackerOffset = FVector(TangentOffset, NormalOffset, LateralOffset);
 }
 
-FVector UWallDragSessionComponent::ComputeSafeFlingVelocity(
-	const bool bFromSurfaceDrag,
-	const ESurfaceDragType SurfaceType,
-	const FVector& ForwardOrTangent,
-	const FVector& SurfaceNormal,
-	const UWallDragConfigDataAsset* Config)
+FVector UWallDragSessionComponent::ComputeSafeFlingVelocity(const bool                      bFromSurfaceDrag,
+                                                            const ESurfaceDragType          SurfaceType,
+                                                            const FVector&                  ForwardOrTangent,
+                                                            const FVector&                  SurfaceNormal,
+                                                            const UWallDragConfigDataAsset* Config)
 {
 	const double WallSpeed  = Config ? static_cast<double>(Config->FlingWallLaunchSpeed) : 1400.0;
 	const double AirSpeed   = Config ? static_cast<double>(Config->FlingAirLaunchSpeed) : 1100.0;
@@ -431,10 +425,10 @@ FVector UWallDragSessionComponent::ComputeSafeFlingVelocity(
 
 	if (!bFromSurfaceDrag)
 	{
-		const double FwdWeight = Config ? static_cast<double>(Config->FlingAirForwardWeight) : 0.95;
-		const double UpWeight  = Config ? static_cast<double>(Config->FlingAirUpwardWeight) : 0.18;
+		const double  FwdWeight     = Config ? static_cast<double>(Config->FlingAirForwardWeight) : 0.95;
+		const double  UpWeight      = Config ? static_cast<double>(Config->FlingAirUpwardWeight) : 0.18;
 		const FVector HorizontalFwd = SafeForward.GetSafeNormal2D().IsNearlyZero() ? FVector::ForwardVector : SafeForward.GetSafeNormal2D();
-		const FVector LaunchDir = (HorizontalFwd * FwdWeight + FVector::UpVector * UpWeight).GetSafeNormal();
+		const FVector LaunchDir     = (HorizontalFwd * FwdWeight + FVector::UpVector * UpWeight).GetSafeNormal();
 		return ClampLaunchUpwardSpeed(LaunchDir, AirSpeed, MaxUpSpeed);
 	}
 
@@ -442,9 +436,9 @@ FVector UWallDragSessionComponent::ComputeSafeFlingVelocity(
 	{
 		const FVector OutNormal = SafeNormal.IsNearlyZero() ? -FVector::UpVector : SafeNormal;
 		const FVector Tangent   = SafeForward.IsNearlyZero() ? FVector::ForwardVector : SafeForward;
-		const double TanWeight  = Config ? static_cast<double>(Config->FlingWallTangentWeight) : 0.72;
-		const double OutWeight  = FMath::Max(Config ? static_cast<double>(Config->FlingWallOutwardWeight) : 0.65, 0.70);
-		FVector LaunchDir       = (Tangent * TanWeight + OutNormal * OutWeight).GetSafeNormal();
+		const double  TanWeight = Config ? static_cast<double>(Config->FlingWallTangentWeight) : 0.72;
+		const double  OutWeight = FMath::Max(Config ? static_cast<double>(Config->FlingWallOutwardWeight) : 0.65, 0.70);
+		FVector       LaunchDir = (Tangent * TanWeight + OutNormal * OutWeight).GetSafeNormal();
 		if (FVector::DotProduct(LaunchDir, OutNormal) < 0.35)
 		{
 			LaunchDir = (LaunchDir + OutNormal * 0.65).GetSafeNormal();
@@ -456,9 +450,9 @@ FVector UWallDragSessionComponent::ComputeSafeFlingVelocity(
 	{
 		const FVector OutNormal = SafeNormal.IsNearlyZero() ? FVector::UpVector : SafeNormal;
 		const FVector Tangent   = SafeForward.IsNearlyZero() ? FVector::ForwardVector : SafeForward;
-		const double TanWeight  = Config ? static_cast<double>(Config->FlingGroundTangentWeight) : 0.90;
-		const double OutWeight  = Config ? static_cast<double>(Config->FlingGroundOutwardWeight) : 0.22;
-		FVector LaunchDir       = (Tangent * TanWeight + OutNormal * OutWeight).GetSafeNormal();
+		const double  TanWeight = Config ? static_cast<double>(Config->FlingGroundTangentWeight) : 0.90;
+		const double  OutWeight = Config ? static_cast<double>(Config->FlingGroundOutwardWeight) : 0.22;
+		FVector       LaunchDir = (Tangent * TanWeight + OutNormal * OutWeight).GetSafeNormal();
 		if (FVector::DotProduct(LaunchDir, OutNormal) < 0.15)
 		{
 			LaunchDir = (LaunchDir + OutNormal * 0.30).GetSafeNormal();
@@ -469,20 +463,20 @@ FVector UWallDragSessionComponent::ComputeSafeFlingVelocity(
 		if (FVector::DotProduct(Velocity.GetSafeNormal(), OutNormal) < 0.15)
 		{
 			const FVector MinClearDir = (Tangent * 0.96 + OutNormal * 0.28).GetSafeNormal();
-			Velocity = MinClearDir * WallSpeed;
+			Velocity                  = MinClearDir * WallSpeed;
 		}
 		return Velocity;
 	}
 
 	// Wall / Sloped Wall：先用水平切线与表面外法线合成向外抛射方向，再叠加受限微抬量，
 	// 防止末端上倾切线与向上权重叠加导致垂直冲天，同时保证倒斜墙严格朝墙外侧脱出。
-	const FVector OutNormal  = SafeNormal.IsNearlyZero() ? FVector::RightVector : SafeNormal;
-	const FVector Tangent2D  = SafeForward.GetSafeNormal2D().IsNearlyZero()
-		? FVector::CrossProduct(FVector::UpVector, OutNormal).GetSafeNormal()
-		: SafeForward.GetSafeNormal2D();
-	const double TanWeight   = Config ? static_cast<double>(Config->FlingWallTangentWeight) : 0.72;
-	const double OutWeight   = Config ? static_cast<double>(Config->FlingWallOutwardWeight) : 0.65;
-	const double UpWeight    = Config ? static_cast<double>(Config->FlingWallUpwardWeight) : 0.18;
+	const FVector OutNormal = SafeNormal.IsNearlyZero() ? FVector::RightVector : SafeNormal;
+	const FVector Tangent2D = SafeForward.GetSafeNormal2D().IsNearlyZero()
+		                          ? FVector::CrossProduct(FVector::UpVector, OutNormal).GetSafeNormal()
+		                          : SafeForward.GetSafeNormal2D();
+	const double TanWeight = Config ? static_cast<double>(Config->FlingWallTangentWeight) : 0.72;
+	const double OutWeight = Config ? static_cast<double>(Config->FlingWallOutwardWeight) : 0.65;
+	const double UpWeight  = Config ? static_cast<double>(Config->FlingWallUpwardWeight) : 0.18;
 
 	FVector LaunchDir = (Tangent2D * TanWeight + OutNormal * OutWeight + FVector::UpVector * UpWeight).GetSafeNormal();
 	if (LaunchDir.IsNearlyZero())
@@ -492,22 +486,22 @@ FVector UWallDragSessionComponent::ComputeSafeFlingVelocity(
 	else if (FVector::DotProduct(LaunchDir, OutNormal) < 0.25)
 	{
 		const double Deficit = 0.35 - FVector::DotProduct(LaunchDir, OutNormal);
-		LaunchDir = (LaunchDir + OutNormal * (Deficit + 0.15)).GetSafeNormal();
+		LaunchDir            = (LaunchDir + OutNormal * (Deficit + 0.15)).GetSafeNormal();
 	}
 
 	FVector Velocity = ClampLaunchUpwardSpeed(LaunchDir, WallSpeed, MaxUpSpeed);
 	if (FVector::DotProduct(Velocity.GetSafeNormal(), OutNormal) < 0.25)
 	{
 		const FVector SafeDir = (Velocity.GetSafeNormal() + OutNormal * 0.35).GetSafeNormal();
-		Velocity = ClampLaunchUpwardSpeed(SafeDir, WallSpeed, MaxUpSpeed);
+		Velocity              = ClampLaunchUpwardSpeed(SafeDir, WallSpeed, MaxUpSpeed);
 	}
 	return Velocity;
 }
 
 bool UWallDragSessionComponent::BeginSession(APawn* InTarget, const UWallDragConfigDataAsset* InConfig)
 {
-	APawn* Attacker = Cast<APawn>(GetOwner());
-	UWorld* World   = GetWorld();
+	APawn*  Attacker = Cast<APawn>(GetOwner());
+	UWorld* World    = GetWorld();
 	if (!IsValid(Attacker) || !Attacker->HasAuthority() || !World || !IsValid(InTarget) || !IsValid(InConfig) || Attacker == InTarget)
 	{
 		return false;
@@ -515,8 +509,11 @@ bool UWallDragSessionComponent::BeginSession(APawn* InTarget, const UWallDragCon
 
 	if (Phase != EWallDragPhase::Idle)
 	{
-		UE_LOGF(LogWallDrag, Warning, "UWallDragSessionComponent::BeginSession rejected because session is already active. Attacker=%ls Phase=%d",
-			*GetNameSafe(Attacker), static_cast<int32>(Phase));
+		UE_LOGF(LogWallDrag,
+		        Warning,
+		        "UWallDragSessionComponent::BeginSession rejected because session is already active. Attacker=%ls Phase=%d",
+		        *GetNameSafe(Attacker),
+		        static_cast<int32>(Phase));
 		return false;
 	}
 
@@ -529,17 +526,20 @@ bool UWallDragSessionComponent::BeginSession(APawn* InTarget, const UWallDragCon
 	UMoverComponent* TargetMover  = InTarget->FindComponentByClass<UMoverComponent>();
 	if (!IsValid(PrimaryMover) || !IsValid(TargetMover))
 	{
-		UE_LOGF(LogWallDrag, Warning, "UWallDragSessionComponent::BeginSession failed: missing UMoverComponent. Attacker=%ls Target=%ls",
-			*GetNameSafe(Attacker), *GetNameSafe(InTarget));
+		UE_LOGF(LogWallDrag,
+		        Warning,
+		        "UWallDragSessionComponent::BeginSession failed: missing UMoverComponent. Attacker=%ls Target=%ls",
+		        *GetNameSafe(Attacker),
+		        *GetNameSafe(InTarget));
 		return false;
 	}
 
-	ActiveConfig                 = InConfig;
-	ActiveVictim                 = InTarget;
-	AttackerMover                = PrimaryMover;
-	VictimMover                  = TargetMover;
-	AttackerASC                  = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Attacker);
-	VictimASC                    = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(InTarget);
+	ActiveConfig                   = InConfig;
+	ActiveVictim                   = InTarget;
+	AttackerMover                  = PrimaryMover;
+	VictimMover                    = TargetMover;
+	AttackerASC                    = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Attacker);
+	VictimASC                      = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(InTarget);
 	ActiveCarrySessionId           = AllocateWallDragSessionId();
 	ActivePairContactSessionId     = ActiveCarrySessionId;
 	ActiveWallGrindSessionId       = 0;
@@ -549,21 +549,21 @@ bool UWallDragSessionComponent::BeginSession(APawn* InTarget, const UWallDragCon
 	bScheduledDeferredContactClear = false;
 	ActiveSurfaceType              = ESurfaceDragType::Wall;
 
-	int32 SyncFrame = INDEX_NONE;
-	double StepMs   = 0.0;
+	int32  SyncFrame = INDEX_NONE;
+	double StepMs    = 0.0;
 	UE::YanMover::WallDrag::ComputeSynchronizedStartFrame(World, Attacker, InTarget, SyncFrame, StepMs);
 
-	CurrentCarryDirection = ResolveInitialCarryDirection(*Attacker, InConfig->CarryParams.MaxPitchDegrees);
+	CurrentCarryDirection               = ResolveInitialCarryDirection(*Attacker, InConfig->CarryParams.MaxPitchDegrees);
 	const FVector InitialAnchorLocation = Attacker->GetActorLocation()
-		+ CurrentCarryDirection * static_cast<double>(InConfig->CarryVictimForwardOffset)
-		+ FVector::UpVector * static_cast<double>(InConfig->CarryVictimVerticalOffset);
+	                                      + CurrentCarryDirection * static_cast<double>(InConfig->CarryVictimForwardOffset)
+	                                      + FVector::UpVector * static_cast<double>(InConfig->CarryVictimVerticalOffset);
 	const FVector InitialAnchorVelocity = CurrentCarryDirection * static_cast<double>(InConfig->CarryParams.CarrySpeed);
 
 	// 抓持飞行的实际超时由服务端 TickCarrying 按 Config->CarryParams.MaxCarryDurationSeconds 精确结算，
 	// 仿真层的 ExpirationSimTimeMs 须预留网络调度冗余，避免物理线程早于 ExecuteFlingRelease 自行退回常规模式。
-	constexpr float CarrySimulationSafetySlackSeconds = 1.5f;
-	FWallDragCarryParams SimCarryParams = InConfig->CarryParams;
-	SimCarryParams.MaxCarryDurationSeconds += CarrySimulationSafetySlackSeconds;
+	constexpr float      CarrySimulationSafetySlackSeconds = 1.5f;
+	FWallDragCarryParams SimCarryParams                    = InConfig->CarryParams;
+	SimCarryParams.MaxCarryDurationSeconds                 += CarrySimulationSafetySlackSeconds;
 
 	FWallDragCarryControlEffect AttackerEffect;
 	AttackerEffect.SessionId        = ActiveCarrySessionId;
@@ -588,10 +588,13 @@ bool UWallDragSessionComponent::BeginSession(APawn* InTarget, const UWallDragCon
 	const bool bVictimQueued   = UE::YanMover::WallDrag::SubmitCarryControlEffect(*TargetMover, VictimEffect, SyncFrame);
 	if (!bAttackerQueued || !bVictimQueued)
 	{
-		UE_LOGF(LogWallDrag, Warning, "UWallDragSessionComponent::BeginSession failed to submit Carry effects. AttackerQueued=%d VictimQueued=%d",
-			bAttackerQueued ? 1 : 0, bVictimQueued ? 1 : 0);
+		UE_LOGF(LogWallDrag,
+		        Warning,
+		        "UWallDragSessionComponent::BeginSession failed to submit Carry effects. AttackerQueued=%d VictimQueued=%d",
+		        bAttackerQueued ? 1 : 0,
+		        bVictimQueued ? 1 : 0);
 		SendCarryEndEffects(/*bClearPairContact=*/true);
-		ActiveCarrySessionId = 0;
+		ActiveCarrySessionId       = 0;
 		ActivePairContactSessionId = 0;
 		ActiveVictim.Reset();
 		ActiveConfig.Reset();
@@ -607,10 +610,17 @@ bool UWallDragSessionComponent::BeginSession(APawn* InTarget, const UWallDragCon
 	LastAnchorRefreshWorldTime = CarryStartWorldTime;
 	SetComponentTickEnabled(true);
 
-	UE_LOGF(LogWallDrag, Log,
-		"UWallDragSessionComponent::BeginSession started Carrying. SessionId=%llu Attacker=%ls Victim=%ls SyncFrame=%d Dir=(%.2f,%.2f,%.2f)",
-		ActiveCarrySessionId, *GetNameSafe(Attacker), *GetNameSafe(InTarget), SyncFrame,
-		CurrentCarryDirection.X, CurrentCarryDirection.Y, CurrentCarryDirection.Z);
+	UE_LOGF(LogWallDrag,
+	        Log,
+	        "UWallDragSessionComponent::BeginSession started Carrying. SessionId=%llu Attacker=%ls Victim=%ls SyncFrame=%d Dir=(%.2f,%.2f,%.2f)",
+	        ActiveCarrySessionId,
+	        *GetNameSafe(Attacker),
+	        *GetNameSafe(InTarget),
+	        SyncFrame,
+	        CurrentCarryDirection.X,
+	        CurrentCarryDirection.Y,
+	        CurrentCarryDirection.Z);
+
 	return true;
 }
 
@@ -621,8 +631,13 @@ void UWallDragSessionComponent::AbortSession(const TCHAR* Reason)
 		return;
 	}
 
-	UE_LOGF(LogWallDrag, Log, "UWallDragSessionComponent::AbortSession Phase=%d Reason=%ls CarrySession=%llu GrindSession=%llu",
-		static_cast<int32>(Phase), Reason ? Reason : TEXT("Unknown"), ActiveCarrySessionId, ActiveWallGrindSessionId);
+	UE_LOGF(LogWallDrag,
+	        Log,
+	        "UWallDragSessionComponent::AbortSession Phase=%d Reason=%ls CarrySession=%llu GrindSession=%llu",
+	        static_cast<int32>(Phase),
+	        Reason ? Reason : TEXT("Unknown"),
+	        ActiveCarrySessionId,
+	        ActiveWallGrindSessionId);
 
 	Phase = EWallDragPhase::Aborted;
 	CleanupSessionInternal(/*bWasAborted=*/true);
@@ -646,12 +661,12 @@ void UWallDragSessionComponent::EndPlay(const EEndPlayReason::Type EndPlayReason
 
 void UWallDragSessionComponent::TickCarrying(const float DeltaTime)
 {
-	const UWorld* World = GetWorld();
-	APawn* Attacker     = Cast<APawn>(GetOwner());
-	APawn* Victim       = ActiveVictim.Get();
-	const UWallDragConfigDataAsset* Config = ActiveConfig.Get();
+	const UWorld*                   World    = GetWorld();
+	APawn*                          Attacker = Cast<APawn>(GetOwner());
+	APawn*                          Victim   = ActiveVictim.Get();
+	const UWallDragConfigDataAsset* Config   = ActiveConfig.Get();
 	if (!World || !IsValid(Attacker) || !IsValid(Victim) || !IsValid(Config)
-		|| IsActorDeadOrInvalid(Attacker) || IsActorDeadOrInvalid(Victim))
+	    || IsActorDeadOrInvalid(Attacker) || IsActorDeadOrInvalid(Victim))
 	{
 		AbortSession(TEXT("CarryParticipantInvalid"));
 		return;
@@ -663,9 +678,9 @@ void UWallDragSessionComponent::TickCarrying(const float DeltaTime)
 		const FYanCharacterInputs* VictimInputs = TargetMover->GetLastInputCmd().InputCollection.FindDataByType<FYanCharacterInputs>();
 		if (VictimInputs && VictimInputs->bWantsToBreakFree)
 		{
-			const UAbilitySystemComponent* TargetASC = VictimASC.Get();
-			const bool bStillStunned = IsValid(TargetASC) && VictimStunEffectHandle.IsValid()
-				&& TargetASC->GetActiveGameplayEffect(VictimStunEffectHandle) != nullptr;
+			const UAbilitySystemComponent* TargetASC     = VictimASC.Get();
+			const bool                     bStillStunned = IsValid(TargetASC) && VictimStunEffectHandle.IsValid()
+			                                               && TargetASC->GetActiveGameplayEffect(VictimStunEffectHandle) != nullptr;
 			if (!bStillStunned)
 			{
 				AbortSession(TEXT("VictimBrokeFreeDuringCarry"));
@@ -680,7 +695,7 @@ void UWallDragSessionComponent::TickCarrying(const float DeltaTime)
 		CurrentCarryDirection = AttackerVelocity.GetSafeNormal();
 	}
 
-	const double Now = World->GetTimeSeconds();
+	const double Now          = World->GetTimeSeconds();
 	const double CarryElapsed = Now - CarryStartWorldTime;
 	if (CarryElapsed >= static_cast<double>(Config->CarryParams.MaxCarryDurationSeconds))
 	{
@@ -693,7 +708,7 @@ void UWallDragSessionComponent::TickCarrying(const float DeltaTime)
 	{
 		// 仅在攻方已进入物理抓持飞行并具备真实速度后再下发前瞻锚点，避免起飞前覆盖同步初始锚点。
 		const bool bAttackerCarryingInSim = IsValid(AttackerMover.Get())
-			&& AttackerMover->HasGameplayTag(Mover_IsWallDragCarrying, true);
+		                                    && AttackerMover->HasGameplayTag(Mover_IsWallDragCarrying, true);
 		if (bAttackerCarryingInSim && AttackerVelocity.SizeSquared() > 100.0)
 		{
 			LastAnchorRefreshWorldTime = Now;
@@ -717,38 +732,42 @@ void UWallDragSessionComponent::TickCarrying(const float DeltaTime)
 	TraceParams.Deceleration                = Config->DragDeceleration;
 	TraceParams.MinEntrySpeed               = Config->MinDragEntrySpeed;
 
-	const double EffectiveSpeed = FMath::Max(AttackerVelocity.Size(), static_cast<double>(Config->MinDragEntrySpeed));
-	const FVector MoveVel = (AttackerVelocity.SizeSquared() > 100.0 ? AttackerVelocity.GetSafeNormal() : CurrentCarryDirection) * EffectiveSpeed;
+	const double  EffectiveSpeed   = FMath::Max(AttackerVelocity.Size(), static_cast<double>(Config->MinDragEntrySpeed));
+	const FVector MoveVel          = (AttackerVelocity.SizeSquared() > 100.0 ? AttackerVelocity.GetSafeNormal() : CurrentCarryDirection) * EffectiveSpeed;
 	const FVector FallbackSlideDir = ResolveFallbackSlideDirection(*Attacker, AttackerMover.Get(), SurfaceHit.ImpactNormal, CurrentCarryDirection);
-	const AActor* IgnoredActors[2] = { Attacker, Victim };
+	const AActor* IgnoredActors[2] = {Attacker, Victim};
 
 	FWallDragSurfaceTraceResult TraceResult;
-	const bool bHasValidPath = UMoverTargetingLibrary::TraceWallDragSurfacePathFromHit(
-		World,
-		SurfaceHit,
-		MoveVel,
-		FallbackSlideDir,
-		TraceParams,
-		IgnoredActors,
-		TraceResult);
+	const bool                  bHasValidPath = UMoverTargetingLibrary::TraceWallDragSurfacePathFromHit(World,
+	                                                                                                    SurfaceHit,
+	                                                                                                    MoveVel,
+	                                                                                                    FallbackSlideDir,
+	                                                                                                    TraceParams,
+	                                                                                                    IgnoredActors,
+	                                                                                                    TraceResult);
 
 	const ESurfaceDragType ClassifiedType = bHasValidPath
-		? TraceResult.SurfaceType
-		: WallDragSurface::ClassifySurfaceNormal(SurfaceHit.ImpactNormal, TraceParams.GroundMinNormalZ, TraceParams.CeilingMaxNormalZ);
+		                                        ? TraceResult.SurfaceType
+		                                        : WallDragSurface::ClassifySurfaceNormal(SurfaceHit.ImpactNormal, TraceParams.GroundMinNormalZ, TraceParams.CeilingMaxNormalZ);
 
 	const bool bHasGroundSceneOrFallback = (Config->ResolveDragLoopSceneAsset(ESurfaceDragType::Ground) != nullptr)
-		|| Config->bUseWallSceneFallbackForGround;
+	                                       || Config->bUseWallSceneFallbackForGround;
 
-	const EWallDragCarryImpactDecision Decision = EvaluateCarryImpactDecision(
-		ClassifiedType,
-		Config->GroundImpactBehavior,
-		bHasValidPath,
-		bHasGroundSceneOrFallback);
+	const EWallDragCarryImpactDecision Decision = EvaluateCarryImpactDecision(ClassifiedType,
+	                                                                          Config->GroundImpactBehavior,
+	                                                                          bHasValidPath,
+	                                                                          bHasGroundSceneOrFallback);
 
-	UE_LOGF(LogWallDrag, Log,
-		"UWallDragSessionComponent::TickCarrying surface hit. SurfaceType=%d HasPath=%d Points=%d Decision=%d Normal=(%.2f,%.2f,%.2f)",
-		static_cast<int32>(ClassifiedType), bHasValidPath ? 1 : 0, TraceResult.SurfacePath.Num(), static_cast<int32>(Decision),
-		SurfaceHit.ImpactNormal.X, SurfaceHit.ImpactNormal.Y, SurfaceHit.ImpactNormal.Z);
+	UE_LOGF(LogWallDrag,
+	        Log,
+	        "UWallDragSessionComponent::TickCarrying surface hit. SurfaceType=%d HasPath=%d Points=%d Decision=%d Normal=(%.2f,%.2f,%.2f)",
+	        static_cast<int32>(ClassifiedType),
+	        bHasValidPath ? 1 : 0,
+	        TraceResult.SurfacePath.Num(),
+	        static_cast<int32>(Decision),
+	        SurfaceHit.ImpactNormal.X,
+	        SurfaceHit.ImpactNormal.Y,
+	        SurfaceHit.ImpactNormal.Z);
 
 	if (Decision == EWallDragCarryImpactDecision::EnterWallDrag || Decision == EWallDragCarryImpactDecision::EnterGroundDrag)
 	{
@@ -763,8 +782,8 @@ void UWallDragSessionComponent::TickCarrying(const float DeltaTime)
 
 void UWallDragSessionComponent::RefreshVictimCarryAnchor(const APawn& Attacker, const FVector& CarryDir, const FVector& CarryVelocity)
 {
-	UMoverComponent* TargetMover = VictimMover.Get();
-	const UWallDragConfigDataAsset* Config = ActiveConfig.Get();
+	UMoverComponent*                TargetMover = VictimMover.Get();
+	const UWallDragConfigDataAsset* Config      = ActiveConfig.Get();
 	if (!IsValid(TargetMover) || !IsValid(Config) || ActiveCarrySessionId == 0)
 	{
 		return;
@@ -772,26 +791,26 @@ void UWallDragSessionComponent::RefreshVictimCarryAnchor(const APawn& Attacker, 
 
 	// 联网模式下守方快照按 EventSchedulingMinDelaySeconds 延迟生效，叠加 GT-PT 同步提前量避免守方掉入攻方身后；
 	// 水平贴地平飞时屏蔽地面脱穿产生的向上速度漂移，防止守方被抬高到攻方头顶。
-	const bool bNetworked = Attacker.GetNetMode() != NM_Standalone;
+	const bool       bNetworked                 = Attacker.GetNetMode() != NM_Standalone;
 	constexpr double NetLeadCompensationSeconds = 0.06;
-	const double SchedulingDelaySeconds = bNetworked
-		? (static_cast<double>(UE::YanMover::ContextualScene::GetEventSchedulingDelaySeconds(ActiveVictim.Get())) + NetLeadCompensationSeconds)
-		: 0.0;
+	const double     SchedulingDelaySeconds     = bNetworked
+		                                              ? (static_cast<double>(UE::YanMover::ContextualScene::GetEventSchedulingDelaySeconds(ActiveVictim.Get())) + NetLeadCompensationSeconds)
+		                                              : 0.0;
 	FVector EffectiveCarryVel = CarryVelocity;
 	if (FMath::Abs(CarryDir.Z) < 0.05 && EffectiveCarryVel.Z > 0.0)
 	{
 		EffectiveCarryVel.Z = 0.0;
 	}
-	const FVector AttackerLocation = Attacker.GetActorLocation();
+	const FVector AttackerLocation     = Attacker.GetActorLocation();
 	const FVector PredictedAttackerLoc = AttackerLocation + EffectiveCarryVel * SchedulingDelaySeconds;
-	FVector AnchorLocation = PredictedAttackerLoc
-		+ CarryDir * static_cast<double>(Config->CarryVictimForwardOffset)
-		+ FVector::UpVector * static_cast<double>(Config->CarryVictimVerticalOffset);
+	FVector       AnchorLocation       = PredictedAttackerLoc
+	                                     + CarryDir * static_cast<double>(Config->CarryVictimForwardOffset)
+	                                     + FVector::UpVector * static_cast<double>(Config->CarryVictimVerticalOffset);
 	FVector AnchorVelocity = EffectiveCarryVel;
 
 	if (const UWorld* World = GetWorld())
 	{
-		float VictimRadius = 34.0f;
+		float VictimRadius     = 34.0f;
 		float VictimHalfHeight = 90.0f;
 		if (const APawn* VictimPawn = ActiveVictim.Get())
 		{
@@ -813,18 +832,17 @@ void UWallDragSessionComponent::RefreshVictimCarryAnchor(const APawn& Attacker, 
 		}
 
 		FHitResult AnchorHit;
-		if (World->SweepSingleByObjectType(
-			    AnchorHit,
-			    AttackerLocation,
-			    AnchorLocation,
-			    FQuat::Identity,
-			    ObjectParams,
-			    FCollisionShape::MakeSphere(FMath::Max(VictimRadius + 4.0f, 18.0f)),
-			    QueryParams)
-			&& AnchorHit.bBlockingHit)
+		if (World->SweepSingleByObjectType(AnchorHit,
+		                                   AttackerLocation,
+		                                   AnchorLocation,
+		                                   FQuat::Identity,
+		                                   ObjectParams,
+		                                   FCollisionShape::MakeSphere(FMath::Max(VictimRadius + 4.0f, 18.0f)),
+		                                   QueryParams)
+		    && AnchorHit.bBlockingHit)
 		{
-			const FVector HitNormal = AnchorHit.ImpactNormal.GetSafeNormal();
-			AnchorLocation = AnchorHit.Location + HitNormal * 2.0;
+			const FVector HitNormal    = AnchorHit.ImpactNormal.GetSafeNormal();
+			AnchorLocation             = AnchorHit.Location + HitNormal * 2.0;
 			const double IntoWallSpeed = FVector::DotProduct(AnchorVelocity, HitNormal);
 			if (IntoWallSpeed < 0.0)
 			{
@@ -848,7 +866,7 @@ void UWallDragSessionComponent::RefreshVictimCarryAnchor(const APawn& Attacker, 
 
 bool UWallDragSessionComponent::ProbeCarrySurfaceHit(const APawn& Attacker, const APawn& Victim, const FVector& CarryDir, FHitResult& OutHit) const
 {
-	const UWorld* World = GetWorld();
+	const UWorld*                   World  = GetWorld();
 	const UWallDragConfigDataAsset* Config = ActiveConfig.Get();
 	if (!World || !IsValid(Config))
 	{
@@ -868,17 +886,17 @@ bool UWallDragSessionComponent::ProbeCarrySurfaceHit(const APawn& Attacker, cons
 	QueryParams.bReturnPhysicalMaterial = true;
 
 	const FCollisionShape ProbeShape = FCollisionShape::MakeSphere(FMath::Max(Config->CarryProbeSphereRadius, 8.0f));
-	const double LookAhead = static_cast<double>(Config->CarryProbeLookAheadDistance);
+	const double          LookAhead  = static_cast<double>(Config->CarryProbeLookAheadDistance);
 
 	// 远距离（最长 5m）抓人刚起步时，待攻守收拢至抓持间距附近再启用守方前探，避免攻方尚在数米外时提前触发贴墙。
-	const FVector AttackerStart = Attacker.GetActorLocation();
-	const FVector VictimStart   = Victim.GetActorLocation();
-	const double MaxConvergedDist = static_cast<double>(Config->CarryVictimForwardOffset) + 120.0;
+	const FVector AttackerStart    = Attacker.GetActorLocation();
+	const FVector VictimStart      = Victim.GetActorLocation();
+	const double  MaxConvergedDist = static_cast<double>(Config->CarryVictimForwardOffset) + 120.0;
 	if (FVector::DistSquared(AttackerStart, VictimStart) <= FMath::Square(MaxConvergedDist))
 	{
 		const FVector VictimEnd = VictimStart + CarryDir * LookAhead;
 		if (World->SweepSingleByObjectType(OutHit, VictimStart, VictimEnd, FQuat::Identity, ObjectParams, ProbeShape, QueryParams)
-			&& OutHit.bBlockingHit)
+		    && OutHit.bBlockingHit)
 		{
 			return true;
 		}
@@ -886,15 +904,15 @@ bool UWallDragSessionComponent::ProbeCarrySurfaceHit(const APawn& Attacker, cons
 
 	const FVector AttackerEnd = AttackerStart + CarryDir * (LookAhead + static_cast<double>(Config->CarryVictimForwardOffset));
 	return World->SweepSingleByObjectType(OutHit, AttackerStart, AttackerEnd, FQuat::Identity, ObjectParams, ProbeShape, QueryParams)
-		&& OutHit.bBlockingHit;
+	       && OutHit.bBlockingHit;
 }
 
 bool UWallDragSessionComponent::TransitionToDragging(const FWallDragSurfaceTraceResult& TraceResult, const FHitResult& InitialHit)
 {
-	APawn* Attacker = Cast<APawn>(GetOwner());
-	APawn* Victim   = ActiveVictim.Get();
-	UMoverComponent* PrimaryMover = AttackerMover.Get();
-	const UWallDragConfigDataAsset* Config = ActiveConfig.Get();
+	APawn*                          Attacker     = Cast<APawn>(GetOwner());
+	APawn*                          Victim       = ActiveVictim.Get();
+	UMoverComponent*                PrimaryMover = AttackerMover.Get();
+	const UWallDragConfigDataAsset* Config       = ActiveConfig.Get();
 	if (!IsValid(Attacker) || !IsValid(Victim) || !IsValid(PrimaryMover) || !IsValid(Config))
 	{
 		return false;
@@ -906,65 +924,64 @@ bool UWallDragSessionComponent::TransitionToDragging(const FWallDragSurfaceTrace
 		return false;
 	}
 
-	float AttackerRadius = 34.0f;
+	float AttackerRadius     = 34.0f;
 	float AttackerHalfHeight = 90.0f;
-	float VictimRadius = 34.0f;
-	float VictimHalfHeight = 90.0f;
+	float VictimRadius       = 34.0f;
+	float VictimHalfHeight   = 90.0f;
 	GetPawnCapsuleDimensions(*Attacker, AttackerRadius, AttackerHalfHeight);
 	GetPawnCapsuleDimensions(*Victim, VictimRadius, VictimHalfHeight);
 
-	FTransform AttackerInScene = FTransform::Identity;
-	FTransform VictimInScene   = FTransform::Identity;
-	UContextualAnimSceneAsset* DragSceneAsset = Config->ResolveDragLoopSceneAsset(TraceResult.SurfaceType);
-	const bool bHasCASRoots = Config->bDeriveWallOffsetFromCAS
-		&& TryExtractSceneFrameZeroRoots(DragSceneAsset, *Attacker, *Victim, AttackerInScene, VictimInScene);
+	FTransform                 AttackerInScene = FTransform::Identity;
+	FTransform                 VictimInScene   = FTransform::Identity;
+	UContextualAnimSceneAsset* DragSceneAsset  = Config->ResolveDragLoopSceneAsset(TraceResult.SurfaceType);
+	const bool                 bHasCASRoots    = Config->bDeriveWallOffsetFromCAS
+	                                             && TryExtractSceneFrameZeroRoots(DragSceneAsset, *Attacker, *Victim, AttackerInScene, VictimInScene);
 
-	FVector AttackerOffset = FVector::ZeroVector;
-	FVector VictimOffset   = FVector::ZeroVector;
-	float AttackerYawOffset = Config->AttackerYawOffsetFromTangent;
-	float VictimYawOffset   = Config->VictimYawOffsetFromTangent;
-	ComputeSurfaceFrameFormationOffsets(
-		TraceResult.SurfaceType,
-		AttackerInScene,
-		VictimInScene,
-		AttackerRadius,
-		VictimRadius,
-		Config->WallPairNormalGap,
-		Config->GroundPairLateralOffset,
-		Config->GroundPairTrailingOffset,
-		bHasCASRoots,
-		Config->AttackerYawOffsetFromTangent,
-		Config->VictimYawOffsetFromTangent,
-		AttackerOffset,
-		VictimOffset,
-		AttackerYawOffset,
-		VictimYawOffset);
+	FVector AttackerOffset    = FVector::ZeroVector;
+	FVector VictimOffset      = FVector::ZeroVector;
+	float   AttackerYawOffset = Config->AttackerYawOffsetFromTangent;
+	float   VictimYawOffset   = Config->VictimYawOffsetFromTangent;
+	ComputeSurfaceFrameFormationOffsets(TraceResult.SurfaceType,
+	                                    AttackerInScene,
+	                                    VictimInScene,
+	                                    AttackerRadius,
+	                                    VictimRadius,
+	                                    Config->WallPairNormalGap,
+	                                    Config->GroundPairLateralOffset,
+	                                    Config->GroundPairTrailingOffset,
+	                                    bHasCASRoots,
+	                                    Config->AttackerYawOffsetFromTangent,
+	                                    Config->VictimYawOffsetFromTangent,
+	                                    AttackerOffset,
+	                                    VictimOffset,
+	                                    AttackerYawOffset,
+	                                    VictimYawOffset);
 
 	BindWallGrindDelegates(*GrindComp);
 
 	UWallGrindAuthorityComponent::FExternalPairStartParams StartParams;
-	StartParams.Target                      = Victim;
-	StartParams.TraceResult                 = TraceResult;
-	StartParams.AttackerFrameOffset         = AttackerOffset;
-	StartParams.VictimFrameOffset           = VictimOffset;
-	StartParams.EntrySpeed                  = FMath::Max(TraceResult.EntrySpeed, Config->MinDragEntrySpeed);
-	StartParams.Deceleration                = Config->DragDeceleration;
-	StartParams.MaxGrindDurationSeconds     = Config->MaxDragDurationSeconds;
+	StartParams.Target                       = Victim;
+	StartParams.TraceResult                  = TraceResult;
+	StartParams.AttackerFrameOffset          = AttackerOffset;
+	StartParams.VictimFrameOffset            = VictimOffset;
+	StartParams.EntrySpeed                   = FMath::Max(TraceResult.EntrySpeed, Config->MinDragEntrySpeed);
+	StartParams.Deceleration                 = Config->DragDeceleration;
+	StartParams.MaxGrindDurationSeconds      = Config->MaxDragDurationSeconds;
 	// 联网调度存在提前量，跳过基于旧 StartLocation 的 Pull，改用实时位置限速吸合（Hold）防止倒拉突变。
-	StartParams.PullDurationMs              = (Attacker->GetNetMode() != NM_Standalone) ? 0.0f : Config->PullDurationMs;
-	StartParams.EaseExponent                = Config->PullEaseExponent;
-	StartParams.MaxHoldSpeed                = Config->MaxHoldSpeed;
-	StartParams.GrindDelayMs                = Config->GrindDelayMs;
-	StartParams.DistanceStepIntervalCm      = Config->DistanceStepIntervalCm;
-	StartParams.bControlAttackerOrientation = true;
+	StartParams.PullDurationMs               = (Attacker->GetNetMode() != NM_Standalone) ? 0.0f : Config->PullDurationMs;
+	StartParams.EaseExponent                 = Config->PullEaseExponent;
+	StartParams.MaxHoldSpeed                 = Config->MaxHoldSpeed;
+	StartParams.GrindDelayMs                 = Config->GrindDelayMs;
+	StartParams.DistanceStepIntervalCm       = Config->DistanceStepIntervalCm;
+	StartParams.bControlAttackerOrientation  = true;
 	StartParams.AttackerYawOffsetFromTangent = AttackerYawOffset;
-	StartParams.bControlVictimOrientation   = true;
-	StartParams.VictimYawOffsetFromTangent  = VictimYawOffset;
-	StartParams.PreferredGrindMode          = Config->PreferredGrindMode;
-	StartParams.bRequireHoldInput           = false;
-	StartParams.bRequireAbilityAuthWindow   = false;
-	StartParams.StunEffect                  = Config->StunEffect;
-	StartParams.GrabbedEffect               = Config->GrabbedEffect;
+	StartParams.bControlVictimOrientation    = true;
+	StartParams.VictimYawOffsetFromTangent   = VictimYawOffset;
+	StartParams.PreferredGrindMode           = Config->PreferredGrindMode;
+	StartParams.bRequireHoldInput            = false;
+	StartParams.bRequireAbilityAuthWindow    = false;
+	StartParams.StunEffect                   = Config->StunEffect;
+	StartParams.GrabbedEffect                = Config->GrabbedEffect;
 
 	const uint64 NewGrindSessionId = GrindComp->StartPreSampledPair(PrimaryMover, StartParams);
 	if (NewGrindSessionId == 0)
@@ -986,9 +1003,13 @@ bool UWallDragSessionComponent::TransitionToDragging(const FWallDragSurfaceTrace
 	TriggerGameplayCue(Config->DragImpactCueTag, InitialHit.ImpactPoint, InitialHit.ImpactNormal);
 	PlayCameraShakeOnParticipants(Config->DragStepCameraShakeTag, Config->DragStepCameraShakeScale);
 
-	UE_LOGF(LogWallDrag, Log,
-		"UWallDragSessionComponent::TransitionToDragging succeeded. GrindSessionId=%llu SurfaceType=%d Points=%d EntrySpeed=%.1f",
-		ActiveWallGrindSessionId, static_cast<int32>(ActiveSurfaceType), TraceResult.SurfacePath.Num(), StartParams.EntrySpeed);
+	UE_LOGF(LogWallDrag,
+	        Log,
+	        "UWallDragSessionComponent::TransitionToDragging succeeded. GrindSessionId=%llu SurfaceType=%d Points=%d EntrySpeed=%.1f",
+	        ActiveWallGrindSessionId,
+	        static_cast<int32>(ActiveSurfaceType),
+	        TraceResult.SurfacePath.Num(),
+	        StartParams.EntrySpeed);
 	return true;
 }
 
@@ -1015,9 +1036,9 @@ void UWallDragSessionComponent::HandleWallGrindStarted(const uint64 WallGrindSes
 
 void UWallDragSessionComponent::StartExternalTrajectoryDragCAS(const uint64 WallGrindSessionId, const ESurfaceDragType SurfaceType)
 {
-	APawn* Attacker = Cast<APawn>(GetOwner());
-	APawn* Victim   = ActiveVictim.Get();
-	const UWallDragConfigDataAsset* Config = ActiveConfig.Get();
+	APawn*                          Attacker = Cast<APawn>(GetOwner());
+	APawn*                          Victim   = ActiveVictim.Get();
+	const UWallDragConfigDataAsset* Config   = ActiveConfig.Get();
 	if (!IsValid(Attacker) || !IsValid(Victim) || !IsValid(Config))
 	{
 		return;
@@ -1037,15 +1058,16 @@ void UWallDragSessionComponent::StartExternalTrajectoryDragCAS(const uint64 Wall
 	}
 
 	FContextualAnimSceneBindings DragBindings;
-	if (!UContextualAnimUtilities::BP_CreateContextualAnimSceneBindingsForTwoActors(
-		    DragSceneAsset,
-		    FContextualAnimSceneBindingContext(Attacker),
-		    FContextualAnimSceneBindingContext(Victim),
-		    DragBindings)
-		|| !DragBindings.IsValid() || DragBindings.Num() != 2)
+	if (!UContextualAnimUtilities::BP_CreateContextualAnimSceneBindingsForTwoActors(DragSceneAsset,
+	                                                                                FContextualAnimSceneBindingContext(Attacker),
+	                                                                                FContextualAnimSceneBindingContext(Victim),
+	                                                                                DragBindings)
+	    || !DragBindings.IsValid() || DragBindings.Num() != 2)
 	{
-		UE_LOGF(LogWallDrag, Warning, "UWallDragSessionComponent::StartExternalTrajectoryDragCAS failed to build bindings. Asset=%ls",
-			*GetNameSafe(DragSceneAsset));
+		UE_LOGF(LogWallDrag,
+		        Warning,
+		        "UWallDragSessionComponent::StartExternalTrajectoryDragCAS failed to build bindings. Asset=%ls",
+		        *GetNameSafe(DragSceneAsset));
 		return;
 	}
 
@@ -1062,9 +1084,9 @@ void UWallDragSessionComponent::HandleWallGrindDistanceStep(AActor* Target, cons
 		return;
 	}
 
-	const UWallDragConfigDataAsset* Config = ActiveConfig.Get();
-	UAbilitySystemComponent* SourceASC = AttackerASC.Get();
-	UAbilitySystemComponent* TargetASC = VictimASC.Get();
+	const UWallDragConfigDataAsset* Config    = ActiveConfig.Get();
+	UAbilitySystemComponent*        SourceASC = AttackerASC.Get();
+	UAbilitySystemComponent*        TargetASC = VictimASC.Get();
 	if (!IsValid(Config))
 	{
 		return;
@@ -1088,20 +1110,20 @@ void UWallDragSessionComponent::HandleWallGrindDistanceStep(AActor* Target, cons
 
 void UWallDragSessionComponent::HandleSurfaceStepFeedbackAndDestruction(const FWallGrindDistanceStepSnapshot& Step) const
 {
-	const UWorld* World = GetWorld();
+	const UWorld*                   World  = GetWorld();
 	const UWallDragConfigDataAsset* Config = ActiveConfig.Get();
 	if (!World || !IsValid(Config))
 	{
 		return;
 	}
 
-	const FVector NormalDir = Step.SurfaceNormal.GetSafeNormal();
-	const FVector TangentDir = Step.Tangent.GetSafeNormal();
+	const FVector    NormalDir       = Step.SurfaceNormal.GetSafeNormal();
+	const FVector    TangentDir      = Step.Tangent.GetSafeNormal();
 	EPhysicalSurface DetectedSurface = SurfaceType_Default;
 
 	if (!NormalDir.IsNearlyZero())
 	{
-		const double ProbeDist = static_cast<double>(Config->DestructionProbeDistance);
+		const double  ProbeDist  = static_cast<double>(Config->DestructionProbeDistance);
 		const FVector SweepStart = Step.SurfaceLocation + NormalDir * ProbeDist;
 		const FVector SweepEnd   = Step.SurfaceLocation - NormalDir * ProbeDist;
 
@@ -1118,18 +1140,17 @@ void UWallDragSessionComponent::HandleSurfaceStepFeedbackAndDestruction(const FW
 		}
 
 		TArray<FHitResult> ProbeHits;
-		World->SweepMultiByObjectType(
-			ProbeHits,
-			SweepStart,
-			SweepEnd,
-			FQuat::Identity,
-			ObjectParams,
-			FCollisionShape::MakeSphere(FMath::Max(Config->DestructionProbeRadius, 10.0f)),
-			QueryParams);
+		World->SweepMultiByObjectType(ProbeHits,
+		                              SweepStart,
+		                              SweepEnd,
+		                              FQuat::Identity,
+		                              ObjectParams,
+		                              FCollisionShape::MakeSphere(FMath::Max(Config->DestructionProbeRadius, 10.0f)),
+		                              QueryParams);
 
 		const FVector BreakingVelocity = TangentDir * static_cast<double>(Config->DestructionTangentVelocity)
-			+ NormalDir * static_cast<double>(Config->DestructionOutwardVelocity)
-			+ FVector::UpVector * static_cast<double>(Config->DestructionUpwardVelocity);
+		                                 + NormalDir * static_cast<double>(Config->DestructionOutwardVelocity)
+		                                 + FVector::UpVector * static_cast<double>(Config->DestructionUpwardVelocity);
 
 		for (const FHitResult& ProbeHit : ProbeHits)
 		{
@@ -1154,13 +1175,12 @@ void UWallDragSessionComponent::HandleSurfaceStepFeedbackAndDestruction(const FW
 
 			constexpr int32 PropagationDepth  = 0;
 			constexpr float PropagationFactor = 0.0f;
-			Collection->ApplyExternalStrain(
-				ProbeHit.Item,
-				Step.SurfaceLocation,
-				Config->DestructionStrainRadius,
-				PropagationDepth,
-				PropagationFactor,
-				Config->DestructionExternalStrain);
+			Collection->ApplyExternalStrain(ProbeHit.Item,
+			                                Step.SurfaceLocation,
+			                                Config->DestructionStrainRadius,
+			                                PropagationDepth,
+			                                PropagationFactor,
+			                                Config->DestructionExternalStrain);
 			Collection->ApplyBreakingLinearVelocity(ProbeHit.Item, BreakingVelocity);
 		}
 	}
@@ -1176,39 +1196,43 @@ void UWallDragSessionComponent::HandleWallGrindEnded(AActor* Target, const EWall
 		return;
 	}
 
-	UE_LOGF(LogWallDrag, Log,
-		"UWallDragSessionComponent::HandleWallGrindEnded SessionId=%llu Reason=%d SurfaceType=%d GroundTransition=%d Traveled=%.1f",
-		EndSnapshot.SessionId, static_cast<int32>(Reason), static_cast<int32>(EndSnapshot.SurfaceType),
-		EndSnapshot.bPathEndedAtGroundTransition ? 1 : 0, EndSnapshot.TotalTraveledDistance);
+	UE_LOGF(LogWallDrag,
+	        Log,
+	        "UWallDragSessionComponent::HandleWallGrindEnded SessionId=%llu Reason=%d SurfaceType=%d GroundTransition=%d Traveled=%.1f",
+	        EndSnapshot.SessionId,
+	        static_cast<int32>(Reason),
+	        static_cast<int32>(EndSnapshot.SurfaceType),
+	        EndSnapshot.bPathEndedAtGroundTransition ? 1 : 0,
+	        EndSnapshot.TotalTraveledDistance);
 
 	ActiveWallGrindSessionId = 0;
 	UnbindWallGrindDelegates();
 
 	if (Reason == EWallGrindEndReason::VictimBrokeFree
-		|| Reason == EWallGrindEndReason::CancelledByAuthority
-		|| Reason == EWallGrindEndReason::ParticipantInvalid)
+	    || Reason == EWallGrindEndReason::CancelledByAuthority
+	    || Reason == EWallGrindEndReason::ParticipantInvalid)
 	{
 		AbortSession(TEXT("WallGrindInterrupted"));
 		return;
 	}
 
 	// 若沿斜墙向下拖行碰地且配置允许贴地拖行，尝试无缝转入地面 3D 摩擦段。
-	const UWallDragConfigDataAsset* Config = ActiveConfig.Get();
-	APawn* Attacker = Cast<APawn>(GetOwner());
-	APawn* Victim   = ActiveVictim.Get();
-	const UWorld* World = GetWorld();
+	const UWallDragConfigDataAsset* Config   = ActiveConfig.Get();
+	APawn*                          Attacker = Cast<APawn>(GetOwner());
+	APawn*                          Victim   = ActiveVictim.Get();
+	const UWorld*                   World    = GetWorld();
 
 	if (EndSnapshot.bPathEndedAtGroundTransition
-		&& EndSnapshot.SurfaceType == ESurfaceDragType::Wall
-		&& !bHasTransitionedWallToGround
-		&& IsValid(Config)
-		&& Config->GroundImpactBehavior == EGroundImpactBehavior::GroundDrag
-		&& IsValid(Attacker) && IsValid(Victim) && World != nullptr)
+	    && EndSnapshot.SurfaceType == ESurfaceDragType::Wall
+	    && !bHasTransitionedWallToGround
+	    && IsValid(Config)
+	    && Config->GroundImpactBehavior == EGroundImpactBehavior::GroundDrag
+	    && IsValid(Attacker) && IsValid(Victim) && World != nullptr)
 	{
 		bHasTransitionedWallToGround = true;
 		StopActiveCAS();
 
-		float VictimRadius = 34.0f;
+		float VictimRadius     = 34.0f;
 		float VictimHalfHeight = 90.0f;
 		GetPawnCapsuleDimensions(*Victim, VictimRadius, VictimHalfHeight);
 
@@ -1223,24 +1247,22 @@ void UWallDragSessionComponent::HandleWallGrindEnded(AActor* Target, const EWall
 		SyntheticGroundHit.ImpactPoint  = EndSnapshot.GroundTransitionPoint;
 		SyntheticGroundHit.ImpactNormal = EndSnapshot.GroundTransitionNormal.GetSafeNormal();
 
-		const FVector GroundSlideDir = WallDragSurface::ProjectDirectionOntoSurface(
-			EndSnapshot.EndTangent,
-			SyntheticGroundHit.ImpactNormal,
-			EndSnapshot.EndTangent.GetSafeNormal2D(),
-			ESurfaceDragType::Ground,
-			TraceParams.MaxWallPitchDegrees);
-		const AActor* IgnoredActors[2] = { Attacker, Victim };
+		const FVector GroundSlideDir = WallDragSurface::ProjectDirectionOntoSurface(EndSnapshot.EndTangent,
+		                                                                            SyntheticGroundHit.ImpactNormal,
+		                                                                            EndSnapshot.EndTangent.GetSafeNormal2D(),
+		                                                                            ESurfaceDragType::Ground,
+		                                                                            TraceParams.MaxWallPitchDegrees);
+		const AActor*               IgnoredActors[2] = {Attacker, Victim};
 		FWallDragSurfaceTraceResult GroundTrace;
-		if (UMoverTargetingLibrary::TraceWallDragSurfacePathFromHit(
-			    World,
-			    SyntheticGroundHit,
-			    GroundSlideDir * static_cast<double>(Config->MinDragEntrySpeed),
-			    GroundSlideDir,
-			    TraceParams,
-			    IgnoredActors,
-			    GroundTrace)
-			&& GroundTrace.SurfaceType == ESurfaceDragType::Ground
-			&& YanWallGrindPath::ComputeTotalLength(GroundTrace.SurfacePath) >= MinGroundTransitionPathLength)
+		if (UMoverTargetingLibrary::TraceWallDragSurfacePathFromHit(World,
+		                                                            SyntheticGroundHit,
+		                                                            GroundSlideDir * static_cast<double>(Config->MinDragEntrySpeed),
+		                                                            GroundSlideDir,
+		                                                            TraceParams,
+		                                                            IgnoredActors,
+		                                                            GroundTrace)
+		    && GroundTrace.SurfaceType == ESurfaceDragType::Ground
+		    && YanWallGrindPath::ComputeTotalLength(GroundTrace.SurfacePath) >= MinGroundTransitionPathLength)
 		{
 			if (TransitionToDragging(GroundTrace, SyntheticGroundHit))
 			{
@@ -1252,14 +1274,10 @@ void UWallDragSessionComponent::HandleWallGrindEnded(AActor* Target, const EWall
 	TransitionToFling(/*bFromSurfaceDrag=*/true, EndSnapshot.SurfaceType, EndSnapshot.EndTangent, EndSnapshot.EndSurfaceNormal);
 }
 
-void UWallDragSessionComponent::TransitionToFling(
-	const bool bFromSurfaceDrag,
-	const ESurfaceDragType SurfaceType,
-	const FVector& ForwardOrTangent,
-	const FVector& SurfaceNormal)
+void UWallDragSessionComponent::TransitionToFling(const bool bFromSurfaceDrag, const ESurfaceDragType SurfaceType, const FVector& ForwardOrTangent, const FVector& SurfaceNormal)
 {
 	const UWallDragConfigDataAsset* Config = ActiveConfig.Get();
-	APawn* Victim = ActiveVictim.Get();
+	APawn*                          Victim = ActiveVictim.Get();
 	if (!IsValid(Config) || !IsValid(Victim))
 	{
 		AbortSession(TEXT("FlingMissingParticipant"));
@@ -1288,25 +1306,33 @@ void UWallDragSessionComponent::TransitionToFling(
 	UContextualAnimSceneAsset* FlingSceneAsset = Config->ResolveFlingSceneAsset(SurfaceType);
 	if (TryStartFlingCAS(FlingSceneAsset, PendingFlingNormal))
 	{
-		UE_LOGF(LogWallDrag, Log,
-			"UWallDragSessionComponent::TransitionToFling preparing Fling CAS. SurfaceDrag=%d Vel=(%.1f,%.1f,%.1f)",
-			bFromSurfaceDrag ? 1 : 0, PendingFlingVelocity.X, PendingFlingVelocity.Y, PendingFlingVelocity.Z);
+		UE_LOGF(LogWallDrag,
+		        Log,
+		        "UWallDragSessionComponent::TransitionToFling preparing Fling CAS. SurfaceDrag=%d Vel=(%.1f,%.1f,%.1f)",
+		        bFromSurfaceDrag ? 1 : 0,
+		        PendingFlingVelocity.X,
+		        PendingFlingVelocity.Y,
+		        PendingFlingVelocity.Z);
 		return;
 	}
 
 	// 空间受阻、无可用 Fling CAS 或无法进入对齐时，直接走物理直甩，绝不吞掉甩飞。
-	UE_LOGF(LogWallDrag, Log,
-		"UWallDragSessionComponent::TransitionToFling direct physics launch fallback. SurfaceDrag=%d Vel=(%.1f,%.1f,%.1f)",
-		bFromSurfaceDrag ? 1 : 0, PendingFlingVelocity.X, PendingFlingVelocity.Y, PendingFlingVelocity.Z);
+	UE_LOGF(LogWallDrag,
+	        Log,
+	        "UWallDragSessionComponent::TransitionToFling direct physics launch fallback. SurfaceDrag=%d Vel=(%.1f,%.1f,%.1f)",
+	        bFromSurfaceDrag ? 1 : 0,
+	        PendingFlingVelocity.X,
+	        PendingFlingVelocity.Y,
+	        PendingFlingVelocity.Z);
 	ExecuteFlingRelease();
 }
 
 bool UWallDragSessionComponent::TryStartFlingCAS(UContextualAnimSceneAsset* FlingSceneAsset, const FVector& SurfaceNormal)
 {
-	UWorld* World   = GetWorld();
-	APawn* Attacker = Cast<APawn>(GetOwner());
-	APawn* Victim   = ActiveVictim.Get();
-	const UWallDragConfigDataAsset* Config = ActiveConfig.Get();
+	UWorld*                         World    = GetWorld();
+	APawn*                          Attacker = Cast<APawn>(GetOwner());
+	APawn*                          Victim   = ActiveVictim.Get();
+	const UWallDragConfigDataAsset* Config   = ActiveConfig.Get();
 	if (!World || !IsValid(Attacker) || !IsValid(Victim) || !IsValid(Config) || !IsValid(FlingSceneAsset))
 	{
 		return false;
@@ -1320,12 +1346,11 @@ bool UWallDragSessionComponent::TryStartFlingCAS(UContextualAnimSceneAsset* Flin
 	}
 
 	FContextualAnimSceneBindings FlingBindings;
-	if (!UContextualAnimUtilities::BP_CreateContextualAnimSceneBindingsForTwoActors(
-		    FlingSceneAsset,
-		    FContextualAnimSceneBindingContext(Attacker),
-		    FContextualAnimSceneBindingContext(Victim),
-		    FlingBindings)
-		|| !FlingBindings.IsValid() || FlingBindings.Num() != 2)
+	if (!UContextualAnimUtilities::BP_CreateContextualAnimSceneBindingsForTwoActors(FlingSceneAsset,
+	                                                                                FContextualAnimSceneBindingContext(Attacker),
+	                                                                                FContextualAnimSceneBindingContext(Victim),
+	                                                                                FlingBindings)
+	    || !FlingBindings.IsValid() || FlingBindings.Num() != 2)
 	{
 		return false;
 	}
@@ -1337,23 +1362,23 @@ bool UWallDragSessionComponent::TryStartFlingCAS(UContextualAnimSceneAsset* Flin
 	}
 
 	const FContextualAnimSceneBinding& VictimBinding = FlingBindings.GetBindings()[AttackerBinding == &FlingBindings.GetBindings()[0] ? 1 : 0];
-	const UContextualAnimSceneAsset* BoundScene      = FlingBindings.GetSceneAsset();
-	const FName AttackerRole                         = FlingBindings.GetRoleFromBinding(*AttackerBinding);
-	const FName VictimRole                           = FlingBindings.GetRoleFromBinding(VictimBinding);
-	const USkeletalMeshComponent* AttackerMesh       = AttackerBinding->GetSkeletalMeshComponent();
-	const USkeletalMeshComponent* VictimMesh         = VictimBinding.GetSkeletalMeshComponent();
+	const UContextualAnimSceneAsset*   BoundScene    = FlingBindings.GetSceneAsset();
+	const FName                        AttackerRole  = FlingBindings.GetRoleFromBinding(*AttackerBinding);
+	const FName                        VictimRole    = FlingBindings.GetRoleFromBinding(VictimBinding);
+	const USkeletalMeshComponent*      AttackerMesh  = AttackerBinding->GetSkeletalMeshComponent();
+	const USkeletalMeshComponent*      VictimMesh    = VictimBinding.GetSkeletalMeshComponent();
 
 	if (!PrimaryComp->CanEnterAlignedScene(BoundScene, AttackerRole)
-		|| !SecondaryComp->CanEnterAlignedScene(BoundScene, VictimRole)
-		|| !AttackerMesh || !VictimMesh || !AttackerMesh->GetAnimInstance() || !VictimMesh->GetAnimInstance())
+	    || !SecondaryComp->CanEnterAlignedScene(BoundScene, VictimRole)
+	    || !AttackerMesh || !VictimMesh || !AttackerMesh->GetAnimInstance() || !VictimMesh->GetAnimInstance())
 	{
 		return false;
 	}
 
-	const FContextualAnimTrack& AttackerTrack = FlingBindings.GetAnimTrackFromBinding(*AttackerBinding);
-	const FContextualAnimTrack& VictimTrack   = FlingBindings.GetAnimTrackFromBinding(VictimBinding);
-	const UAnimMontage* AttackerMontage       = Cast<UAnimMontage>(AttackerTrack.Animation);
-	const UAnimMontage* VictimMontage         = Cast<UAnimMontage>(VictimTrack.Animation);
+	const FContextualAnimTrack& AttackerTrack   = FlingBindings.GetAnimTrackFromBinding(*AttackerBinding);
+	const FContextualAnimTrack& VictimTrack     = FlingBindings.GetAnimTrackFromBinding(VictimBinding);
+	const UAnimMontage*         AttackerMontage = Cast<UAnimMontage>(AttackerTrack.Animation);
+	const UAnimMontage*         VictimMontage   = Cast<UAnimMontage>(VictimTrack.Animation);
 	if (!AttackerMontage || !VictimMontage)
 	{
 		return false;
@@ -1363,30 +1388,29 @@ bool UWallDragSessionComponent::TryStartFlingCAS(UContextualAnimSceneAsset* Flin
 	const FTransform VictimInScene   = GetTrackRootInScene(VictimTrack, *VictimMesh, *Victim);
 
 	// 墙角或贴墙结束时可能被墙体阻挡：沿表面外法线逐步外推寻找安全无阻塞对齐位姿。
-	FTransform AttackerTarget;
-	FTransform VictimTarget;
-	bool bFoundClearPose = false;
-	const FVector SafeOutwardDir = SurfaceNormal.IsNearlyZero() ? PendingFlingVelocity.GetSafeNormal2D() : SurfaceNormal.GetSafeNormal();
-	const int32 MaxAttempts = FMath::Max(Config->FlingWallClearanceMaxAttempts, 0);
+	FTransform    AttackerTarget;
+	FTransform    VictimTarget;
+	bool          bFoundClearPose = false;
+	const FVector SafeOutwardDir  = SurfaceNormal.IsNearlyZero() ? PendingFlingVelocity.GetSafeNormal2D() : SurfaceNormal.GetSafeNormal();
+	const int32   MaxAttempts     = FMath::Max(Config->FlingWallClearanceMaxAttempts, 0);
 
 	for (int32 Attempt = 0; Attempt <= MaxAttempts; ++Attempt)
 	{
 		const FVector Nudge = SafeOutwardDir * (static_cast<double>(Attempt) * static_cast<double>(Config->FlingWallClearanceNudgeStep));
-		if (!TryCalculateFlingAlignmentTargets(
-			    AttackerInScene,
-			    VictimInScene,
-			    Attacker->GetActorLocation(),
-			    Victim->GetActorLocation(),
-			    PendingFlingVelocity,
-			    Nudge,
-			    AttackerTarget,
-			    VictimTarget))
+		if (!TryCalculateFlingAlignmentTargets(AttackerInScene,
+		                                       VictimInScene,
+		                                       Attacker->GetActorLocation(),
+		                                       Victim->GetActorLocation(),
+		                                       PendingFlingVelocity,
+		                                       Nudge,
+		                                       AttackerTarget,
+		                                       VictimTarget))
 		{
 			continue;
 		}
 
 		if (!IsFlingTransformBlocked(*World, *Attacker, *Victim, AttackerTarget)
-			&& !IsFlingTransformBlocked(*World, *Victim, *Attacker, VictimTarget))
+		    && !IsFlingTransformBlocked(*World, *Victim, *Attacker, VictimTarget))
 		{
 			bFoundClearPose = true;
 			break;
@@ -1398,13 +1422,13 @@ bool UWallDragSessionComponent::TryStartFlingCAS(UContextualAnimSceneAsset* Flin
 		return false;
 	}
 
-	const uint32 SceneId = FlingBindings.GetID();
-	const FName AttackerModeName = PrimaryComp->GetMovementModeNameForScene(BoundScene, AttackerRole);
-	const FName VictimModeName   = SecondaryComp->GetMovementModeNameForScene(BoundScene, VictimRole);
-	const float SchedulingDelaySeconds = UE::YanMover::ContextualScene::GetEventSchedulingDelaySeconds(Attacker);
-	const float AttackerDuration = AttackerMontage->GetPlayLength() / FMath::Max(FMath::Abs(AttackerMontage->RateScale), KINDA_SMALL_NUMBER);
-	const float VictimDuration   = VictimMontage->GetPlayLength() / FMath::Max(FMath::Abs(VictimMontage->RateScale), KINDA_SMALL_NUMBER);
-	const float DurationSeconds  = FMath::Max(AttackerDuration, VictimDuration) + SchedulingDelaySeconds + 1.0f;
+	const uint32 SceneId                = FlingBindings.GetID();
+	const FName  AttackerModeName       = PrimaryComp->GetMovementModeNameForScene(BoundScene, AttackerRole);
+	const FName  VictimModeName         = SecondaryComp->GetMovementModeNameForScene(BoundScene, VictimRole);
+	const float  SchedulingDelaySeconds = UE::YanMover::ContextualScene::GetEventSchedulingDelaySeconds(Attacker);
+	const float  AttackerDuration       = AttackerMontage->GetPlayLength() / FMath::Max(FMath::Abs(AttackerMontage->RateScale), KINDA_SMALL_NUMBER);
+	const float  VictimDuration         = VictimMontage->GetPlayLength() / FMath::Max(FMath::Abs(VictimMontage->RateScale), KINDA_SMALL_NUMBER);
+	const float  DurationSeconds        = FMath::Max(AttackerDuration, VictimDuration) + SchedulingDelaySeconds + 1.0f;
 
 	if (!PrimaryComp->BeginAlignedScenePreparation(SceneId, AttackerModeName, AttackerTarget, DurationSeconds, SchedulingDelaySeconds))
 	{
@@ -1437,11 +1461,11 @@ void UWallDragSessionComponent::PollFlingAlignment()
 
 	UMoverContextualAnimSceneActorComponent* PrimaryComp   = PendingFlingPrimaryComp.Get();
 	UMoverContextualAnimSceneActorComponent* SecondaryComp = PendingFlingSecondaryComp.Get();
-	const uint32 SceneId = PendingFlingBindings.GetID();
-	const UWorld* World  = GetWorld();
+	const uint32                             SceneId       = PendingFlingBindings.GetID();
+	const UWorld*                            World         = GetWorld();
 
 	if (IsValid(PrimaryComp) && IsValid(SecondaryComp)
-		&& PrimaryComp->IsAlignedForScene(SceneId) && SecondaryComp->IsAlignedForScene(SceneId))
+	    && PrimaryComp->IsAlignedForScene(SceneId) && SecondaryComp->IsAlignedForScene(SceneId))
 	{
 		if (World)
 		{
@@ -1455,7 +1479,7 @@ void UWallDragSessionComponent::PollFlingAlignment()
 		FlingAlignmentDeadline = 0.0;
 
 		if (!PrimaryComp->IsInActiveScene() && !SecondaryComp->IsInActiveScene()
-			&& PrimaryComp->StartPreparedContextualAnimScene(ReadyBindings))
+		    && PrimaryComp->StartPreparedContextualAnimScene(ReadyBindings))
 		{
 			ActiveFlingSceneComp = PrimaryComp;
 			PrimaryComp->OnLeftSceneDelegate.AddUniqueDynamic(this, &ThisClass::OnFlingCASLeftScene);
@@ -1549,13 +1573,13 @@ void UWallDragSessionComponent::ExecuteFlingRelease()
 	CancelPendingFlingAlignment();
 	StopActiveCAS();
 
-	const UWallDragConfigDataAsset* Config = ActiveConfig.Get();
-	APawn* Attacker                        = Cast<APawn>(GetOwner());
-	APawn* Victim                          = ActiveVictim.Get();
-	UMoverComponent* PrimaryMover          = AttackerMover.Get();
-	UMoverComponent* TargetMover           = VictimMover.Get();
-	UAbilitySystemComponent* SourceASC     = AttackerASC.Get();
-	UAbilitySystemComponent* TargetASC     = VictimASC.Get();
+	const UWallDragConfigDataAsset* Config       = ActiveConfig.Get();
+	APawn*                          Attacker     = Cast<APawn>(GetOwner());
+	APawn*                          Victim       = ActiveVictim.Get();
+	UMoverComponent*                PrimaryMover = AttackerMover.Get();
+	UMoverComponent*                TargetMover  = VictimMover.Get();
+	UAbilitySystemComponent*        SourceASC    = AttackerASC.Get();
+	UAbilitySystemComponent*        TargetASC    = VictimASC.Get();
 
 	// 释放前先移除抓取与眩晕限制，确保守方击飞入空后可正常触发 Break 空中卸力。
 	RemoveVictimControlEffects();
@@ -1566,9 +1590,9 @@ void UWallDragSessionComponent::ExecuteFlingRelease()
 		if (IsValid(PrimaryMover) && IsValid(Attacker))
 		{
 			const FVector AttackerDir2D = !PendingFlingForward.IsNearlyZero()
-				? PendingFlingForward.GetSafeNormal2D()
-				: Attacker->GetActorForwardVector().GetSafeNormal2D();
-			const double FollowSpeed = FMath::Min(Attacker->GetVelocity().Size2D(), static_cast<double>(Config->AttackerFlingFollowThroughSpeed));
+				                              ? PendingFlingForward.GetSafeNormal2D()
+				                              : Attacker->GetActorForwardVector().GetSafeNormal2D();
+			const double  FollowSpeed        = FMath::Min(Attacker->GetVelocity().Size2D(), static_cast<double>(Config->AttackerFlingFollowThroughSpeed));
 			const FVector AttackerReleaseVel = AttackerDir2D * FollowSpeed;
 			UMoverAuthorityLibrary::ApplyChaosVelocity(PrimaryMover, AttackerReleaseVel, /*bOverrideVelocity=*/true, /*bScheduleForSync=*/true);
 		}
@@ -1590,8 +1614,8 @@ void UWallDragSessionComponent::ExecuteFlingRelease()
 			}
 
 			const TSubclassOf<UGameplayEffect> DamageEffectClass = bFlingFromSurfaceDrag
-				? Config->FlingDamageWallEffect
-				: Config->FlingDamageAirEffect;
+				                                                       ? Config->FlingDamageWallEffect
+				                                                       : Config->FlingDamageAirEffect;
 			if (DamageEffectClass)
 			{
 				FGameplayEffectContextHandle Context = SourceASC->MakeEffectContext();
@@ -1617,7 +1641,7 @@ void UWallDragSessionComponent::ExecuteFlingRelease()
 
 		// 与 ApplyChaosVelocity 共用同一网络调度时钟，延迟一小段分离窗口后再恢复攻守胶囊碰撞，杜绝重叠爆飞。
 		bScheduledDeferredContactClear = false;
-		const float ClearDelaySeconds = FMath::Max(0.0f, Config->FlingPairContactClearDelaySeconds);
+		const float ClearDelaySeconds  = FMath::Max(0.0f, Config->FlingPairContactClearDelaySeconds);
 		if (ClearDelaySeconds > 0.0f)
 		{
 			ClearPairContacts(INDEX_NONE, ClearDelaySeconds);
@@ -1636,8 +1660,13 @@ void UWallDragSessionComponent::ExecuteFlingRelease()
 		ClearPairContacts();
 	}
 
-	UE_LOGF(LogWallDrag, Log, "UWallDragSessionComponent::ExecuteFlingRelease completed. SurfaceDrag=%d Vel=(%.1f,%.1f,%.1f)",
-		bFlingFromSurfaceDrag ? 1 : 0, PendingFlingVelocity.X, PendingFlingVelocity.Y, PendingFlingVelocity.Z);
+	UE_LOGF(LogWallDrag,
+	        Log,
+	        "UWallDragSessionComponent::ExecuteFlingRelease completed. SurfaceDrag=%d Vel=(%.1f,%.1f,%.1f)",
+	        bFlingFromSurfaceDrag ? 1 : 0,
+	        PendingFlingVelocity.X,
+	        PendingFlingVelocity.Y,
+	        PendingFlingVelocity.Z);
 
 	CleanupSessionInternal(/*bWasAborted=*/false);
 }
@@ -1696,9 +1725,9 @@ void UWallDragSessionComponent::BindSafetyListeners(APawn& Attacker, APawn& Vict
 	if (UAbilitySystemComponent* SourceASC = AttackerASC.Get())
 	{
 		AttackerGrabbedTagHandle = SourceASC->RegisterGameplayTagEvent(Status_Grabbed, EGameplayTagEventType::NewOrRemoved)
-			.AddUObject(this, &ThisClass::OnAttackerInterruptTagChanged);
+		                                     .AddUObject(this, &ThisClass::OnAttackerInterruptTagChanged);
 		AttackerClinchTagHandle = SourceASC->RegisterGameplayTagEvent(Mover_IsClinched, EGameplayTagEventType::NewOrRemoved)
-			.AddUObject(this, &ThisClass::OnAttackerInterruptTagChanged);
+		                                    .AddUObject(this, &ThisClass::OnAttackerInterruptTagChanged);
 	}
 }
 
@@ -1774,9 +1803,9 @@ void UWallDragSessionComponent::UnbindWallGrindDelegates()
 
 void UWallDragSessionComponent::ApplySessionStartEffects(APawn& Attacker, APawn& Victim)
 {
-	const UWallDragConfigDataAsset* Config = ActiveConfig.Get();
-	UAbilitySystemComponent* SourceASC = AttackerASC.Get();
-	UAbilitySystemComponent* TargetASC = VictimASC.Get();
+	const UWallDragConfigDataAsset* Config    = ActiveConfig.Get();
+	UAbilitySystemComponent*        SourceASC = AttackerASC.Get();
+	UAbilitySystemComponent*        TargetASC = VictimASC.Get();
 	if (!IsValid(Config))
 	{
 		return;
@@ -1813,8 +1842,8 @@ void UWallDragSessionComponent::ApplySessionStartEffects(APawn& Attacker, APawn&
 			{
 				return FActiveGameplayEffectHandle();
 			}
-			UAbilitySystemComponent* InstigatorASC = IsValid(SourceASC) ? SourceASC : TargetASC;
-			FGameplayEffectContextHandle Context = InstigatorASC->MakeEffectContext();
+			UAbilitySystemComponent*     InstigatorASC = IsValid(SourceASC) ? SourceASC : TargetASC;
+			FGameplayEffectContextHandle Context       = InstigatorASC->MakeEffectContext();
 			Context.AddSourceObject(this);
 			const FGameplayEffectSpecHandle Spec = InstigatorASC->MakeOutgoingSpec(EffectClass, 1.0f, Context);
 			if (!Spec.IsValid())
@@ -1857,7 +1886,7 @@ void UWallDragSessionComponent::RemoveVictimControlEffects()
 		}
 	}
 	VictimControlEffectHandles.Reset();
-	VictimStunEffectHandle = FActiveGameplayEffectHandle();
+	VictimStunEffectHandle     = FActiveGameplayEffectHandle();
 	bOwnsLooseVictimGrabbedTag = false;
 }
 
@@ -1896,11 +1925,10 @@ void UWallDragSessionComponent::ApplyCameraPerspectiveOverrides(APawn& Attacker,
 	{
 		if (UCameraStateComponent* CamComp = UCameraStateComponent::FindCameraStateComponent(&Attacker))
 		{
-			AttackerCameraComp = CamComp;
-			AttackerPerspectiveHandle = CamComp->PushPerspectiveOverride(
-				ECameraPerspective::ThirdPerson,
-				Config->CameraPerspectiveOverridePriority,
-				this);
+			AttackerCameraComp        = CamComp;
+			AttackerPerspectiveHandle = CamComp->PushPerspectiveOverride(ECameraPerspective::ThirdPerson,
+			                                                             Config->CameraPerspectiveOverridePriority,
+			                                                             this);
 		}
 	}
 
@@ -1908,11 +1936,10 @@ void UWallDragSessionComponent::ApplyCameraPerspectiveOverrides(APawn& Attacker,
 	{
 		if (UCameraStateComponent* CamComp = UCameraStateComponent::FindCameraStateComponent(&Victim))
 		{
-			VictimCameraComp = CamComp;
-			VictimPerspectiveHandle = CamComp->PushPerspectiveOverride(
-				ECameraPerspective::ThirdPerson,
-				Config->CameraPerspectiveOverridePriority,
-				this);
+			VictimCameraComp        = CamComp;
+			VictimPerspectiveHandle = CamComp->PushPerspectiveOverride(ECameraPerspective::ThirdPerson,
+			                                                           Config->CameraPerspectiveOverridePriority,
+			                                                           this);
 		}
 	}
 }
@@ -1948,7 +1975,7 @@ void UWallDragSessionComponent::SendCarryEndEffects(const bool bClearPairContact
 	}
 
 	const uint64 EndingSessionId = ActiveCarrySessionId;
-	ActiveCarrySessionId = 0;
+	ActiveCarrySessionId         = 0;
 
 	const auto SendEnd = [EndingSessionId, bClearPairContact, TargetServerFrame, Seq = ++CarryUpdateSequence](UMoverComponent* Mover, const EWallDragCarryRole Role)
 	{
@@ -1973,7 +2000,7 @@ void UWallDragSessionComponent::ClearPairContacts(const int32 TargetServerFrame,
 {
 	FWallDragPairContactEffect ClearEffect;
 	ClearEffect.SessionId = ActivePairContactSessionId;
-	ClearEffect.bClear = true;
+	ClearEffect.bClear    = true;
 	if (UMoverComponent* PrimaryMover = AttackerMover.Get(); IsValid(PrimaryMover))
 	{
 		UE::YanMover::WallDrag::SubmitPairContactEffect(*PrimaryMover, ClearEffect, TargetServerFrame, ExtraDelaySeconds);
@@ -2017,7 +2044,7 @@ void UWallDragSessionComponent::CleanupSessionInternal(const bool bWasAborted)
 	ClearCameraPerspectiveOverrides();
 	UnbindSafetyListeners();
 
-	ActivePairContactSessionId     = 0;
+	ActivePairContactSessionId = 0;
 	ActiveVictim.Reset();
 	ActiveConfig.Reset();
 	AttackerMover.Reset();

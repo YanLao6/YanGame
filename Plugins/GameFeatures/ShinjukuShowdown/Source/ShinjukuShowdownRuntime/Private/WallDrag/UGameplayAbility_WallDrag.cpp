@@ -119,9 +119,7 @@ void UGameplayAbility_WallDrag::ActivateAbility(const FGameplayAbilitySpecHandle
 		{
 			const UMoverComponent*      PrimaryMover   = Primary->FindComponentByClass<UMoverComponent>();
 			FThrowActivationTargetData* ActivationData = new FThrowActivationTargetData();
-			ActivationData->TargetServerFrame          = (IsValid(PrimaryMover) && PrimaryMover->IsBackendAsync())
-				                                    ? PrimaryMover->GetLastTimeStep().ServerFrame
-				                                    : INDEX_NONE;
+			ActivationData->TargetServerFrame          = (IsValid(PrimaryMover) && PrimaryMover->IsBackendAsync()) ? PrimaryMover->GetLastTimeStep().ServerFrame : INDEX_NONE;
 
 			FGameplayAbilityTargetDataHandle TargetDataHandle;
 			TargetDataHandle.Add(ActivationData);

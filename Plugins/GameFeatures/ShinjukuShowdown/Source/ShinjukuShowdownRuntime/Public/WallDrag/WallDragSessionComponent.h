@@ -76,43 +76,37 @@ public:
 	 * 根据命中表面分类与配置裁决下一步流转：墙面摩擦、地面摩擦或直接甩飞。
 	 * 纯函数，供运行时与单元测试共用。
 	 */
-	static UE_API EWallDragCarryImpactDecision EvaluateCarryImpactDecision(
-		ESurfaceDragType SurfaceType,
-		EGroundImpactBehavior GroundBehavior,
-		bool bHasValidSurfacePath,
-		bool bHasGroundSceneOrFallback);
+	static UE_API EWallDragCarryImpactDecision EvaluateCarryImpactDecision(ESurfaceDragType SurfaceType, EGroundImpactBehavior GroundBehavior, bool bHasValidSurfacePath, bool bHasGroundSceneOrFallback);
 
 	/**
 	 * 由 CAS 第 0 帧相对位姿与表面分类推导 3D 表面标架 (T, N_perp, B) 下的攻守偏移与切线偏角。
 	 * 墙面采用外法线分层站位，地面采用侧后水平编队避免叠罗汉。
 	 */
-	static UE_API void ComputeSurfaceFrameFormationOffsets(
-		ESurfaceDragType SurfaceType,
-		const FTransform& AttackerRootInScene,
-		const FTransform& VictimRootInScene,
-		float AttackerCapsuleRadius,
-		float VictimCapsuleRadius,
-		float WallNormalGap,
-		float GroundLateralOffset,
-		float GroundTrailingOffset,
-		bool bDeriveWallOffsetFromCAS,
-		float ConfigAttackerYawOffset,
-		float ConfigVictimYawOffset,
-		FVector& OutAttackerOffset,
-		FVector& OutVictimOffset,
-		float& OutAttackerYawOffset,
-		float& OutVictimYawOffset);
+	static UE_API void ComputeSurfaceFrameFormationOffsets(ESurfaceDragType  SurfaceType,
+	                                                       const FTransform& AttackerRootInScene,
+	                                                       const FTransform& VictimRootInScene,
+	                                                       float             AttackerCapsuleRadius,
+	                                                       float             VictimCapsuleRadius,
+	                                                       float             WallNormalGap,
+	                                                       float             GroundLateralOffset,
+	                                                       float             GroundTrailingOffset,
+	                                                       bool              bDeriveWallOffsetFromCAS,
+	                                                       float             ConfigAttackerYawOffset,
+	                                                       float             ConfigVictimYawOffset,
+	                                                       FVector&          OutAttackerOffset,
+	                                                       FVector&          OutVictimOffset,
+	                                                       float&            OutAttackerYawOffset,
+	                                                       float&            OutVictimYawOffset);
 
 	/**
 	 * 合成安全的世界空间甩飞速度向量：
 	 * 撞面结束时严格保证具备正外法线分量，确保斜墙与地面均向表面外侧前方甩出。
 	 */
-	static UE_API FVector ComputeSafeFlingVelocity(
-		bool bFromSurfaceDrag,
-		ESurfaceDragType SurfaceType,
-		const FVector& ForwardOrTangent,
-		const FVector& SurfaceNormal,
-		const UWallDragConfigDataAsset* Config);
+	static UE_API FVector ComputeSafeFlingVelocity(bool                            bFromSurfaceDrag,
+	                                               ESurfaceDragType                SurfaceType,
+	                                               const FVector&                  ForwardOrTangent,
+	                                               const FVector&                  SurfaceNormal,
+	                                               const UWallDragConfigDataAsset* Config);
 
 	/** 服务端启动一次完整的按墙摩擦会话。 */
 	UE_API bool BeginSession(APawn* InTarget, const UWallDragConfigDataAsset* InConfig);
@@ -186,30 +180,30 @@ private:
 
 	void OnAttackerInterruptTagChanged(FGameplayTag Tag, int32 NewCount);
 
-	EWallDragPhase Phase = EWallDragPhase::Idle;
-	uint64 ActiveCarrySessionId = 0;
-	uint64 ActivePairContactSessionId = 0;
-	uint64 ActiveWallGrindSessionId = 0;
-	uint32 CarryUpdateSequence = 0;
+	EWallDragPhase Phase                      = EWallDragPhase::Idle;
+	uint64         ActiveCarrySessionId       = 0;
+	uint64         ActivePairContactSessionId = 0;
+	uint64         ActiveWallGrindSessionId   = 0;
+	uint32         CarryUpdateSequence        = 0;
 
-	TWeakObjectPtr<const UWallDragConfigDataAsset> ActiveConfig;
-	TWeakObjectPtr<APawn> ActiveVictim;
-	TWeakObjectPtr<UMoverComponent> AttackerMover;
-	TWeakObjectPtr<UMoverComponent> VictimMover;
-	TWeakObjectPtr<UAbilitySystemComponent> AttackerASC;
-	TWeakObjectPtr<UAbilitySystemComponent> VictimASC;
-	TWeakObjectPtr<UWallGrindAuthorityComponent> BoundWallGrindComp;
+	TWeakObjectPtr<const UWallDragConfigDataAsset>          ActiveConfig;
+	TWeakObjectPtr<APawn>                                   ActiveVictim;
+	TWeakObjectPtr<UMoverComponent>                         AttackerMover;
+	TWeakObjectPtr<UMoverComponent>                         VictimMover;
+	TWeakObjectPtr<UAbilitySystemComponent>                 AttackerASC;
+	TWeakObjectPtr<UAbilitySystemComponent>                 VictimASC;
+	TWeakObjectPtr<UWallGrindAuthorityComponent>            BoundWallGrindComp;
 	TWeakObjectPtr<UMoverContextualAnimSceneActorComponent> ActiveDragSceneComp;
 	TWeakObjectPtr<UMoverContextualAnimSceneActorComponent> ActiveFlingSceneComp;
 	TWeakObjectPtr<UMoverContextualAnimSceneActorComponent> PendingFlingPrimaryComp;
 	TWeakObjectPtr<UMoverContextualAnimSceneActorComponent> PendingFlingSecondaryComp;
 
-	TWeakObjectPtr<UYanHealthComponent> BoundAttackerHealth;
-	TWeakObjectPtr<UYanHealthComponent> BoundVictimHealth;
+	TWeakObjectPtr<UYanHealthComponent>   BoundAttackerHealth;
+	TWeakObjectPtr<UYanHealthComponent>   BoundVictimHealth;
 	TWeakObjectPtr<UCameraStateComponent> AttackerCameraComp;
 	TWeakObjectPtr<UCameraStateComponent> VictimCameraComp;
-	FCameraShotHandle AttackerPerspectiveHandle;
-	FCameraShotHandle VictimPerspectiveHandle;
+	FCameraShotHandle                     AttackerPerspectiveHandle;
+	FCameraShotHandle                     VictimPerspectiveHandle;
 
 	FDelegateHandle WallGrindStartedHandle;
 	FDelegateHandle WallGrindStepHandle;
@@ -219,29 +213,29 @@ private:
 
 	TArray<FActiveGameplayEffectHandle, TInlineAllocator<4>> VictimControlEffectHandles;
 	TArray<FActiveGameplayEffectHandle, TInlineAllocator<2>> AttackerOwnedEffectHandles;
-	FActiveGameplayEffectHandle VictimStunEffectHandle;
-	bool bOwnsLooseVictimGrabbedTag = false;
-	bool bOwnsLooseAttackerActiveTag = false;
+	FActiveGameplayEffectHandle                              VictimStunEffectHandle;
+	bool                                                     bOwnsLooseVictimGrabbedTag  = false;
+	bool                                                     bOwnsLooseAttackerActiveTag = false;
 
-	double CarryStartWorldTime = 0.0;
-	double LastAnchorRefreshWorldTime = 0.0;
-	FVector CurrentCarryDirection = FVector::ForwardVector;
-	ESurfaceDragType ActiveSurfaceType = ESurfaceDragType::Wall;
-	bool bHasTransitionedWallToGround = false;
+	double           CarryStartWorldTime          = 0.0;
+	double           LastAnchorRefreshWorldTime   = 0.0;
+	FVector          CurrentCarryDirection        = FVector::ForwardVector;
+	ESurfaceDragType ActiveSurfaceType            = ESurfaceDragType::Wall;
+	bool             bHasTransitionedWallToGround = false;
 
 	// Fling 阶段状态
 	UPROPERTY(Transient)
 	FContextualAnimSceneBindings PendingFlingBindings;
-	FTimerHandle FlingAlignmentTimer;
-	FTimerHandle FlingReleaseTimer;
-	double FlingAlignmentDeadline = 0.0;
-	FVector PendingFlingVelocity = FVector::ZeroVector;
-	FVector PendingFlingOrigin = FVector::ZeroVector;
-	FVector PendingFlingNormal = FVector::UpVector;
-	FVector PendingFlingForward = FVector::ForwardVector;
-	bool bFlingFromSurfaceDrag = false;
-	bool bFlingReleased = false;
-	bool bScheduledDeferredContactClear = false;
+	FTimerHandle                 FlingAlignmentTimer;
+	FTimerHandle                 FlingReleaseTimer;
+	double                       FlingAlignmentDeadline         = 0.0;
+	FVector                      PendingFlingVelocity           = FVector::ZeroVector;
+	FVector                      PendingFlingOrigin             = FVector::ZeroVector;
+	FVector                      PendingFlingNormal             = FVector::UpVector;
+	FVector                      PendingFlingForward            = FVector::ForwardVector;
+	bool                         bFlingFromSurfaceDrag          = false;
+	bool                         bFlingReleased                 = false;
+	bool                         bScheduledDeferredContactClear = false;
 };
 
 #undef UE_API
