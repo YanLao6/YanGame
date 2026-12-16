@@ -17,3 +17,5 @@ globs:
 在创建 Unreal Engine skill 的时候写明哪些逻辑应该写在代码，哪些逻辑应该在编辑器创建 Data 或者蓝图进行配置。
 
 除非用户明说，不然 PIE 测试均交给用户做
+
+做的 plan 均放在 Agents/Gameplay/Docs/Plans 
