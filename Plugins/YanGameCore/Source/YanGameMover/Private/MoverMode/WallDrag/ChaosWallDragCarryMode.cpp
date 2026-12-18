@@ -49,16 +49,15 @@ namespace
 		ObjectParams.AddObjectTypesToQuery(ECC_Destructible);
 
 		TArray<FHitResult> Hits;
-		if (!Chaos::Private::FGenericPhysicsInterface_Internal::SpherecastMulti(
-			SimInputs->World,
-			ProbeRadius,
-			Hits,
-			StartLocation,
-			SweepEnd,
-			SimInputs->CollisionChannel,
-			SimInputs->CollisionQueryParams,
-			SimInputs->CollisionResponseParams,
-			ObjectParams))
+		if (!Chaos::Private::FGenericPhysicsInterface_Internal::SpherecastMulti(SimInputs->World,
+		                                                                        ProbeRadius,
+		                                                                        Hits,
+		                                                                        StartLocation,
+		                                                                        SweepEnd,
+		                                                                        SimInputs->CollisionChannel,
+		                                                                        SimInputs->CollisionQueryParams,
+		                                                                        SimInputs->CollisionResponseParams,
+		                                                                        ObjectParams))
 		{
 			return DesiredVelocity;
 		}
@@ -173,10 +172,9 @@ FVector UChaosWallDragCarryMode::ComputeSteeredCarryDirection(const FVector& Ini
 	const float CurPitch     = FRotator::NormalizeAxis(SafeCurrent.Rotation().Pitch);
 	const float DesiredPitch = FMath::Clamp(FRotator::NormalizeAxis(ControlRotation.Pitch), -MaxPitchDeg, MaxPitchDeg);
 	const float MaxPitchStep = FMath::Max(1.0f, AirControl * MaxTurnRate) * DeltaSeconds;
-	const float NextPitch    = FMath::Clamp(
-		CurPitch + FMath::Clamp(DesiredPitch - CurPitch, -MaxPitchStep, MaxPitchStep),
-		-MaxPitchDeg,
-		MaxPitchDeg);
+	const float NextPitch    = FMath::Clamp(CurPitch + FMath::Clamp(DesiredPitch - CurPitch, -MaxPitchStep, MaxPitchStep),
+	                                     -MaxPitchDeg,
+	                                     MaxPitchDeg);
 
 	const FVector Result = FRotator(NextPitch, NextYaw, 0.0f).Vector().GetSafeNormal();
 	return Result.IsNearlyZero() ? SafeCurrent : Result;
@@ -199,13 +197,12 @@ void UChaosWallDragCarryMode::GenerateMove_Implementation(const FMoverSimContext
 	const FVector                  MoveInputWorld  = CharInputs ? CharInputs->GetMoveInput_WorldSpace() : FVector::ZeroVector;
 	const FRotator                 ControlRotation = CharInputs ? CharInputs->ControlRotation : DefaultSync->GetOrientation_WorldSpace();
 
-	const FVector SteeredDir = ComputeSteeredCarryDirection(
-		CarryState->InitialDirection,
-		CarryState->CurrentDirection,
-		MoveInputWorld,
-		ControlRotation,
-		CarryState->Params,
-		DeltaSeconds);
+	const FVector SteeredDir = ComputeSteeredCarryDirection(CarryState->InitialDirection,
+	                                                        CarryState->CurrentDirection,
+	                                                        MoveInputWorld,
+	                                                        ControlRotation,
+	                                                        CarryState->Params,
+	                                                        DeltaSeconds);
 
 	FVector Velocity = SteeredDir * CarryState->Params.CarrySpeed;
 	if (CarryState->Params.CarryGravityScale > 0.0f)
@@ -219,9 +216,9 @@ void UChaosWallDragCarryMode::GenerateMove_Implementation(const FMoverSimContext
 				FFloorCheckResult FloorResult;
 				if (Blackboard->TryGet(CommonBlackboard::LastFloorResult, FloorResult) && FloorResult.IsWalkableFloor())
 				{
-					const IChaosCharacterFloorInterface* FloorInterface = UE::ChaosMover::GetModeInterface<const IChaosCharacterFloorInterface>(this);
-					const float ExpectedFloorDist = FloorInterface ? FloorInterface->GetExpectedFloorDistance() : 90.0f;
-					bSupportedOnWalkableFloor = (FloorResult.FloorDist <= ExpectedFloorDist + 4.0f);
+					const IChaosCharacterFloorInterface* FloorInterface    = UE::ChaosMover::GetModeInterface<const IChaosCharacterFloorInterface>(this);
+					const float                          ExpectedFloorDist = FloorInterface ? FloorInterface->GetExpectedFloorDistance() : 90.0f;
+					bSupportedOnWalkableFloor                              = (FloorResult.FloorDist <= ExpectedFloorDist + 4.0f);
 				}
 			}
 		}
@@ -278,13 +275,12 @@ void UChaosWallDragCarryMode::SimulationTick_Implementation(const FSimulationTic
 		const FCharacterDefaultInputs* CharInputs      = Params.StartState.InputCmd.InputCollection.FindDataByType<FCharacterDefaultInputs>();
 		const FVector                  MoveInputWorld  = CharInputs ? CharInputs->GetMoveInput_WorldSpace() : FVector::ZeroVector;
 		const FRotator                 ControlRotation = CharInputs ? CharInputs->ControlRotation : DefaultSync->GetOrientation_WorldSpace();
-		CarryState->CurrentDirection                   = ComputeSteeredCarryDirection(
-			CarryState->InitialDirection,
-			CarryState->CurrentDirection,
-			MoveInputWorld,
-			ControlRotation,
-			CarryState->Params,
-			DeltaSeconds);
+		CarryState->CurrentDirection                   = ComputeSteeredCarryDirection(CarryState->InitialDirection,
+		                                                            CarryState->CurrentDirection,
+		                                                            MoveInputWorld,
+		                                                            ControlRotation,
+		                                                            CarryState->Params,
+		                                                            DeltaSeconds);
 	}
 
 	Super::SimulationTick_Implementation(Params, OutputState);
