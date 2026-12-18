@@ -137,3 +137,8 @@ Unreal Engine MCP
 - 产出保持：Stateless Deliverable（无状态交付）：每次修改时都保持产物是直接可交付的，不包含版本补丁说明，解释为何怎么修改等过程描述，产品和代码中，也不要包含修改说明（包括这条也不要出现）
 - 主动同步信息，让用户能控制工程进展
 - 对于常规、可逆的小决定，请自行做出合理假设并在结果中注明，直接一口气执行到验证完成为止；只有真正需要我拍板的关键事项，再停下来询问我。
+
+## Perforce 操作注意事项
+
+- 修改工程内受 Perforce 管控的只读文件（包括 `.rulesync/skills/` 下已有 skill、`rulesync.jsonc` 等）遇到 `Access is denied` 时，先执行 Perforce checkout（`edit`）再写入。
+- 在 PowerShell 中**禁止**直接调用无扩展名的 `p4`：`C:\WINDOWS\system32\p4` 存在 0 字节占位文件会遮蔽真正的 `p4.exe` 并导致命令长时间挂起；必须显式调用 `p4.exe`（如 `& "E:\APP\WorkSpace\Perforce\p4.exe"` 或 `p4.exe`）。

@@ -1,47 +1,311 @@
 {
   "version": 1,
   "hooks": {
-    "sessionStart": [
-      {
-        "type": "command",
-        "command": ".claude\\tools\\TokenEconomizer\\plugin\\scripts\\te-hook.cmd",
-        "timeout": 15
-      }
-    ],
-    "beforeSubmitPrompt": [
-      {
-        "type": "command",
-        "command": ".claude\\tools\\TokenEconomizer\\plugin\\scripts\\te-hook.cmd",
-        "timeout": 20
-      }
-    ],
     "postToolUse": [
       {
         "type": "command",
-        "command": ".claude\\tools\\TokenEconomizer\\plugin\\scripts\\te-hook.cmd",
-        "timeout": 60
-      }
-    ],
-    "postToolUseFailure": [
-      {
-        "type": "command",
-        "command": ".claude\\tools\\TokenEconomizer\\plugin\\scripts\\te-hook.cmd",
+        "command": "node ./.rulesync/hooks/sync-skills.mjs",
         "timeout": 60
       }
     ],
     "stop": [
       {
         "type": "command",
-        "command": ".claude\\tools\\TokenEconomizer\\plugin\\scripts\\te-hook.cmd",
-        "timeout": 10
-      }
-    ],
-    "sessionEnd": [
-      {
-        "type": "command",
-        "command": ".claude\\tools\\TokenEconomizer\\plugin\\scripts\\te-hook.cmd",
-        "timeout": 10
+        "command": "node ./.rulesync/hooks/sync-skills.mjs",
+        "timeout": 60
       }
     ]
+  },
+  "claudecode": {
+    "hooks": {
+      "sessionStart": [
+        {
+          "type": "command",
+          "command": ".claude\\tools\\TokenEconomizer\\plugin\\scripts\\te-hook.cmd",
+          "timeout": 15
+        }
+      ],
+      "beforeSubmitPrompt": [
+        {
+          "type": "command",
+          "command": ".claude\\tools\\TokenEconomizer\\plugin\\scripts\\te-hook.cmd",
+          "timeout": 20
+        }
+      ],
+      "postToolUse": [
+        {
+          "type": "command",
+          "command": ".claude\\tools\\TokenEconomizer\\plugin\\scripts\\te-hook.cmd",
+          "timeout": 60
+        },
+        {
+          "type": "command",
+          "command": "node ./.rulesync/hooks/sync-skills.mjs",
+          "timeout": 60
+        }
+      ],
+      "postToolUseFailure": [
+        {
+          "type": "command",
+          "command": ".claude\\tools\\TokenEconomizer\\plugin\\scripts\\te-hook.cmd",
+          "timeout": 60
+        }
+      ],
+      "stop": [
+        {
+          "type": "command",
+          "command": ".claude\\tools\\TokenEconomizer\\plugin\\scripts\\te-hook.cmd",
+          "timeout": 10
+        },
+        {
+          "type": "command",
+          "command": "node ./.rulesync/hooks/sync-skills.mjs",
+          "timeout": 60
+        }
+      ],
+      "sessionEnd": [
+        {
+          "type": "command",
+          "command": ".claude\\tools\\TokenEconomizer\\plugin\\scripts\\te-hook.cmd",
+          "timeout": 10
+        }
+      ]
+    }
+  },
+  "codexcli": {
+    "hooks": {
+      "sessionStart": [
+        {
+          "type": "command",
+          "command": ".claude\\tools\\TokenEconomizer\\plugin\\scripts\\te-hook.cmd",
+          "timeout": 15
+        }
+      ],
+      "beforeSubmitPrompt": [
+        {
+          "type": "command",
+          "command": ".claude\\tools\\TokenEconomizer\\plugin\\scripts\\te-hook.cmd",
+          "timeout": 20
+        }
+      ],
+      "postToolUse": [
+        {
+          "type": "command",
+          "command": ".claude\\tools\\TokenEconomizer\\plugin\\scripts\\te-hook.cmd",
+          "timeout": 60
+        },
+        {
+          "type": "command",
+          "command": "node ./.rulesync/hooks/sync-skills.mjs",
+          "timeout": 60
+        }
+      ],
+      "stop": [
+        {
+          "type": "command",
+          "command": ".claude\\tools\\TokenEconomizer\\plugin\\scripts\\te-hook.cmd",
+          "timeout": 10
+        },
+        {
+          "type": "command",
+          "command": "node ./.rulesync/hooks/sync-skills.mjs",
+          "timeout": 60
+        }
+      ],
+      "sessionEnd": [
+        {
+          "type": "command",
+          "command": ".claude\\tools\\TokenEconomizer\\plugin\\scripts\\te-hook.cmd",
+          "timeout": 10
+        }
+      ]
+    }
+  },
+  "cursor": {
+    "hooks": {
+      "sessionStart": [
+        {
+          "type": "command",
+          "command": ".claude\\tools\\TokenEconomizer\\plugin\\scripts\\te-hook.cmd",
+          "timeout": 15
+        }
+      ],
+      "beforeSubmitPrompt": [
+        {
+          "type": "command",
+          "command": ".claude\\tools\\TokenEconomizer\\plugin\\scripts\\te-hook.cmd",
+          "timeout": 20
+        }
+      ],
+      "postToolUse": [
+        {
+          "type": "command",
+          "command": ".claude\\tools\\TokenEconomizer\\plugin\\scripts\\te-hook.cmd",
+          "timeout": 60
+        },
+        {
+          "type": "command",
+          "command": "node ./.rulesync/hooks/sync-skills.mjs",
+          "timeout": 60
+        }
+      ],
+      "postToolUseFailure": [
+        {
+          "type": "command",
+          "command": ".claude\\tools\\TokenEconomizer\\plugin\\scripts\\te-hook.cmd",
+          "timeout": 60
+        }
+      ],
+      "afterFileEdit": [
+        {
+          "type": "command",
+          "command": "node ./.rulesync/hooks/sync-skills.mjs",
+          "timeout": 60
+        }
+      ],
+      "stop": [
+        {
+          "type": "command",
+          "command": ".claude\\tools\\TokenEconomizer\\plugin\\scripts\\te-hook.cmd",
+          "timeout": 10
+        },
+        {
+          "type": "command",
+          "command": "node ./.rulesync/hooks/sync-skills.mjs",
+          "timeout": 60
+        }
+      ],
+      "sessionEnd": [
+        {
+          "type": "command",
+          "command": ".claude\\tools\\TokenEconomizer\\plugin\\scripts\\te-hook.cmd",
+          "timeout": 10
+        }
+      ]
+    }
+  },
+  "copilot": {
+    "hooks": {
+      "sessionStart": [
+        {
+          "type": "command",
+          "command": ".claude\\tools\\TokenEconomizer\\plugin\\scripts\\te-hook.cmd",
+          "timeout": 15
+        }
+      ],
+      "beforeSubmitPrompt": [
+        {
+          "type": "command",
+          "command": ".claude\\tools\\TokenEconomizer\\plugin\\scripts\\te-hook.cmd",
+          "timeout": 20
+        }
+      ],
+      "postToolUse": [
+        {
+          "type": "command",
+          "command": ".claude\\tools\\TokenEconomizer\\plugin\\scripts\\te-hook.cmd",
+          "timeout": 60
+        },
+        {
+          "type": "command",
+          "command": "node ./.rulesync/hooks/sync-skills.mjs",
+          "timeout": 60
+        }
+      ],
+      "postToolUseFailure": [
+        {
+          "type": "command",
+          "command": ".claude\\tools\\TokenEconomizer\\plugin\\scripts\\te-hook.cmd",
+          "timeout": 60
+        }
+      ],
+      "stop": [
+        {
+          "type": "command",
+          "command": ".claude\\tools\\TokenEconomizer\\plugin\\scripts\\te-hook.cmd",
+          "timeout": 10
+        },
+        {
+          "type": "command",
+          "command": "node ./.rulesync/hooks/sync-skills.mjs",
+          "timeout": 60
+        }
+      ],
+      "sessionEnd": [
+        {
+          "type": "command",
+          "command": ".claude\\tools\\TokenEconomizer\\plugin\\scripts\\te-hook.cmd",
+          "timeout": 10
+        }
+      ]
+    }
+  },
+  "opencode": {
+    "hooks": {
+      "sessionStart": [
+        {
+          "type": "command",
+          "command": ".claude\\tools\\TokenEconomizer\\plugin\\scripts\\te-hook.cmd",
+          "timeout": 15
+        }
+      ],
+      "beforeSubmitPrompt": [
+        {
+          "type": "command",
+          "command": ".claude\\tools\\TokenEconomizer\\plugin\\scripts\\te-hook.cmd",
+          "timeout": 20
+        }
+      ],
+      "postToolUse": [
+        {
+          "type": "command",
+          "command": ".claude\\tools\\TokenEconomizer\\plugin\\scripts\\te-hook.cmd",
+          "timeout": 60
+        },
+        {
+          "type": "command",
+          "command": "node ./.rulesync/hooks/sync-skills.mjs",
+          "timeout": 60
+        }
+      ],
+      "postToolUseFailure": [
+        {
+          "type": "command",
+          "command": ".claude\\tools\\TokenEconomizer\\plugin\\scripts\\te-hook.cmd",
+          "timeout": 60
+        }
+      ],
+      "stop": [
+        {
+          "type": "command",
+          "command": ".claude\\tools\\TokenEconomizer\\plugin\\scripts\\te-hook.cmd",
+          "timeout": 10
+        },
+        {
+          "type": "command",
+          "command": "node ./.rulesync/hooks/sync-skills.mjs",
+          "timeout": 60
+        }
+      ]
+    }
+  },
+  "antigravity-ide": {
+    "hooks": {
+      "postToolUse": [
+        {
+          "type": "command",
+          "matcher": "write_file|edit_file|write_to_file|replace_file_content|multi_replace_file_content|delete_file|move_file|run_command",
+          "command": "node ../.rulesync/hooks/sync-skills.mjs",
+          "timeout": 60
+        }
+      ],
+      "stop": [
+        {
+          "type": "command",
+          "command": "node ../.rulesync/hooks/sync-skills.mjs",
+          "timeout": 60
+        }
+      ]
+    }
   }
 }
