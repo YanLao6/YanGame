@@ -38,6 +38,12 @@ When you start work:
 
 Missing tools do not prove that the editor is stopped. Check the configured `unreal-mcp` or `unreal-mcp-proxy` connection and follow `references/operations.md`. A proxy can stay connected while Unreal is unavailable, and a client can keep a stale catalog after recovery. `unreal_mcp_status` reports the proxy's session state, not current reachability. Verify recovery with a read-only Unreal tool call. For first-time configuration, follow `references/setup.md`.
 
+## Connection recovery & avoiding UE Python fallbacks
+
+- **Always probe `unreal-mcp` / `unreal-mcp-proxy` first.** In clients that expose MCP servers as lazy tools, inspect the full `<mcp_servers>` list for `unreal-mcp-proxy` or `unreal-mcp` and invoke a read-only call (`list_toolsets`) before concluding it is disconnected.
+- **Actively recover when disconnected.** Unreal Editor is opened and closed frequently during development. If a call fails, times out, or reports no upstream session, diagnose and restore the connection rather than giving up: check whether Unreal Editor is still launching, compiling, or restarting, retry a read-only probe once it settles, inspect the configured endpoint/port in `.mcp.json` and editor MCP logs, and follow `references/operations.md` (including proxy recovery or `ModelContextProtocol.StartServer` when needed).
+- **Avoid falling back to UE Python scripts.** Do not switch to `UnrealEditor-Cmd.exe -ExecutePythonScript` or ad-hoc UE Python asset scripts when Unreal MCP can be connected and used. Perform asset creation, inspection, Blueprint/DataAsset edits, and validation through the live Unreal MCP toolsets first; only consider a Python fallback if a required operation genuinely has no MCP toolset support and the user agrees.
+
 ## Safety rules
 
 Follow these rules to protect live editor state.

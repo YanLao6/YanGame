@@ -429,6 +429,16 @@ static void MyStartFlyingJump(UMoverComponent& MoverComp)
 
 **在单测中验证异步物理线程约束：** 仅构造 `Chaos::FPhysicsThreadContextScope(true)` 不会关闭 `IsInGameThreadContext()`（因为自动化测试运行在游戏线程）。要复现真实异步物理工作线程上下文并捕获 PT 误调 GT API 的 Ensure，必须同时叠加 `Chaos::FFrozenGameThreadContextScope` 与 `Chaos::FPhysicsThreadContextScope(true)`。
 
+**不要在自定义 `BackendClass`（`IMoverBackendLiaisonInterface` 组件子类）上写 `Within = MoverComponent`：** `UMoverComponent::InitializeComponent()` 创建后端联络组件时调用的是 `NewObject<UActorComponent>(GetOwner(), BackendClass, TEXT("BackendLiaisonComponent"), RF_Transient)`，其 `Outer` 是宿主 `AActor` 而非 `UMoverComponent`。在自定义 `UChaosMoverBackendComponent` 等后端组件子类的 `UCLASS(...)` 中加 `Within = MoverComponent`，会在运行期生成 Actor（如 PIE）时立即触发 `StaticAllocateObjectErrorTests` Ensure 失败。保持默认 `UCLASS(MinimalAPI)` 即可（与引擎 `UChaosMoverBackendComponent` / `UYanChaosMoverBackendComponent` 一致）。
+
+**不要在 `FInstantMovementEffect` 中对持久同步状态调用 `RemoveDataByType`：** `UE::ChaosMover::FMoverStateMachine::UpdateWorkingStateFromSyncState()` 仅遍历并拷贝 `OutputState.SyncStateCollection` 中**仍存在**的数据项到 `WorkingSubstepStartData`，不会删除已被 `RemoveDataByType` 移除的条目。若退出效果删除了持久 `FMoverDataStructBase`，同帧的 `GenerateMove` 与 `ExitCheck` 仍会从 `WorkingSubstepStartData` 读到旧活跃态，导致退出延迟 1 帧甚至 `SimulationTick` 提前返回。应保留槽位并原地清空字段（如 `Existing->Clear()`），同时按需清零 `FMoverDefaultSyncState` 残留水平速度与 `MoveDirectionIntent`。
+
+**高 RTT 下 `NetworkPhysicsComponent` 权威 Action 必须按动态 RTT 抬升调度帧，且 CAS 停止须与 Mover 退出帧对齐：** `FAsyncNetworkPhysicsComponent::RegisterAction_Internal()` 在客户端收到目标 `ServerFrame` 已过期的权威 `ConfirmedAction` 时**不会立即触发回滚**，客户端会漏执行该 Action 直至服务端物理状态发散后再大幅回滚。固定使用 `EventSchedulingMinDelaySeconds`（如 0.30s）在 RTT ≥ 200ms 时极易被客户端前瞻帧超过；服务端调度双人启停 Action 需取 `FMath::Max(EventSchedulingMinDelaySeconds, MaxParticipantRtt + 0.14s)`，并且不要在下发未来帧 `EndEffect` 时立即停止 CAS，应等 Mover 在目标帧实际退出后再收尾（客户端通过 `UMoverComponent::OnPostFinalize` 同帧自动离场）。
+
+**ChaosMover 中 `FMoverTimeStep::BaseSimTimeMs` 是本地 Solver 时间而非全局同步时钟：** 在 `ChaosMoverAsyncCallback.cpp` 中，`TimeStep.BaseSimTimeMs = GetSimTime_Internal() * 1000.0` 不含 `NetworkPhysicsTickOffset`，Server 与各 Client 之间相差数秒；只有 `TimeStep.ServerFrame = PhysicsSolver->GetCurrentFrame() + NetworkPhysicsTickOffset` 是全局同步时间轴。严禁把 `BaseSimTimeMs` 派生的起止时间戳（如 `StartSimTimeMs` / `ExpirationSimTimeMs`）写入可复制 `FMoverDataStructBase` 并参与 `ShouldReconcile` 或到期判定，否则客户端与服务端必然产生时间差导致回滚及超时漂移。多端同步状态一律用 `StartServerFrame` / `ExpirationServerFrame` 驱动与比对。
+
+**`Chaos::PhysicsParallelFor` 中双角色耦合查询只能读上一完成帧（`CurrentServerFrame - 1`），禁止偷看 `CurrentServerFrame`：** 即使环形历史缓冲加了互斥锁，在并行仿真阶段让 Follower 优先读取 Leader 的 `CurrentServerFrame` 仍会引入多核调度顺序竞态（一端 Leader 先跑完命中当前帧、另一端 Follower 先跑落入上一帧/兜底），在首帧或高速移动时直接产生 1 帧步长分叉（~20cm > 10cm 阈值）触发回滚。Follower 必须严格只读 `CurrentServerFrame - 1`（或首帧使用各端一致的确定性帧末兜底锚点），保证多端零分叉确定性。
+
 <a id="related-skills"></a>
 ## 相关技能
 
