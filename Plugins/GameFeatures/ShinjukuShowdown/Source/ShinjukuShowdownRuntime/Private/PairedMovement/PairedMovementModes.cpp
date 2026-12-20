@@ -482,6 +482,11 @@ UChaosPairedFollowMode::UChaosPairedFollowMode(const FObjectInitializer& ObjectI
 
 	GameplayTags.AddTag(PairedMovementTags::Mover_ShinjukuShowdown_PairedMovement);
 	GameplayTags.AddTag(PairedMovementTags::Mover_ShinjukuShowdown_PairedMovement_Follower);
+	// 跟随模式仅借用 UChaosCharacterAirExecutor 实现自由位姿耦合跟踪，不代表角色处于坠落态；
+	// 移除父类 UChaosFlyingMode 附带的 Mover_IsInAir / Mover_IsFlying 标签，避免 ABP 状态机在蒙太奇混入/混出期间误切入 Falling。
+	// 退出时仍由 UChaosPairedMovementExitCheck 根据 UpdateAirFloorBlackboard 实时地面扫描决定回落 Walking 或 Falling。
+	GameplayTags.RemoveTag(Mover_IsInAir);
+	GameplayTags.RemoveTag(Mover_IsFlying);
 
 	Transitions.Add(CreateDefaultSubobject<UChaosPairedMovementExitCheck>(TEXT("PairedFollowExitCheck")));
 }

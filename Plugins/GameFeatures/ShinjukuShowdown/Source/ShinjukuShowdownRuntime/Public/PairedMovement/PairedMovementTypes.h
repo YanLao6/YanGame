@@ -101,6 +101,10 @@ struct FPairedMovementSyncState : public FMoverDataStructBase
 	UPROPERTY()
 	uint64 SessionId = 0;
 
+	/** 最近一次被显式或自然结束的会话编号（不参与 ShouldReconcile，仅用于客户端精准区分正常退出与回滚瞬态缺帧）。 */
+	UPROPERTY()
+	uint64 LastEndedSessionId = 0;
+
 	UPROPERTY(BlueprintReadOnly, Category = "Yan|PairedMovement")
 	EPairedMovementRole Role = EPairedMovementRole::None;
 

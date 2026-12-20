@@ -79,6 +79,29 @@ class UPairedMovementSimulation : public UYanChaosMoverSimulation
 	GENERATED_BODY()
 
 public:
+	/** 记录本仿真在权威 ConfirmedAction 驱动下最近一次确认的配对会话时间窗，用于在物理回滚落地到 Start+1 / End+1 时修补 closest-state 错帧。 */
+	struct FConfirmedSessionRecord
+	{
+		uint64 SessionId = 0;
+		int32 StartServerFrame = INDEX_NONE;
+		int32 ExpirationServerFrame = INDEX_NONE;
+		int32 EndedServerFrame = INDEX_NONE;
+		FName LastActiveModeName = NAME_None;
+		FPairedMovementSyncState LastActiveState;
+	};
+
+	/** 纯函数：判定回滚到 NewServerFrame 时是否因 UE bAllowRewindToClosestState 错取了启动前 Walking 状态而需要恢复已确认会话。 */
+	static UE_API bool ShouldRestoreActivePairedStateOnRollback(
+		const FConfirmedSessionRecord& Record,
+		int32 NewServerFrame,
+		const FMoverSyncState& CurrentSyncState);
+
+	/** 纯函数：判定回滚到 NewServerFrame 时是否因 closest-state 错取了已结束会话前的活跃状态而需要清除。 */
+	static UE_API bool ShouldClearEndedPairedStateOnRollback(
+		const FConfirmedSessionRecord& Record,
+		int32 NewServerFrame,
+		const FMoverSyncState& CurrentSyncState);
+
 	/** 记录指定 ServerFrame 的主导方帧末位姿快照（供 DoSimulationTick 与单元测试调用）。 */
 	UE_API void RecordLeaderFrameSnapshot(uint64 SessionId, int32 ServerFrame, const FVector& Location, const FVector& Velocity, const FVector& Direction);
 
@@ -109,6 +132,8 @@ protected:
 	//~Begin UChaosMoverSimulation Interface
 	UE_API virtual void OnInit() override;
 	UE_API virtual void OnDeinit() override;
+	UE_API virtual void ApplyAction_Internal(const TInstancedStruct<FNetworkPhysicsActionPayload>& ActionInstance) override;
+	UE_API virtual void OnSimulationRollback(const FMoverTimeStep& NewTimeStep, const FMoverSyncState& PrevSyncState) override;
 	UE_API virtual void DoSimulationTick(const FMoverTimeStep& TimeStep, FMoverTickStartData& StartData, FMoverTickEndData& EndData) override;
 	UE_API virtual void OnModifyContacts(const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationInputData& InputData, const UE::ChaosMover::FSimulationOutputData& OutputData, Chaos::FCollisionContactModifier& Modifier) override;
 	//~End UChaosMoverSimulation Interface
@@ -129,6 +154,9 @@ private:
 
 	// 受模块静态锁保护的 64 帧环形历史缓冲（按 ServerFrame 索引）。
 	FLeaderFrameSnapshot LeaderHistory[LeaderHistoryCapacity];
+
+	// 仅物理线程访问：记录本实例最近一次权威确认的配对会话时间窗。
+	FConfirmedSessionRecord ConfirmedSession;
 };
 
 #undef UE_API

@@ -23,10 +23,10 @@ DEFINE_LOG_CATEGORY_STATIC(LogPairedMovementAbility, Log, All);
 
 namespace PairedMovementAbilityInternal
 {
-	constexpr int32 PairedMaxTargetServerFrameLead = 12;
-	constexpr float PairedTargetDataWaitTimeoutSeconds = 0.2f;
-	constexpr float PairedFrameWaitTimeoutSeconds = 0.25f;
-	constexpr float PairedWatchdogExtraSeconds = 0.8f;
+	constexpr int32 PairedMaxTargetServerFrameLead         = 12;
+	constexpr float PairedTargetDataWaitTimeoutSeconds     = 0.2f;
+	constexpr float PairedFrameWaitTimeoutSeconds          = 0.25f;
+	constexpr float PairedWatchdogExtraSeconds             = 0.8f;
 	constexpr float PairedGracefulStopFallbackExtraSeconds = 0.45f;
 
 	FVector GetPairedPawnHorizontalForward(const APawn& Pawn)
@@ -113,8 +113,8 @@ bool UPairedMovementTargetingFilter::ShouldFilterCandidate(const APawn* Leader, 
 		return true;
 	}
 
-	const bool bUseServerLeeway = Leader->HasAuthority() && Leader->IsPlayerControlled() && !Leader->IsLocallyControlled();
-	const float EffectiveRange = bUseServerLeeway ? RemoteAuthorityRangeCm : RangeCm;
+	const bool  bUseServerLeeway   = Leader->HasAuthority() && Leader->IsPlayerControlled() && !Leader->IsLocallyControlled();
+	const float EffectiveRange     = bUseServerLeeway ? RemoteAuthorityRangeCm : RangeCm;
 	const float EffectiveHalfAngle = bUseServerLeeway ? RemoteAuthorityMaxHalfAngleDegrees : MaxHalfAngleDegrees;
 
 	const FVector Delta = Candidate->GetActorLocation() - Leader->GetActorLocation();
@@ -131,8 +131,8 @@ bool UPairedMovementTargetingFilter::ShouldFilterCandidate(const APawn* Leader, 
 	const FVector Direction2D = Delta.GetSafeNormal2D();
 	if (!Direction2D.IsNearlyZero())
 	{
-		const FVector AimForward = GetPairedPawnHorizontalForward(*Leader);
-		const double MinForwardDot = FMath::Cos(FMath::DegreesToRadians(static_cast<double>(EffectiveHalfAngle)));
+		const FVector AimForward    = GetPairedPawnHorizontalForward(*Leader);
+		const double  MinForwardDot = FMath::Cos(FMath::DegreesToRadians(static_cast<double>(EffectiveHalfAngle)));
 		if (FVector::DotProduct(AimForward, Direction2D) < MinForwardDot)
 		{
 			return true;
@@ -152,18 +152,18 @@ bool UPairedMovementTargetingFilter::ShouldFilterCandidate(const APawn* Leader, 
 
 bool UPairedMovementTargetingFilter::ShouldFilterTarget(const FTargetingRequestHandle& TargetingHandle, const FTargetingDefaultResultData& TargetData) const
 {
-	const FTargetingSourceContext* Context = FTargetingSourceContext::Find(TargetingHandle);
-	const APawn* Leader = Context ? Cast<APawn>(Context->SourceActor.Get()) : nullptr;
-	const APawn* Candidate = Cast<APawn>(TargetData.HitResult.GetActor());
+	const FTargetingSourceContext* Context   = FTargetingSourceContext::Find(TargetingHandle);
+	const APawn*                   Leader    = Context ? Cast<APawn>(Context->SourceActor.Get()) : nullptr;
+	const APawn*                   Candidate = Cast<APawn>(TargetData.HitResult.GetActor());
 	return ShouldFilterCandidate(Leader, Candidate);
 }
 
 UGameplayAbility_PairedMovement::UGameplayAbility_PairedMovement(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
-	InstancingPolicy = EGameplayAbilityInstancingPolicy::InstancedPerActor;
-	NetExecutionPolicy = EGameplayAbilityNetExecutionPolicy::LocalPredicted;
-	ActivationPolicy = EModularAbilityActivationPolicy::OnInputTriggered;
+	InstancingPolicy         = EGameplayAbilityInstancingPolicy::InstancedPerActor;
+	NetExecutionPolicy       = EGameplayAbilityNetExecutionPolicy::LocalPredicted;
+	ActivationPolicy         = EModularAbilityActivationPolicy::OnInputTriggered;
 	bAutoCommitCooldownOnEnd = false;
 
 	SetAssetTags(FGameplayTagContainer(PairedMovementTags::Ability_ShinjukuShowdown_PairedMovement));
@@ -172,9 +172,9 @@ UGameplayAbility_PairedMovement::UGameplayAbility_PairedMovement(const FObjectIn
 bool UGameplayAbility_PairedMovement::CanActivateAbility(
 	const FGameplayAbilitySpecHandle Handle,
 	const FGameplayAbilityActorInfo* ActorInfo,
-	const FGameplayTagContainer* SourceTags,
-	const FGameplayTagContainer* TargetTags,
-	FGameplayTagContainer* OptionalRelevantTags) const
+	const FGameplayTagContainer*     SourceTags,
+	const FGameplayTagContainer*     TargetTags,
+	FGameplayTagContainer*           OptionalRelevantTags) const
 {
 	if (!Super::CanActivateAbility(Handle, ActorInfo, SourceTags, TargetTags, OptionalRelevantTags))
 	{
@@ -192,7 +192,7 @@ bool UGameplayAbility_PairedMovement::CanActivateAbility(
 		return false;
 	}
 
-	const UMoverComponent* MoverComp = Leader->FindComponentByClass<UMoverComponent>();
+	const UMoverComponent*            MoverComp = Leader->FindComponentByClass<UMoverComponent>();
 	const UPairedSceneActorComponent* SceneComp = Leader->FindComponentByClass<UPairedSceneActorComponent>();
 	if (!IsValid(MoverComp) || !IsValid(SceneComp))
 	{
@@ -202,14 +202,10 @@ bool UGameplayAbility_PairedMovement::CanActivateAbility(
 	return true;
 }
 
-void UGameplayAbility_PairedMovement::ActivateAbility(
-	const FGameplayAbilitySpecHandle Handle,
-	const FGameplayAbilityActorInfo* ActorInfo,
-	const FGameplayAbilityActivationInfo ActivationInfo,
-	const FGameplayEventData* TriggerEventData)
+void UGameplayAbility_PairedMovement::ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData)
 {
 	const uint32 RequestSerial = ++TargetingRequestSerial;
-	bInputReleasedEarly = false;
+	bInputReleasedEarly        = false;
 	if (HasAuthority(&ActivationInfo))
 	{
 		CancelPendingTargetingSync();
@@ -225,8 +221,9 @@ void UGameplayAbility_PairedMovement::ActivateAbility(
 	APawn* Leader = ActorInfo ? Cast<APawn>(ActorInfo->AvatarActor.Get()) : nullptr;
 	if (!IsValid(Leader) || !IsValid(SceneAsset) || !IsValid(TargetingPreset))
 	{
-		UE_LOGF(LogPairedMovementAbility, Warning,
-			"UGameplayAbility_PairedMovement::ActivateAbility aborted: missing Leader, SceneAsset or TargetingPreset.");
+		UE_LOGF(LogPairedMovementAbility,
+		        Warning,
+		        "UGameplayAbility_PairedMovement::ActivateAbility aborted: missing Leader, SceneAsset or TargetingPreset.");
 		EndAbility(Handle, ActorInfo, ActivationInfo, HasAuthority(&ActivationInfo), /*bWasCancelled=*/true);
 		return;
 	}
@@ -245,11 +242,11 @@ void UGameplayAbility_PairedMovement::ActivateAbility(
 	{
 		if (IsValid(ASC) && ActorInfo->IsLocallyControlled())
 		{
-			const UMoverComponent* LeaderMover = Leader->FindComponentByClass<UMoverComponent>();
+			const UMoverComponent*               LeaderMover    = Leader->FindComponentByClass<UMoverComponent>();
 			FPairedMovementActivationTargetData* ActivationData = new FPairedMovementActivationTargetData();
-			ActivationData->TargetServerFrame = (IsValid(LeaderMover) && LeaderMover->IsBackendAsync())
-				? LeaderMover->GetLastTimeStep().ServerFrame
-				: INDEX_NONE;
+			ActivationData->TargetServerFrame                   = (IsValid(LeaderMover) && LeaderMover->IsBackendAsync())
+				                                                      ? LeaderMover->GetLastTimeStep().ServerFrame
+				                                                      : INDEX_NONE;
 
 			FGameplayAbilityTargetDataHandle TargetDataHandle;
 			TargetDataHandle.Add(ActivationData);
@@ -266,12 +263,12 @@ void UGameplayAbility_PairedMovement::ActivateAbility(
 		return;
 	}
 
-	PendingTargetDataASC = ASC;
-	PendingTargetDataSpecHandle = Handle;
-	PendingTargetDataPredictionKey = ActivationInfo.GetActivationPredictionKey();
-	PendingTargetingRequestSerial = RequestSerial;
+	PendingTargetDataASC            = ASC;
+	PendingTargetDataSpecHandle     = Handle;
+	PendingTargetDataPredictionKey  = ActivationInfo.GetActivationPredictionKey();
+	PendingTargetingRequestSerial   = RequestSerial;
 	PendingTargetDataDelegateHandle = ASC->AbilityTargetDataSetDelegate(Handle, PendingTargetDataPredictionKey)
-		.AddUObject(this, &ThisClass::OnActivationTargetDataSet, RequestSerial);
+	                                      .AddUObject(this, &ThisClass::OnActivationTargetDataSet, RequestSerial);
 
 	if (const UWorld* World = GetWorld())
 	{
@@ -282,12 +279,7 @@ void UGameplayAbility_PairedMovement::ActivateAbility(
 	ASC->CallReplicatedTargetDataDelegatesIfSet(Handle, PendingTargetDataPredictionKey);
 }
 
-void UGameplayAbility_PairedMovement::EndAbility(
-	const FGameplayAbilitySpecHandle Handle,
-	const FGameplayAbilityActorInfo* ActorInfo,
-	const FGameplayAbilityActivationInfo ActivationInfo,
-	const bool bReplicateEndAbility,
-	const bool bWasCancelled)
+void UGameplayAbility_PairedMovement::EndAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo, const bool bReplicateEndAbility, const bool bWasCancelled)
 {
 	if (HasAuthority(&ActivationInfo))
 	{
@@ -305,11 +297,13 @@ void UGameplayAbility_PairedMovement::OnInputReleased(const float TimeHeld)
 		return;
 	}
 
-	UE_LOGF(LogPairedMovementAbility, Log,
-		"UGameplayAbility_PairedMovement::OnInputReleased triggered. TimeHeld=%.3f SessionRunning=%d",
-		TimeHeld, bSessionRunning ? 1 : 0);
+	UE_LOGF(LogPairedMovementAbility,
+	        Log,
+	        "UGameplayAbility_PairedMovement::OnInputReleased triggered. TimeHeld=%.3f SessionRunning=%d",
+	        TimeHeld,
+	        bSessionRunning ? 1 : 0);
 
-	bInputReleasedEarly = true;
+	bInputReleasedEarly                                 = true;
 	const FGameplayAbilityActivationInfo ActivationInfo = GetCurrentActivationInfo();
 	if (HasAuthority(&ActivationInfo))
 	{
@@ -336,9 +330,10 @@ void UGameplayAbility_PairedMovement::OnLeaderLeftScene(UContextualAnimSceneActo
 	const FGameplayAbilityActivationInfo ActivationInfo = GetCurrentActivationInfo();
 	if (HasAuthority(&ActivationInfo))
 	{
-		UE_LOGF(LogPairedMovementAbility, Log,
-			"UGameplayAbility_PairedMovement::OnLeaderLeftScene ending session. SessionId=%llu",
-			ActiveSessionId);
+		UE_LOGF(LogPairedMovementAbility,
+		        Log,
+		        "UGameplayAbility_PairedMovement::OnLeaderLeftScene ending session. SessionId=%llu",
+		        ActiveSessionId);
 		StopActivePairedSession(TEXT("LeaderLeftScene"));
 		EndAbility(GetCurrentAbilitySpecHandle(), GetCurrentActorInfo(), ActivationInfo, /*bReplicateEndAbility=*/true, /*bWasCancelled=*/false);
 	}
@@ -351,9 +346,11 @@ void UGameplayAbility_PairedMovement::OnParticipantEndPlay(AActor* Actor, const 
 		return;
 	}
 
-	UE_LOGF(LogPairedMovementAbility, Warning,
-		"UGameplayAbility_PairedMovement::OnParticipantEndPlay aborting session. Actor=%ls SessionId=%llu",
-		*GetNameSafe(Actor), ActiveSessionId);
+	UE_LOGF(LogPairedMovementAbility,
+	        Warning,
+	        "UGameplayAbility_PairedMovement::OnParticipantEndPlay aborting session. Actor=%ls SessionId=%llu",
+	        *GetNameSafe(Actor),
+	        ActiveSessionId);
 
 	const FGameplayAbilityActivationInfo ActivationInfo = GetCurrentActivationInfo();
 	StopActivePairedSession(TEXT("ParticipantEndPlay"));
@@ -367,9 +364,11 @@ void UGameplayAbility_PairedMovement::OnParticipantDeathStarted(AActor* OwningAc
 		return;
 	}
 
-	UE_LOGF(LogPairedMovementAbility, Log,
-		"UGameplayAbility_PairedMovement::OnParticipantDeathStarted aborting session. Actor=%ls SessionId=%llu",
-		*GetNameSafe(OwningActor), ActiveSessionId);
+	UE_LOGF(LogPairedMovementAbility,
+	        Log,
+	        "UGameplayAbility_PairedMovement::OnParticipantDeathStarted aborting session. Actor=%ls SessionId=%llu",
+	        *GetNameSafe(OwningActor),
+	        ActiveSessionId);
 
 	const FGameplayAbilityActivationInfo ActivationInfo = GetCurrentActivationInfo();
 	StopActivePairedSession(TEXT("ParticipantDeath"));
@@ -395,8 +394,8 @@ void UGameplayAbility_PairedMovement::OnMoverPostFinalizeForTargeting(const FMov
 
 void UGameplayAbility_PairedMovement::OnActivationTargetDataSet(
 	const FGameplayAbilityTargetDataHandle& TargetDataHandle,
-	FGameplayTag ApplicationTag,
-	const uint32 RequestSerial)
+	FGameplayTag                            ApplicationTag,
+	const uint32                            RequestSerial)
 {
 	if (!IsActive() || RequestSerial != TargetingRequestSerial)
 	{
@@ -414,18 +413,18 @@ void UGameplayAbility_PairedMovement::OnActivationTargetDataSet(
 		}
 	}
 
-	UAbilitySystemComponent* ASC = PendingTargetDataASC.Get();
-	const FGameplayAbilitySpecHandle SpecHandle = PendingTargetDataSpecHandle;
-	const FPredictionKey PredictionKey = PendingTargetDataPredictionKey;
+	UAbilitySystemComponent*         ASC           = PendingTargetDataASC.Get();
+	const FGameplayAbilitySpecHandle SpecHandle    = PendingTargetDataSpecHandle;
+	const FPredictionKey             PredictionKey = PendingTargetDataPredictionKey;
 	CancelPendingTargetingSync();
 	if (IsValid(ASC))
 	{
 		ASC->ConsumeClientReplicatedTargetData(SpecHandle, PredictionKey);
 	}
 
-	const FGameplayAbilityActorInfo* ActorInfo = GetCurrentActorInfo();
-	APawn* Leader = ActorInfo ? Cast<APawn>(ActorInfo->AvatarActor.Get()) : nullptr;
-	UMoverComponent* LeaderMover = IsValid(Leader) ? Leader->FindComponentByClass<UMoverComponent>() : nullptr;
+	const FGameplayAbilityActorInfo* ActorInfo   = GetCurrentActorInfo();
+	APawn*                           Leader      = ActorInfo ? Cast<APawn>(ActorInfo->AvatarActor.Get()) : nullptr;
+	UMoverComponent*                 LeaderMover = IsValid(Leader) ? Leader->FindComponentByClass<UMoverComponent>() : nullptr;
 	if (!IsValid(LeaderMover) || !LeaderMover->IsBackendAsync() || TargetServerFrame == INDEX_NONE)
 	{
 		ExecutePairedTargeting(RequestSerial);
@@ -439,9 +438,9 @@ void UGameplayAbility_PairedMovement::OnActivationTargetDataSet(
 		return;
 	}
 
-	PendingTargetServerFrame = FMath::Min(TargetServerFrame, CurrentServerFrame + PairedMovementAbilityInternal::PairedMaxTargetServerFrameLead);
+	PendingTargetServerFrame      = FMath::Min(TargetServerFrame, CurrentServerFrame + PairedMovementAbilityInternal::PairedMaxTargetServerFrameLead);
 	PendingTargetingRequestSerial = RequestSerial;
-	PendingFrameWaitMover = LeaderMover;
+	PendingFrameWaitMover         = LeaderMover;
 	LeaderMover->OnPostFinalize.AddUniqueDynamic(this, &ThisClass::OnMoverPostFinalizeForTargeting);
 
 	if (const UWorld* World = GetWorld())
@@ -458,9 +457,10 @@ void UGameplayAbility_PairedMovement::OnTargetingSyncTimeout(const uint32 Reques
 		return;
 	}
 
-	UE_LOGF(LogPairedMovementAbility, Warning,
-		"UGameplayAbility_PairedMovement::OnTargetingSyncTimeout falling back to immediate targeting. PendingFrame=%d",
-		PendingTargetServerFrame);
+	UE_LOGF(LogPairedMovementAbility,
+	        Warning,
+	        "UGameplayAbility_PairedMovement::OnTargetingSyncTimeout falling back to immediate targeting. PendingFrame=%d",
+	        PendingTargetServerFrame);
 	CancelPendingTargetingSync();
 	ExecutePairedTargeting(RequestSerial);
 }
@@ -480,7 +480,7 @@ void UGameplayAbility_PairedMovement::CancelPendingTargetingSync()
 	}
 	PendingTargetDataDelegateHandle.Reset();
 	PendingTargetDataASC.Reset();
-	PendingTargetDataSpecHandle = FGameplayAbilitySpecHandle();
+	PendingTargetDataSpecHandle    = FGameplayAbilitySpecHandle();
 	PendingTargetDataPredictionKey = FPredictionKey();
 
 	if (UMoverComponent* Mover = PendingFrameWaitMover.Get())
@@ -488,7 +488,7 @@ void UGameplayAbility_PairedMovement::CancelPendingTargetingSync()
 		Mover->OnPostFinalize.RemoveDynamic(this, &ThisClass::OnMoverPostFinalizeForTargeting);
 	}
 	PendingFrameWaitMover.Reset();
-	PendingTargetServerFrame = INDEX_NONE;
+	PendingTargetServerFrame      = INDEX_NONE;
 	PendingTargetingRequestSerial = 0;
 }
 
@@ -499,9 +499,9 @@ void UGameplayAbility_PairedMovement::ExecutePairedTargeting(const uint32 Reques
 		return;
 	}
 
-	const FGameplayAbilityActorInfo* ActorInfo = GetCurrentActorInfo();
+	const FGameplayAbilityActorInfo*     ActorInfo      = GetCurrentActorInfo();
 	const FGameplayAbilityActivationInfo ActivationInfo = GetCurrentActivationInfo();
-	APawn* Leader = ActorInfo ? Cast<APawn>(ActorInfo->AvatarActor.Get()) : nullptr;
+	APawn*                               Leader         = ActorInfo ? Cast<APawn>(ActorInfo->AvatarActor.Get()) : nullptr;
 	if (!IsValid(Leader) || !IsValid(SceneAsset) || !IsValid(TargetingPreset))
 	{
 		EndAbility(GetCurrentAbilitySpecHandle(), ActorInfo, ActivationInfo, HasAuthority(&ActivationInfo), /*bWasCancelled=*/true);
@@ -516,8 +516,8 @@ void UGameplayAbility_PairedMovement::ExecutePairedTargeting(const uint32 Reques
 	}
 
 	FTargetingSourceContext SourceContext;
-	SourceContext.SourceActor = Leader;
-	SourceContext.SourceObject = SceneAsset;
+	SourceContext.SourceActor                   = Leader;
+	SourceContext.SourceObject                  = SceneAsset;
 	const FTargetingRequestHandle RequestHandle = UTargetingSubsystem::MakeTargetRequestHandle(TargetingPreset, SourceContext);
 
 	FTargetingImmediateTaskData::FindOrAdd(RequestHandle).bReleaseOnCompletion = true;
@@ -533,11 +533,11 @@ void UGameplayAbility_PairedMovement::OnTargetingCompleted(const FTargetingReque
 		return;
 	}
 
-	const FGameplayAbilityActorInfo* ActorInfo = GetCurrentActorInfo();
+	const FGameplayAbilityActorInfo*     ActorInfo      = GetCurrentActorInfo();
 	const FGameplayAbilityActivationInfo ActivationInfo = GetCurrentActivationInfo();
-	APawn* Leader = ActorInfo ? Cast<APawn>(ActorInfo->AvatarActor.Get()) : nullptr;
-	const FTargetingSourceContext* SourceContext = FTargetingSourceContext::Find(RequestHandle);
-	const bool bMatchesAvatar = IsValid(Leader) && SourceContext && SourceContext->SourceActor == Leader;
+	APawn*                               Leader         = ActorInfo ? Cast<APawn>(ActorInfo->AvatarActor.Get()) : nullptr;
+	const FTargetingSourceContext*       SourceContext  = FTargetingSourceContext::Find(RequestHandle);
+	const bool                           bMatchesAvatar = IsValid(Leader) && SourceContext && SourceContext->SourceActor == Leader;
 
 	APawn* SelectedFollower = nullptr;
 	if (const UTargetingSubsystem* Targeting = bMatchesAvatar ? UTargetingSubsystem::GetTargetingSubsystem(Leader) : nullptr)
@@ -560,20 +560,22 @@ void UGameplayAbility_PairedMovement::OnTargetingCompleted(const FTargetingReque
 
 		if (bEndOnInputRelease && bInputReleasedEarly)
 		{
-			UE_LOGF(LogPairedMovementAbility, Log,
-				"UGameplayAbility_PairedMovement::OnTargetingCompleted skipped start because input was already released.");
+			UE_LOGF(LogPairedMovementAbility,
+			        Log,
+			        "UGameplayAbility_PairedMovement::OnTargetingCompleted skipped start because input was already released.");
 		}
 		else if (CommitAbility(GetCurrentAbilitySpecHandle(), ActorInfo, ActivationInfo)
-			&& TryStartPairedSession(*Leader, *SelectedFollower))
+		         && TryStartPairedSession(*Leader, *SelectedFollower))
 		{
 			return;
 		}
 	}
 	else if (HasAuthority(&ActivationInfo))
 	{
-		UE_LOGF(LogPairedMovementAbility, Log,
-			"UGameplayAbility_PairedMovement::OnTargetingCompleted no valid target found. Leader=%ls",
-			*GetNameSafe(Leader));
+		UE_LOGF(LogPairedMovementAbility,
+		        Log,
+		        "UGameplayAbility_PairedMovement::OnTargetingCompleted no valid target found. Leader=%ls",
+		        *GetNameSafe(Leader));
 	}
 
 	if (IsActive() && TargetingRequestSerial == RequestSerial)
@@ -591,115 +593,125 @@ bool UGameplayAbility_PairedMovement::TryStartPairedSession(APawn& Leader, APawn
 	}
 
 	if (PairedMovementAbilityInternal::IsPairedPawnDeadOrDying(Leader) || PairedMovementAbilityInternal::IsPairedPawnDeadOrDying(Follower)
-		|| PairedMovementAbilityInternal::IsPawnInPairedMovement(Leader) || PairedMovementAbilityInternal::IsPawnInPairedMovement(Follower))
+	    || PairedMovementAbilityInternal::IsPawnInPairedMovement(Leader) || PairedMovementAbilityInternal::IsPawnInPairedMovement(Follower))
 	{
-		UE_LOGF(LogPairedMovementAbility, Warning,
-			"UGameplayAbility_PairedMovement::TryStartPairedSession rejected invalid/busy participants. Leader=%ls Follower=%ls",
-			*GetNameSafe(&Leader), *GetNameSafe(&Follower));
+		UE_LOGF(LogPairedMovementAbility,
+		        Warning,
+		        "UGameplayAbility_PairedMovement::TryStartPairedSession rejected invalid/busy participants. Leader=%ls Follower=%ls",
+		        *GetNameSafe(&Leader),
+		        *GetNameSafe(&Follower));
 		return false;
 	}
 
-	UMoverComponent* LeaderMover = Leader.FindComponentByClass<UMoverComponent>();
-	UMoverComponent* FollowerMover = Follower.FindComponentByClass<UMoverComponent>();
-	UPairedSceneActorComponent* LeaderSceneComp = Leader.FindComponentByClass<UPairedSceneActorComponent>();
+	UMoverComponent*            LeaderMover       = Leader.FindComponentByClass<UMoverComponent>();
+	UMoverComponent*            FollowerMover     = Follower.FindComponentByClass<UMoverComponent>();
+	UPairedSceneActorComponent* LeaderSceneComp   = Leader.FindComponentByClass<UPairedSceneActorComponent>();
 	UPairedSceneActorComponent* FollowerSceneComp = Follower.FindComponentByClass<UPairedSceneActorComponent>();
 	if (!IsValid(LeaderMover) || !IsValid(FollowerMover) || !IsValid(LeaderSceneComp) || !IsValid(FollowerSceneComp) || LeaderSceneComp == FollowerSceneComp)
 	{
-		UE_LOGF(LogPairedMovementAbility, Warning,
-			"UGameplayAbility_PairedMovement::TryStartPairedSession missing required Mover/PairedSceneActorComponent. Leader=%ls Follower=%ls",
-			*GetNameSafe(&Leader), *GetNameSafe(&Follower));
+		UE_LOGF(LogPairedMovementAbility,
+		        Warning,
+		        "UGameplayAbility_PairedMovement::TryStartPairedSession missing required Mover/PairedSceneActorComponent. Leader=%ls Follower=%ls",
+		        *GetNameSafe(&Leader),
+		        *GetNameSafe(&Follower));
 		return false;
 	}
 
 	FContextualAnimSceneBindings SceneBindings;
 	if (!UContextualAnimUtilities::BP_CreateContextualAnimSceneBindingsForTwoActors(
-			SceneAsset,
-			FContextualAnimSceneBindingContext(&Leader),
-			FContextualAnimSceneBindingContext(&Follower),
-			SceneBindings)
-		|| !SceneBindings.IsValid() || SceneBindings.Num() != 2)
+		    SceneAsset,
+		    FContextualAnimSceneBindingContext(&Leader),
+		    FContextualAnimSceneBindingContext(&Follower),
+		    SceneBindings)
+	    || !SceneBindings.IsValid() || SceneBindings.Num() != 2)
 	{
-		UE_LOGF(LogPairedMovementAbility, Warning,
-			"UGameplayAbility_PairedMovement::TryStartPairedSession failed to create CAS bindings. SceneAsset=%ls",
-			*GetNameSafe(SceneAsset));
+		UE_LOGF(LogPairedMovementAbility,
+		        Warning,
+		        "UGameplayAbility_PairedMovement::TryStartPairedSession failed to create CAS bindings. SceneAsset=%ls",
+		        *GetNameSafe(SceneAsset));
 		return false;
 	}
 
 	FPairedMovementMotionParams EffectiveParams = MotionParams;
-	EffectiveParams.FollowerMaxTrackingSpeed = FMath::Max(EffectiveParams.FollowerMaxTrackingSpeed, EffectiveParams.ForwardSpeed * 1.6f);
+	EffectiveParams.FollowerMaxTrackingSpeed    = FMath::Max(EffectiveParams.FollowerMaxTrackingSpeed, EffectiveParams.ForwardSpeed * 1.6f);
 
 	if (bUseSceneAuthoredRelativeOffset)
 	{
-		FVector DerivedOffset = FVector::ZeroVector;
-		float DerivedRelativeYaw = 0.0f;
+		FVector DerivedOffset      = FVector::ZeroVector;
+		float   DerivedRelativeYaw = 0.0f;
 		if (UPairedSceneActorComponent::ComputeRelativeOffsetFromSceneAsset(*SceneAsset, Leader, Follower, DerivedOffset, DerivedRelativeYaw))
 		{
-			EffectiveParams.FollowerRelativeOffset = DerivedOffset;
+			EffectiveParams.FollowerRelativeOffset     = DerivedOffset;
 			EffectiveParams.FollowerRelativeYawDegrees = DerivedRelativeYaw;
 		}
 		else
 		{
-			UE_LOGF(LogPairedMovementAbility, Warning,
-				"UGameplayAbility_PairedMovement::TryStartPairedSession failed to derive relative offset from CAS; using configured defaults.");
+			UE_LOGF(LogPairedMovementAbility,
+			        Warning,
+			        "UGameplayAbility_PairedMovement::TryStartPairedSession failed to derive relative offset from CAS; using configured defaults.");
 		}
 	}
 
 	const uint64 SessionId = UE::PairedMovement::AllocateSessionId();
-	int32 SyncFrame = INDEX_NONE;
-	double StepMs = 0.0;
+	int32        SyncFrame = INDEX_NONE;
+	double       StepMs    = 0.0;
 	UE::PairedMovement::ComputeSynchronizedStartFrame(World, &Leader, &Follower, SyncFrame, StepMs);
 
-	const FVector InitialForward = PairedMovementAbilityInternal::GetPairedPawnHorizontalForward(Leader);
+	const FVector InitialForward  = PairedMovementAbilityInternal::GetPairedPawnHorizontalForward(Leader);
 	const FVector InitialVelocity = InitialForward * static_cast<double>(EffectiveParams.ForwardSpeed);
 
-	FVector UnusedLeaderEnd = FVector::ZeroVector;
+	FVector UnusedLeaderEnd       = FVector::ZeroVector;
 	FVector InitialAnchorLocation = FVector::ZeroVector;
-	float InitialFollowerYaw = 0.0f;
+	float   InitialFollowerYaw    = 0.0f;
 	PairedMovementMath::ComputeFollowerAnchor(
 		Leader.GetActorLocation(),
 		InitialVelocity,
 		InitialForward,
-		/*bLeaderAlreadyTickedThisFrame=*/true,
+		/*bLeaderAlreadyTickedThisFrame=*/
+		true,
 		EffectiveParams,
-		/*DeltaSeconds=*/0.0f,
+		/*DeltaSeconds=*/
+		0.0f,
 		UnusedLeaderEnd,
 		InitialAnchorLocation,
 		InitialFollowerYaw);
 
 	// 仿真层与权威端使用完全一致的 MaxDurationSeconds，使双端与服务端在自然超时时于同一确定性物理帧退出，零额外网络包零回滚。
 	FPairedMovementMotionParams SimParams = EffectiveParams;
-	SimParams.MaxDurationSeconds = FMath::Max(0.1f, EffectiveParams.MaxDurationSeconds);
+	SimParams.MaxDurationSeconds          = FMath::Max(0.1f, EffectiveParams.MaxDurationSeconds);
 
 	FPairedMovementControlEffect LeaderEffect;
-	LeaderEffect.SessionId = SessionId;
-	LeaderEffect.Role = EPairedMovementRole::Leader;
-	LeaderEffect.GroundModeName = LeaderGroundModeName;
-	LeaderEffect.AirModeName = LeaderAirModeName;
-	LeaderEffect.ExitModeName = ExitModeName;
+	LeaderEffect.SessionId        = SessionId;
+	LeaderEffect.Role             = EPairedMovementRole::Leader;
+	LeaderEffect.GroundModeName   = LeaderGroundModeName;
+	LeaderEffect.AirModeName      = LeaderAirModeName;
+	LeaderEffect.ExitModeName     = ExitModeName;
 	LeaderEffect.InitialDirection = InitialForward;
-	LeaderEffect.Params = SimParams;
+	LeaderEffect.Params           = SimParams;
 
 	FPairedMovementControlEffect FollowerEffect;
-	FollowerEffect.SessionId = SessionId;
-	FollowerEffect.Role = EPairedMovementRole::Follower;
-	FollowerEffect.GroundModeName = FollowerModeName;
-	FollowerEffect.AirModeName = FollowerModeName;
-	FollowerEffect.ExitModeName = ExitModeName;
-	FollowerEffect.InitialDirection = InitialForward;
+	FollowerEffect.SessionId             = SessionId;
+	FollowerEffect.Role                  = EPairedMovementRole::Follower;
+	FollowerEffect.GroundModeName        = FollowerModeName;
+	FollowerEffect.AirModeName           = FollowerModeName;
+	FollowerEffect.ExitModeName          = ExitModeName;
+	FollowerEffect.InitialDirection      = InitialForward;
 	FollowerEffect.InitialAnchorLocation = InitialAnchorLocation;
 	FollowerEffect.InitialAnchorVelocity = InitialVelocity;
-	FollowerEffect.InitialFacingYaw = InitialFollowerYaw;
-	FollowerEffect.Params = SimParams;
+	FollowerEffect.InitialFacingYaw      = InitialFollowerYaw;
+	FollowerEffect.Params                = SimParams;
 
-	const bool bLeaderSubmitted = UE::PairedMovement::SubmitControlEffect(*LeaderMover, LeaderEffect, SyncFrame);
+	const bool bLeaderSubmitted   = UE::PairedMovement::SubmitControlEffect(*LeaderMover, LeaderEffect, SyncFrame);
 	const bool bFollowerSubmitted = UE::PairedMovement::SubmitControlEffect(*FollowerMover, FollowerEffect, SyncFrame);
 	if (!bLeaderSubmitted || !bFollowerSubmitted)
 	{
-		UE_LOGF(LogPairedMovementAbility, Warning,
-			"UGameplayAbility_PairedMovement::TryStartPairedSession failed to submit control effects. Leader=%d Follower=%d",
-			bLeaderSubmitted ? 1 : 0, bFollowerSubmitted ? 1 : 0);
+		UE_LOGF(LogPairedMovementAbility,
+		        Warning,
+		        "UGameplayAbility_PairedMovement::TryStartPairedSession failed to submit control effects. Leader=%d Follower=%d",
+		        bLeaderSubmitted ? 1 : 0,
+		        bFollowerSubmitted ? 1 : 0);
 		FPairedMovementControlEffect RollbackEnd;
-		RollbackEnd.SessionId = SessionId;
+		RollbackEnd.SessionId   = SessionId;
 		RollbackEnd.bEndSession = true;
 		UE::PairedMovement::SubmitControlEffect(*LeaderMover, RollbackEnd);
 		UE::PairedMovement::SubmitControlEffect(*FollowerMover, RollbackEnd);
@@ -709,24 +721,24 @@ bool UGameplayAbility_PairedMovement::TryStartPairedSession(APawn& Leader, APawn
 	if (!LeaderSceneComp->StartPairedContextualAnimScene(SceneBindings, SessionId, bLoopSceneAnimation))
 	{
 		FPairedMovementControlEffect RollbackEnd;
-		RollbackEnd.SessionId = SessionId;
+		RollbackEnd.SessionId   = SessionId;
 		RollbackEnd.bEndSession = true;
 		UE::PairedMovement::SubmitControlEffect(*LeaderMover, RollbackEnd);
 		UE::PairedMovement::SubmitControlEffect(*FollowerMover, RollbackEnd);
 		return false;
 	}
 
-	ActiveSessionId = SessionId;
-	bSessionRunning = true;
+	ActiveSessionId            = SessionId;
+	bSessionRunning            = true;
 	bObservedLeaderMoverActive = false;
-	bGracefulStopPending = false;
-	PendingStopServerFrame = INDEX_NONE;
+	bGracefulStopPending       = false;
+	PendingStopServerFrame     = INDEX_NONE;
 	PendingStopReason.Reset();
-	ActiveLeaderPawn = &Leader;
-	ActiveFollowerPawn = &Follower;
-	ActiveLeaderMover = LeaderMover;
-	ActiveFollowerMover = FollowerMover;
-	ActiveLeaderSceneComp = LeaderSceneComp;
+	ActiveLeaderPawn        = &Leader;
+	ActiveFollowerPawn      = &Follower;
+	ActiveLeaderMover       = LeaderMover;
+	ActiveFollowerMover     = FollowerMover;
+	ActiveLeaderSceneComp   = LeaderSceneComp;
 	ActiveFollowerSceneComp = FollowerSceneComp;
 
 	LeaderMover->OnPostFinalize.AddUniqueDynamic(this, &ThisClass::OnActiveLeaderMoverPostFinalize);
@@ -747,23 +759,24 @@ bool UGameplayAbility_PairedMovement::TryStartPairedSession(APawn& Leader, APawn
 
 	// 自然到期由 FPairedMovementSyncState::ExpirationSimTimeMs 在物理帧确定性触发，OnActiveLeaderMoverPostFinalize 即时收尾；
 	// MaxDurationTimer 仅作异常兜底看门狗，防止 Mover 停止 Tick 时会话悬挂。
-	const float MaxDuration = FMath::Max(0.1f, EffectiveParams.MaxDurationSeconds);
+	const float MaxDuration      = FMath::Max(0.1f, EffectiveParams.MaxDurationSeconds);
 	const float WatchdogDuration = MaxDuration + PairedMovementAbilityInternal::PairedWatchdogExtraSeconds;
 	World->GetTimerManager().SetTimer(MaxDurationTimer, this, &ThisClass::OnMaxDurationExpired, WatchdogDuration, false);
 
-	UE_LOGF(LogPairedMovementAbility, Log,
-		"UGameplayAbility_PairedMovement::TryStartPairedSession started. SessionId=%llu Leader=%ls Follower=%ls SyncFrame=%d Offset=(%.1f,%.1f,%.1f) RelYaw=%.1f Speed=%.1f Ctrl=%.2f MaxDur=%.2f",
-		SessionId,
-		*GetNameSafe(&Leader),
-		*GetNameSafe(&Follower),
-		SyncFrame,
-		EffectiveParams.FollowerRelativeOffset.X,
-		EffectiveParams.FollowerRelativeOffset.Y,
-		EffectiveParams.FollowerRelativeOffset.Z,
-		EffectiveParams.FollowerRelativeYawDegrees,
-		EffectiveParams.ForwardSpeed,
-		EffectiveParams.PlayerControlRatio,
-		MaxDuration);
+	UE_LOGF(LogPairedMovementAbility,
+	        Log,
+	        "UGameplayAbility_PairedMovement::TryStartPairedSession started. SessionId=%llu Leader=%ls Follower=%ls SyncFrame=%d Offset=(%.1f,%.1f,%.1f) RelYaw=%.1f Speed=%.1f Ctrl=%.2f MaxDur=%.2f",
+	        SessionId,
+	        *GetNameSafe(&Leader),
+	        *GetNameSafe(&Follower),
+	        SyncFrame,
+	        EffectiveParams.FollowerRelativeOffset.X,
+	        EffectiveParams.FollowerRelativeOffset.Y,
+	        EffectiveParams.FollowerRelativeOffset.Z,
+	        EffectiveParams.FollowerRelativeYawDegrees,
+	        EffectiveParams.ForwardSpeed,
+	        EffectiveParams.PlayerControlRatio,
+	        MaxDuration);
 
 	return true;
 }
@@ -775,10 +788,10 @@ void UGameplayAbility_PairedMovement::RequestGracefulSessionStop(const TCHAR* Re
 		return;
 	}
 
-	UWorld* World = GetWorld();
-	APawn* Leader = ActiveLeaderPawn.Get();
-	APawn* Follower = ActiveFollowerPawn.Get();
-	UMoverComponent* LeaderMover = ActiveLeaderMover.Get();
+	UWorld*          World         = GetWorld();
+	APawn*           Leader        = ActiveLeaderPawn.Get();
+	APawn*           Follower      = ActiveFollowerPawn.Get();
+	UMoverComponent* LeaderMover   = ActiveLeaderMover.Get();
 	UMoverComponent* FollowerMover = ActiveFollowerMover.Get();
 	if (!World || !IsValid(Leader) || !IsValid(LeaderMover))
 	{
@@ -788,37 +801,38 @@ void UGameplayAbility_PairedMovement::RequestGracefulSessionStop(const TCHAR* Re
 		return;
 	}
 
-	int32 EndServerFrame = INDEX_NONE;
-	double StepMs = 0.0;
+	int32  EndServerFrame = INDEX_NONE;
+	double StepMs         = 0.0;
 	UE::PairedMovement::ComputeSynchronizedStartFrame(World, Leader, Follower, EndServerFrame, StepMs);
 
-	bGracefulStopPending = true;
+	bGracefulStopPending   = true;
 	PendingStopServerFrame = EndServerFrame;
-	PendingStopReason = Reason ? Reason : TEXT("GracefulStop");
+	PendingStopReason      = Reason ? Reason : TEXT("GracefulStop");
 
 	FPairedMovementControlEffect EndEffect;
-	EndEffect.SessionId = ActiveSessionId;
+	EndEffect.SessionId   = ActiveSessionId;
 	EndEffect.bEndSession = true;
 
-	const bool bLeaderSubmitted = UE::PairedMovement::SubmitControlEffect(*LeaderMover, EndEffect, EndServerFrame);
+	const bool bLeaderSubmitted   = UE::PairedMovement::SubmitControlEffect(*LeaderMover, EndEffect, EndServerFrame);
 	const bool bFollowerSubmitted = IsValid(FollowerMover)
-		? UE::PairedMovement::SubmitControlEffect(*FollowerMover, EndEffect, EndServerFrame)
-		: true;
+		                                ? UE::PairedMovement::SubmitControlEffect(*FollowerMover, EndEffect, EndServerFrame)
+		                                : true;
 
-	const int32 CurrentFrame = LeaderMover->GetLastTimeStep().ServerFrame;
+	const int32 CurrentFrame          = LeaderMover->GetLastTimeStep().ServerFrame;
 	const float EstimatedDelaySeconds = (EndServerFrame != INDEX_NONE && CurrentFrame != INDEX_NONE && StepMs > 0.0)
-		? FMath::Max(0.0f, static_cast<float>(EndServerFrame - CurrentFrame) * static_cast<float>(StepMs * 0.001))
-		: 0.35f;
+		                                    ? FMath::Max(0.0f, static_cast<float>(EndServerFrame - CurrentFrame) * static_cast<float>(StepMs * 0.001))
+		                                    : 0.35f;
 
-	UE_LOGF(LogPairedMovementAbility, Log,
-		"UGameplayAbility_PairedMovement::RequestGracefulSessionStop scheduled. SessionId=%llu Reason=%ls CurrentFrame=%d EndFrame=%d LeaderSub=%d FollowerSub=%d EstDelay=%.3fs",
-		ActiveSessionId,
-		*PendingStopReason,
-		CurrentFrame,
-		EndServerFrame,
-		bLeaderSubmitted ? 1 : 0,
-		bFollowerSubmitted ? 1 : 0,
-		EstimatedDelaySeconds);
+	UE_LOGF(LogPairedMovementAbility,
+	        Log,
+	        "UGameplayAbility_PairedMovement::RequestGracefulSessionStop scheduled. SessionId=%llu Reason=%ls CurrentFrame=%d EndFrame=%d LeaderSub=%d FollowerSub=%d EstDelay=%.3fs",
+	        ActiveSessionId,
+	        *PendingStopReason,
+	        CurrentFrame,
+	        EndServerFrame,
+	        bLeaderSubmitted ? 1 : 0,
+	        bFollowerSubmitted ? 1 : 0,
+	        EstimatedDelaySeconds);
 
 	World->GetTimerManager().SetTimer(
 		GracefulStopFallbackTimer,
@@ -835,9 +849,11 @@ void UGameplayAbility_PairedMovement::OnGracefulStopFallbackTimeout()
 		return;
 	}
 
-	UE_LOGF(LogPairedMovementAbility, Warning,
-		"UGameplayAbility_PairedMovement::OnGracefulStopFallbackTimeout forcing stop. SessionId=%llu Reason=%ls",
-		ActiveSessionId, *PendingStopReason);
+	UE_LOGF(LogPairedMovementAbility,
+	        Warning,
+	        "UGameplayAbility_PairedMovement::OnGracefulStopFallbackTimeout forcing stop. SessionId=%llu Reason=%ls",
+	        ActiveSessionId,
+	        *PendingStopReason);
 
 	const FGameplayAbilityActivationInfo ActivationInfo = GetCurrentActivationInfo();
 	StopActivePairedSession(PendingStopReason.IsEmpty() ? TEXT("GracefulStopFallback") : *PendingStopReason);
@@ -857,12 +873,12 @@ void UGameplayAbility_PairedMovement::OnActiveLeaderMoverPostFinalize(const FMov
 		return;
 	}
 
-	const FMoverTimeStep& LastTimeStep = LeaderMover->GetLastTimeStep();
-	const int32 CurrentFrame = LastTimeStep.ServerFrame;
-	const FPairedMovementSyncState* PairedState = SyncState.SyncStateCollection.FindDataByType<FPairedMovementSyncState>();
-	const bool bMoverStillActive = (PairedState != nullptr
-		&& PairedState->SessionId == ActiveSessionId
-		&& PairedState->IsActive(LastTimeStep));
+	const FMoverTimeStep&           LastTimeStep      = LeaderMover->GetLastTimeStep();
+	const int32                     CurrentFrame      = LastTimeStep.ServerFrame;
+	const FPairedMovementSyncState* PairedState       = SyncState.SyncStateCollection.FindDataByType<FPairedMovementSyncState>();
+	const bool                      bMoverStillActive = (PairedState != nullptr
+	                                                     && PairedState->SessionId == ActiveSessionId
+	                                                     && PairedState->IsActive(LastTimeStep));
 
 	if (bMoverStillActive)
 	{
@@ -871,7 +887,7 @@ void UGameplayAbility_PairedMovement::OnActiveLeaderMoverPostFinalize(const FMov
 	}
 
 	const bool bReachedScheduledStop = bGracefulStopPending
-		&& (bObservedLeaderMoverActive || (PendingStopServerFrame != INDEX_NONE && CurrentFrame >= PendingStopServerFrame));
+	                                   && (bObservedLeaderMoverActive || (PendingStopServerFrame != INDEX_NONE && CurrentFrame >= PendingStopServerFrame));
 	const bool bNaturalExit = !bGracefulStopPending && bObservedLeaderMoverActive;
 
 	if (!bReachedScheduledStop && !bNaturalExit)
@@ -880,19 +896,20 @@ void UGameplayAbility_PairedMovement::OnActiveLeaderMoverPostFinalize(const FMov
 	}
 
 	const FMoverDefaultSyncState* DefaultSync = SyncState.SyncStateCollection.FindDataByType<FMoverDefaultSyncState>();
-	const FVector Vel = DefaultSync ? DefaultSync->GetVelocity_WorldSpace() : FVector::ZeroVector;
-	const FString FinalReason = bReachedScheduledStop
-		? (PendingStopReason.IsEmpty() ? TEXT("GracefulStopCompleted") : PendingStopReason)
-		: TEXT("MaxDurationDeterministicExit");
+	const FVector                 Vel         = DefaultSync ? DefaultSync->GetVelocity_WorldSpace() : FVector::ZeroVector;
+	const FString                 FinalReason = bReachedScheduledStop
+		                                            ? (PendingStopReason.IsEmpty() ? TEXT("GracefulStopCompleted") : PendingStopReason)
+		                                            : TEXT("MaxDurationDeterministicExit");
 
-	UE_LOGF(LogPairedMovementAbility, Log,
-		"UGameplayAbility_PairedMovement::OnActiveLeaderMoverPostFinalize finalizing stop. SessionId=%llu Reason=%ls Frame=%d PendingEndFrame=%d Mode=%ls Speed2D=%.1f",
-		ActiveSessionId,
-		*FinalReason,
-		CurrentFrame,
-		PendingStopServerFrame,
-		*SyncState.MovementMode.ToString(),
-		Vel.Size2D());
+	UE_LOGF(LogPairedMovementAbility,
+	        Log,
+	        "UGameplayAbility_PairedMovement::OnActiveLeaderMoverPostFinalize finalizing stop. SessionId=%llu Reason=%ls Frame=%d PendingEndFrame=%d Mode=%ls Speed2D=%.1f",
+	        ActiveSessionId,
+	        *FinalReason,
+	        CurrentFrame,
+	        PendingStopServerFrame,
+	        *SyncState.MovementMode.ToString(),
+	        Vel.Size2D());
 
 	const FGameplayAbilityActivationInfo ActivationInfo = GetCurrentActivationInfo();
 	StopActivePairedSession(*FinalReason);
@@ -906,9 +923,10 @@ void UGameplayAbility_PairedMovement::OnMaxDurationExpired()
 		return;
 	}
 
-	UE_LOGF(LogPairedMovementAbility, Warning,
-		"UGameplayAbility_PairedMovement::OnMaxDurationExpired watchdog ending session. SessionId=%llu",
-		ActiveSessionId);
+	UE_LOGF(LogPairedMovementAbility,
+	        Warning,
+	        "UGameplayAbility_PairedMovement::OnMaxDurationExpired watchdog ending session. SessionId=%llu",
+	        ActiveSessionId);
 
 	const FGameplayAbilityActivationInfo ActivationInfo = GetCurrentActivationInfo();
 	StopActivePairedSession(TEXT("MaxDurationWatchdog"));
@@ -928,21 +946,21 @@ void UGameplayAbility_PairedMovement::StopActivePairedSession(const TCHAR* Reaso
 		return;
 	}
 
-	const uint64 StoppingSessionId = ActiveSessionId;
-	const bool bAlreadySubmittedGracefulEnd = bGracefulStopPending;
-	APawn* LeaderPawn = ActiveLeaderPawn.Get();
-	APawn* FollowerPawn = ActiveFollowerPawn.Get();
-	UMoverComponent* LeaderMover = ActiveLeaderMover.Get();
-	UMoverComponent* FollowerMover = ActiveFollowerMover.Get();
-	UPairedSceneActorComponent* LeaderSceneComp = ActiveLeaderSceneComp.Get();
-	UPairedSceneActorComponent* FollowerSceneComp = ActiveFollowerSceneComp.Get();
+	const uint64                StoppingSessionId            = ActiveSessionId;
+	const bool                  bAlreadySubmittedGracefulEnd = bGracefulStopPending;
+	APawn*                      LeaderPawn                   = ActiveLeaderPawn.Get();
+	APawn*                      FollowerPawn                 = ActiveFollowerPawn.Get();
+	UMoverComponent*            LeaderMover                  = ActiveLeaderMover.Get();
+	UMoverComponent*            FollowerMover                = ActiveFollowerMover.Get();
+	UPairedSceneActorComponent* LeaderSceneComp              = ActiveLeaderSceneComp.Get();
+	UPairedSceneActorComponent* FollowerSceneComp            = ActiveFollowerSceneComp.Get();
 
 	UnbindActiveSessionListeners();
 
-	bSessionRunning = false;
+	bSessionRunning            = false;
 	bObservedLeaderMoverActive = false;
-	bGracefulStopPending = false;
-	PendingStopServerFrame = INDEX_NONE;
+	bGracefulStopPending       = false;
+	PendingStopServerFrame     = INDEX_NONE;
 	PendingStopReason.Reset();
 	ActiveSessionId = 0;
 	ActiveLeaderPawn.Reset();
@@ -960,25 +978,25 @@ void UGameplayAbility_PairedMovement::StopActivePairedSession(const TCHAR* Reaso
 			{
 				return false;
 			}
-			const FMoverTimeStep& LastTimeStep = Mover->GetLastTimeStep();
-			const FPairedMovementSyncState* Sync = Mover->GetSyncState().SyncStateCollection.FindDataByType<FPairedMovementSyncState>();
+			const FMoverTimeStep&           LastTimeStep = Mover->GetLastTimeStep();
+			const FPairedMovementSyncState* Sync         = Mover->GetSyncState().SyncStateCollection.FindDataByType<FPairedMovementSyncState>();
 			return Sync != nullptr && Sync->SessionId == StoppingSessionId && Sync->IsActive(LastTimeStep);
 		};
 
-		const bool bNeedLeaderEnd = !bAlreadySubmittedGracefulEnd && IsMoverStillInStoppingSession(LeaderMover);
+		const bool bNeedLeaderEnd   = !bAlreadySubmittedGracefulEnd && IsMoverStillInStoppingSession(LeaderMover);
 		const bool bNeedFollowerEnd = !bAlreadySubmittedGracefulEnd && IsMoverStillInStoppingSession(FollowerMover);
 
 		if (bNeedLeaderEnd || bNeedFollowerEnd)
 		{
-			int32 SyncEndFrame = INDEX_NONE;
-			double StepMs = 0.0;
+			int32  SyncEndFrame = INDEX_NONE;
+			double StepMs       = 0.0;
 			if (UWorld* World = GetWorld(); World && IsValid(LeaderPawn))
 			{
 				UE::PairedMovement::ComputeSynchronizedStartFrame(World, LeaderPawn, FollowerPawn, SyncEndFrame, StepMs);
 			}
 
 			FPairedMovementControlEffect EndEffect;
-			EndEffect.SessionId = StoppingSessionId;
+			EndEffect.SessionId   = StoppingSessionId;
 			EndEffect.bEndSession = true;
 			if (bNeedLeaderEnd && IsValid(LeaderMover))
 			{
@@ -1000,9 +1018,11 @@ void UGameplayAbility_PairedMovement::StopActivePairedSession(const TCHAR* Reaso
 		FollowerSceneComp->StopPairedContextualAnimScene();
 	}
 
-	UE_LOGF(LogPairedMovementAbility, Log,
-		"UGameplayAbility_PairedMovement::StopActivePairedSession finished. SessionId=%llu Reason=%ls",
-		StoppingSessionId, Reason ? Reason : TEXT("Unknown"));
+	UE_LOGF(LogPairedMovementAbility,
+	        Log,
+	        "UGameplayAbility_PairedMovement::StopActivePairedSession finished. SessionId=%llu Reason=%ls",
+	        StoppingSessionId,
+	        Reason ? Reason : TEXT("Unknown"));
 }
 
 void UGameplayAbility_PairedMovement::UnbindActiveSessionListeners()

@@ -131,6 +131,8 @@ void UPairedSceneActorComponent::EndPlay(const EEndPlayReason::Type EndPlayReaso
 	bPairedSceneActive = false;
 	ActivePairedSessionId = 0;
 	ObservedSessionStartFrame = INDEX_NONE;
+	ObservedSessionExpirationFrame = INDEX_NONE;
+	ConsecutiveInactiveFinalizeFrames = 0;
 	bHasObservedMoverActiveForSession = false;
 	Super::EndPlay(EndPlayReason);
 }
@@ -192,7 +194,10 @@ bool UPairedSceneActorComponent::StartPairedContextualAnimScene(
 			Comp->bActiveSceneLoops = bLoopAnimation;
 			Comp->ActivePairedSessionId = SessionLow32;
 			Comp->ObservedSessionStartFrame = INDEX_NONE;
+			Comp->ObservedSessionExpirationFrame = INDEX_NONE;
+			Comp->ConsecutiveInactiveFinalizeFrames = 0;
 			Comp->bHasObservedMoverActiveForSession = Comp->IsPairedMovementActiveForSession(SessionLow32);
+			Comp->CacheMoverTimelineFrames(SessionLow32);
 			Comp->ReplicatedPairedSceneId = SceneId;
 			Comp->ReplicatedPairedSessionId = SessionLow32;
 			Comp->bReplicatedLoopAnimation = bLoopAnimation;
@@ -302,11 +307,60 @@ void UPairedSceneActorComponent::TryPlayReplicatedPairedScene()
 	}
 
 	World->GetTimerManager().ClearTimer(ReplicatedSceneWaitTimer);
-	bPairedSceneActive = true;
-	bActiveSceneLoops = bReplicatedLoopAnimation;
-	ActivePairedSessionId = ReplicatedPairedSessionId;
-	bHasObservedMoverActiveForSession = true;
+
+	// 将主导方的会话门控元数据同步预写入所有参与方组件，避免 Follower 独立 Actor 通道尚未送达 ReplicatedPairedSceneId 时跳过蒙太奇配置。
+	for (const FContextualAnimSceneBinding& Binding : RepBindings.Bindings.GetBindings())
+	{
+		if (UPairedSceneActorComponent* ParticipantComp = Cast<UPairedSceneActorComponent>(Binding.GetSceneActorComponent()))
+		{
+			ParticipantComp->bPairedSceneActive = true;
+			ParticipantComp->bActiveSceneLoops = bReplicatedLoopAnimation;
+			ParticipantComp->ActivePairedSessionId = ReplicatedPairedSessionId;
+			ParticipantComp->ObservedSessionStartFrame = INDEX_NONE;
+			ParticipantComp->ObservedSessionExpirationFrame = INDEX_NONE;
+			ParticipantComp->ConsecutiveInactiveFinalizeFrames = 0;
+			ParticipantComp->bHasObservedMoverActiveForSession = true;
+			ParticipantComp->CacheMoverTimelineFrames(ReplicatedPairedSessionId);
+		}
+	}
+
+	UE_LOGF(LogPairedSceneActor, Log,
+		"UPairedSceneActorComponent::TryPlayReplicatedPairedScene starting CAS on client. Actor=%ls SessionId=%u StartFrame=%d ExpFrame=%d",
+		*GetNameSafe(GetOwner()), ReplicatedPairedSessionId, ObservedSessionStartFrame, ObservedSessionExpirationFrame);
+
 	Super::OnRep_Bindings();
+}
+
+void UPairedSceneActorComponent::CacheMoverTimelineFrames(const uint32 SessionIdLow32)
+{
+	if (SessionIdLow32 == 0)
+	{
+		return;
+	}
+
+	const UMoverComponent* Mover = CachedMover.Get();
+	if (!IsValid(Mover))
+	{
+		const AActor* OwnerActor = GetOwner();
+		Mover = OwnerActor ? OwnerActor->FindComponentByClass<UMoverComponent>() : nullptr;
+	}
+	if (!IsValid(Mover))
+	{
+		return;
+	}
+
+	if (const FPairedMovementSyncState* PairedState = Mover->GetSyncState().SyncStateCollection.FindDataByType<FPairedMovementSyncState>();
+		PairedState && static_cast<uint32>(PairedState->SessionId) == SessionIdLow32)
+	{
+		if (PairedState->StartServerFrame != INDEX_NONE)
+		{
+			ObservedSessionStartFrame = PairedState->StartServerFrame;
+		}
+		if (PairedState->ExpirationServerFrame != INDEX_NONE)
+		{
+			ObservedSessionExpirationFrame = PairedState->ExpirationServerFrame;
+		}
+	}
 }
 
 uint32 UPairedSceneActorComponent::ResolveActiveMoverSessionIdLow32() const
@@ -354,9 +408,14 @@ void UPairedSceneActorComponent::OnMoverPostFinalize(const FMoverSyncState& Sync
 	if (bMoverStillActive)
 	{
 		bHasObservedMoverActiveForSession = true;
+		ConsecutiveInactiveFinalizeFrames = 0;
 		if (ObservedSessionStartFrame == INDEX_NONE && PairedState->StartServerFrame != INDEX_NONE)
 		{
 			ObservedSessionStartFrame = PairedState->StartServerFrame;
+		}
+		if (ObservedSessionExpirationFrame == INDEX_NONE && PairedState->ExpirationServerFrame != INDEX_NONE)
+		{
+			ObservedSessionExpirationFrame = PairedState->ExpirationServerFrame;
 		}
 		return;
 	}
@@ -373,20 +432,48 @@ void UPairedSceneActorComponent::OnMoverPostFinalize(const FMoverSyncState& Sync
 	}
 
 	// 客户端在本地 ChaosMover 退出匹配会话的同一帧立即离开 CAS 场景（不等服务端 RepTransitionSingleActorData 晚到），
-	// 避免出现 CAS 过早/过晚停止与 Mover 运动脱节。服务端由 UGameplayAbility_PairedMovement 统一收尾并广播给远端兜底。
+	// 但必须确认本次退出是显式 EndEffect（LastEndedSessionId 匹配）或到达确定性到期帧（ExpirationServerFrame），
+	// 防止物理回滚/closest-state 错帧造成的 1 帧瞬态失活误杀正在进行中的 CAS 动画。
 	const AActor* OwnerActor = GetOwner();
 	if (IsValid(OwnerActor) && !OwnerActor->HasAuthority())
 	{
+		const bool bConfirmedEndEffect = (PairedState != nullptr && static_cast<uint32>(PairedState->LastEndedSessionId) == SessionId);
+		const bool bReachedExpiration = (ObservedSessionExpirationFrame != INDEX_NONE
+			&& LastTimeStep.ServerFrame != INDEX_NONE
+			&& LastTimeStep.ServerFrame >= ObservedSessionExpirationFrame);
+
+		++ConsecutiveInactiveFinalizeFrames;
+		constexpr int32 SustainedInactiveFallbackFrames = 6;
+		if (!bConfirmedEndEffect && !bReachedExpiration && ConsecutiveInactiveFinalizeFrames < SustainedInactiveFallbackFrames)
+		{
+			if (ConsecutiveInactiveFinalizeFrames == 1)
+			{
+				UE_LOGF(LogPairedSceneActor, Log,
+					"UPairedSceneActorComponent::OnMoverPostFinalize ignoring transient inactive frame (awaiting exit confirmation). Actor=%ls Role=%ls SessionId=%u Frame=%d ExpFrame=%d LastEnded=%llu Mode=%ls",
+					*GetNameSafe(OwnerActor),
+					*UEnum::GetValueAsString(TEXT("Engine.ENetRole"), OwnerActor->GetLocalRole()),
+					SessionId,
+					LastTimeStep.ServerFrame,
+					ObservedSessionExpirationFrame,
+					PairedState ? PairedState->LastEndedSessionId : 0ull,
+					*SyncState.MovementMode.ToString());
+			}
+			return;
+		}
+
 		const FMoverDefaultSyncState* DefaultSync = SyncState.SyncStateCollection.FindDataByType<FMoverDefaultSyncState>();
 		const FVector Vel = DefaultSync ? DefaultSync->GetVelocity_WorldSpace() : FVector::ZeroVector;
 		UE_LOGF(LogPairedSceneActor, Log,
-			"UPairedSceneActorComponent::OnMoverPostFinalize client auto-leaving CAS on Mover exit. Actor=%ls Role=%ls SessionId=%u Frame=%d Mode=%ls Speed2D=%.1f",
+			"UPairedSceneActorComponent::OnMoverPostFinalize client auto-leaving CAS on Mover exit. Actor=%ls Role=%ls SessionId=%u Frame=%d Mode=%ls Speed2D=%.1f EndEffect=%d Exp=%d Consec=%d",
 			*GetNameSafe(OwnerActor),
 			*UEnum::GetValueAsString(TEXT("Engine.ENetRole"), OwnerActor->GetLocalRole()),
 			SessionId,
-			IsValid(Mover) ? Mover->GetLastTimeStep().ServerFrame : INDEX_NONE,
+			LastTimeStep.ServerFrame,
 			*SyncState.MovementMode.ToString(),
-			Vel.Size2D());
+			Vel.Size2D(),
+			bConfirmedEndEffect ? 1 : 0,
+			bReachedExpiration ? 1 : 0,
+			ConsecutiveInactiveFinalizeFrames);
 
 		LeaveScene();
 	}
@@ -394,7 +481,23 @@ void UPairedSceneActorComponent::OnMoverPostFinalize(const FMoverSyncState& Sync
 
 void UPairedSceneActorComponent::ConfigureActiveMontageForPairedMovement()
 {
-	if (!bPairedSceneActive && !(ReplicatedPairedSceneId != 0 && Bindings.GetID() == ReplicatedPairedSceneId))
+	// 若本端为 Follower，其独立 Actor 通道可能尚未送达 ReplicatedPairedSceneId，或 JoinScene 内部的旧场景清理曾重置本地标记；
+	// 优先联合检查 Bindings 主导方组件的门控元数据与本地 Mover 活跃状态，确保 Follower 绝不会漏配蒙太奇。
+	const UPairedSceneActorComponent* PrimaryPairedComp = nullptr;
+	if (const FContextualAnimSceneBinding* PrimaryBinding = Bindings.GetPrimaryBinding())
+	{
+		PrimaryPairedComp = Cast<UPairedSceneActorComponent>(PrimaryBinding->GetSceneActorComponent());
+	}
+
+	const bool bPrimaryPairedActive = PrimaryPairedComp != nullptr
+		&& (PrimaryPairedComp->bPairedSceneActive
+			|| PrimaryPairedComp->ActivePairedSessionId != 0
+			|| (PrimaryPairedComp->ReplicatedPairedSceneId != 0 && Bindings.GetID() == PrimaryPairedComp->ReplicatedPairedSceneId));
+	const uint32 ActiveMoverSession = ResolveActiveMoverSessionIdLow32();
+	if (!bPairedSceneActive
+		&& !(ReplicatedPairedSceneId != 0 && Bindings.GetID() == ReplicatedPairedSceneId)
+		&& !bPrimaryPairedActive
+		&& ActiveMoverSession == 0)
 	{
 		return;
 	}
@@ -402,15 +505,46 @@ void UPairedSceneActorComponent::ConfigureActiveMontageForPairedMovement()
 	bPairedSceneActive = true;
 	if (!GetOwner() || !GetOwner()->HasAuthority())
 	{
-		bActiveSceneLoops = bReplicatedLoopAnimation;
+		bActiveSceneLoops = PrimaryPairedComp ? PrimaryPairedComp->bReplicatedLoopAnimation : bReplicatedLoopAnimation;
 	}
 	if (ActivePairedSessionId == 0)
 	{
-		ActivePairedSessionId = (ReplicatedPairedSessionId != 0) ? ReplicatedPairedSessionId : ResolveActiveMoverSessionIdLow32();
+		if (ReplicatedPairedSessionId != 0)
+		{
+			ActivePairedSessionId = ReplicatedPairedSessionId;
+		}
+		else if (PrimaryPairedComp && PrimaryPairedComp->ActivePairedSessionId != 0)
+		{
+			ActivePairedSessionId = PrimaryPairedComp->ActivePairedSessionId;
+		}
+		else if (PrimaryPairedComp && PrimaryPairedComp->ReplicatedPairedSessionId != 0)
+		{
+			ActivePairedSessionId = PrimaryPairedComp->ReplicatedPairedSessionId;
+		}
+		else
+		{
+			ActivePairedSessionId = ActiveMoverSession;
+		}
 	}
-	if (ActivePairedSessionId != 0 && IsPairedMovementActiveForSession(ActivePairedSessionId))
+	ConsecutiveInactiveFinalizeFrames = 0;
+	if (ActivePairedSessionId != 0)
 	{
-		bHasObservedMoverActiveForSession = true;
+		CacheMoverTimelineFrames(ActivePairedSessionId);
+		if (IsPairedMovementActiveForSession(ActivePairedSessionId))
+		{
+			bHasObservedMoverActiveForSession = true;
+		}
+	}
+	if (PrimaryPairedComp)
+	{
+		if (ObservedSessionStartFrame == INDEX_NONE)
+		{
+			ObservedSessionStartFrame = PrimaryPairedComp->ObservedSessionStartFrame;
+		}
+		if (ObservedSessionExpirationFrame == INDEX_NONE)
+		{
+			ObservedSessionExpirationFrame = PrimaryPairedComp->ObservedSessionExpirationFrame;
+		}
 	}
 
 	if (!OwnerAnimInstance.IsValid())
@@ -433,6 +567,7 @@ void UPairedSceneActorComponent::ConfigureActiveMontageForPairedMovement()
 		MontageInstance->MontageSync_StopLeading();
 		MontageInstance->PushDisableRootMotion();
 		MontageInstance->SetWeight(1.0f);
+		OwnerAnimInstance->Montage_SetPlayRate(AnimMontage, 1.0f);
 
 		if (bActiveSceneLoops)
 		{
@@ -456,7 +591,17 @@ void UPairedSceneActorComponent::ConfigureActiveMontageForPairedMovement()
 	}
 }
 
-void UPairedSceneActorComponent::MaintainLoopingMontage() const
+bool UPairedSceneActorComponent::CanLeaveScene(const FContextualAnimSceneBinding& Binding)
+{
+	// 配对移动循环会话存续期间，拒绝因蒙太奇意外混出/时长差异导致的被动退场；正常退出走 EarlyOut / LeaveScene。
+	if (bPairedSceneActive && bActiveSceneLoops && ActivePairedSessionId != 0 && IsPairedMovementActiveForSession(ActivePairedSessionId))
+	{
+		return false;
+	}
+	return Super::CanLeaveScene(Binding);
+}
+
+void UPairedSceneActorComponent::MaintainLoopingMontage()
 {
 	if (!bPairedSceneActive || !bActiveSceneLoops || !OwnerAnimInstance.IsValid())
 	{
@@ -464,7 +609,7 @@ void UPairedSceneActorComponent::MaintainLoopingMontage() const
 	}
 
 	const FContextualAnimSceneBinding* Binding = Bindings.FindBindingByActor(GetOwner());
-	const UAnimMontage* Montage = (Binding && Binding->IsAnimationLoaded()) ? Cast<UAnimMontage>(Binding->GetAnimation()) : nullptr;
+	UAnimMontage* Montage = (Binding && Binding->IsAnimationLoaded()) ? Cast<UAnimMontage>(Binding->GetAnimation()) : nullptr;
 	if (!Montage)
 	{
 		return;
@@ -473,6 +618,14 @@ void UPairedSceneActorComponent::MaintainLoopingMontage() const
 	FAnimMontageInstance* MontageInstance = OwnerAnimInstance->GetActiveInstanceForMontage(Montage);
 	if (!MontageInstance || MontageInstance->IsStopped())
 	{
+		if (IsInActiveScene() && ActivePairedSessionId != 0 && IsPairedMovementActiveForSession(ActivePairedSessionId))
+		{
+			UE_LOGF(LogPairedSceneActor, Warning,
+				"UPairedSceneActorComponent::MaintainLoopingMontage restarting unexpectedly stopped CAS montage. Actor=%ls SessionId=%u Montage=%ls",
+				*GetNameSafe(GetOwner()), ActivePairedSessionId, *GetNameSafe(Montage));
+			OwnerAnimInstance->Montage_Play(Montage, 1.0f);
+			ConfigureActiveMontageForPairedMovement();
+		}
 		return;
 	}
 
@@ -527,6 +680,8 @@ void UPairedSceneActorComponent::OnLeaveScene(const FContextualAnimSceneBinding&
 	bPairedSceneActive = false;
 	ActivePairedSessionId = 0;
 	ObservedSessionStartFrame = INDEX_NONE;
+	ObservedSessionExpirationFrame = INDEX_NONE;
+	ConsecutiveInactiveFinalizeFrames = 0;
 	bHasObservedMoverActiveForSession = false;
 	if (bWasPaired && OwnerAnimInstance.IsValid())
 	{

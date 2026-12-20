@@ -286,7 +286,26 @@ bool FPairedMovementSyncStateAndControlEffectTest::RunTest(const FString& Parame
 	if (ClearedState)
 	{
 		TestEqual(TEXT("结束后 SessionId 归零"), ClearedState->SessionId, static_cast<uint64>(0));
+		TestEqual(TEXT("结束后记录 LastEndedSessionId 供客户端精准确认正常退出"), ClearedState->LastEndedSessionId, static_cast<uint64>(42));
 		TestFalse(TEXT("结束后 IsActiveAt 返回 false"), ClearedState->IsActiveAt(100, 1000.0));
+
+		// LastEndedSessionId 经网络序列化往返保留，但不触发 ShouldReconcile 虚假回滚。
+		TArray<uint8> EndBytes;
+		FMemoryWriter EndWriter(EndBytes);
+		bool bEndSaveOk = false;
+		FPairedMovementSyncState EndCopy = *ClearedState;
+		EndCopy.NetSerialize(EndWriter, nullptr, bEndSaveOk);
+		TestTrue(TEXT("结束态序列化成功"), bEndSaveOk);
+
+		FMemoryReader EndReader(EndBytes);
+		bool bEndLoadOk = false;
+		FPairedMovementSyncState EndLoaded;
+		EndLoaded.NetSerialize(EndReader, nullptr, bEndLoadOk);
+		TestTrue(TEXT("结束态反序列化成功"), bEndLoadOk);
+		TestEqual(TEXT("反序列化保留 LastEndedSessionId"), EndLoaded.LastEndedSessionId, static_cast<uint64>(42));
+
+		EndLoaded.LastEndedSessionId = 0;
+		TestFalse(TEXT("LastEndedSessionId 差异不触发物理回滚"), EndCopy.ShouldReconcile(EndLoaded));
 	}
 	const FMoverDefaultSyncState* PostEndDefault = LeaderSync.SyncStateCollection.FindDataByType<FMoverDefaultSyncState>();
 	TestNotNull(TEXT("结束后保留默认同步状态"), PostEndDefault);
@@ -380,6 +399,16 @@ bool FPairedMovementTransitionsAndRoutingTest::RunTest(const FString& Parameters
 		UChaosPairedMovementExitCheck::ResolveExitModeName(&LeaderState, /*bHasWalkableFloor=*/true),
 		DefaultModeNames::Flying);
 
+	// 5. Follower 模式不携带 Mover_IsInAir / Mover_IsFlying 标签，避免地面协同跟随期间 ABP 误判为 Falling。
+	const UChaosPairedFollowMode* FollowModeCDO = GetDefault<UChaosPairedFollowMode>();
+	TestNotNull(TEXT("获取 UChaosPairedFollowMode CDO"), FollowModeCDO);
+	if (FollowModeCDO)
+	{
+		TestFalse(TEXT("Follower 模式不带 Mover_IsInAir 标签"), FollowModeCDO->HasGameplayTag(Mover_IsInAir, true));
+		TestFalse(TEXT("Follower 模式不带 Mover_IsFlying 标签"), FollowModeCDO->HasGameplayTag(Mover_IsFlying, true));
+		TestTrue(TEXT("Follower 模式保留 PairedMovement 标签"), FollowModeCDO->HasGameplayTag(PairedMovementTags::Mover_ShinjukuShowdown_PairedMovement, true));
+	}
+
 	return true;
 }
 
@@ -435,6 +464,43 @@ bool FPairedMovementPhysicsThreadHistoryTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("清除第 11 帧不影响第 10 帧"),
 			LeaderSim->TryReadRecordedLeaderSnapshot(100, 10, UnusedLoc, UnusedVel, UnusedDir));
 	}
+
+	// 验证 closest-state 回滚恢复与防复活纯函数判定。
+	UPairedMovementSimulation::FConfirmedSessionRecord Record;
+	Record.SessionId = 29;
+	Record.StartServerFrame = 1643;
+	Record.ExpirationServerFrame = 1793;
+	Record.EndedServerFrame = INDEX_NONE;
+	Record.LastActiveModeName = UChaosPairedMoveGroundMode::ModeName;
+
+	FMoverSyncState PreStartWalkingSync;
+	PreStartWalkingSync.MovementMode = DefaultModeNames::Walking;
+	FPairedMovementSyncState& EmptyPaired = PreStartWalkingSync.SyncStateCollection.FindOrAddMutableDataByType<FPairedMovementSyncState>();
+	EmptyPaired.Clear();
+
+	TestFalse(TEXT("回滚到 StartFrame 之前不补回"),
+		UPairedMovementSimulation::ShouldRestoreActivePairedStateOnRollback(Record, 1642, PreStartWalkingSync));
+	TestFalse(TEXT("回滚恰好落在 StartFrame 由 ApplyAction_Internal 精确重放，不在此重复补回"),
+		UPairedMovementSimulation::ShouldRestoreActivePairedStateOnRollback(Record, 1643, PreStartWalkingSync));
+	TestTrue(TEXT("回滚落入 StartFrame+1 且 closest-state 退回 Walking 时应恢复已确认活跃会话"),
+		UPairedMovementSimulation::ShouldRestoreActivePairedStateOnRollback(Record, 1644, PreStartWalkingSync));
+	TestFalse(TEXT("回滚到达 ExpirationServerFrame 不再补回"),
+		UPairedMovementSimulation::ShouldRestoreActivePairedStateOnRollback(Record, 1793, PreStartWalkingSync));
+
+	EmptyPaired.LastEndedSessionId = 29;
+	TestFalse(TEXT("权威状态已携带本会话 LastEndedSessionId 时不补回"),
+		UPairedMovementSimulation::ShouldRestoreActivePairedStateOnRollback(Record, 1644, PreStartWalkingSync));
+
+	Record.EndedServerFrame = 1700;
+	FMoverSyncState StaleActiveSync;
+	FPairedMovementSyncState& StalePaired = StaleActiveSync.SyncStateCollection.FindOrAddMutableDataByType<FPairedMovementSyncState>();
+	StalePaired.SessionId = 29;
+	StalePaired.Role = EPairedMovementRole::Leader;
+	TestFalse(TEXT("回滚落在 EndedServerFrame 之前不强制清除"),
+		UPairedMovementSimulation::ShouldClearEndedPairedStateOnRollback(Record, 1700, StaleActiveSync));
+	TestTrue(TEXT("回滚落在 EndedServerFrame 之后且 closest-state 残留旧活跃态时应清除防复活"),
+		UPairedMovementSimulation::ShouldClearEndedPairedStateOnRollback(Record, 1701, StaleActiveSync));
+
 	return true;
 }
 

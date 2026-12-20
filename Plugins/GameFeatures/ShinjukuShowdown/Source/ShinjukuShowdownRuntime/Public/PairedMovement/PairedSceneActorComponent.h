@@ -69,6 +69,7 @@ protected:
 	UE_API virtual void OnTickPose(class USkinnedMeshComponent* SkinnedMeshComponent, float DeltaTime, bool bNeedsValidRootMotion) override;
 	UE_API virtual void AddOrUpdateWarpTargets(int32 SectionIdx, int32 AnimSetIdx, const TArray<FContextualAnimWarpPoint>& WarpPoints, const TArray<FContextualAnimWarpTarget>& ExternalWarpTargets) override;
 	UE_API virtual void OnRep_Bindings() override;
+	UE_API virtual bool CanLeaveScene(const FContextualAnimSceneBinding& Binding) override;
 	UE_API virtual void OnLeaveScene(const FContextualAnimSceneBinding& Binding) override;
 	//~End UContextualAnimSceneActorComponent Interface
 
@@ -77,9 +78,10 @@ private:
 	void OnMoverPostFinalize(const FMoverSyncState& SyncState, const FMoverAuxStateContext& AuxState);
 
 	uint32 ResolveActiveMoverSessionIdLow32() const;
+	void CacheMoverTimelineFrames(uint32 SessionIdLow32);
 	void TryPlayReplicatedPairedScene();
 	void ConfigureActiveMontageForPairedMovement();
-	void MaintainLoopingMontage() const;
+	void MaintainLoopingMontage();
 	void ClearReplicatedPairedState();
 
 	/** 标记由本组件门控的 CAS SceneId（0 表示无）。 */
@@ -99,6 +101,8 @@ private:
 	double ReplicatedSceneDeadline = 0.0;
 	uint32 ActivePairedSessionId = 0;
 	int32 ObservedSessionStartFrame = INDEX_NONE;
+	int32 ObservedSessionExpirationFrame = INDEX_NONE;
+	int32 ConsecutiveInactiveFinalizeFrames = 0;
 	bool bHasObservedMoverActiveForSession = false;
 	bool bPairedSceneActive = false;
 	bool bActiveSceneLoops = true;

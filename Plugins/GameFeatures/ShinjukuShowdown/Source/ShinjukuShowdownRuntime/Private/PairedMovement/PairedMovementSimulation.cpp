@@ -1,8 +1,10 @@
 #include "PairedMovement/PairedMovementSimulation.h"
 
 #include "Chaos/ContactModification.h"
+#include "Chaos/PBDRigidsEvolutionGBF.h"
 #include "Chaos/ParticleHandle.h"
 #include "Chaos/PhysicsObjectInternalInterface.h"
+#include "ChaosMover/ChaosMoverActionTypes.h"
 #include "ChaosMover/ChaosMoverSimulationTypes.h"
 #include "Engine/World.h"
 #include "Framework/Threading.h"
@@ -10,6 +12,7 @@
 #include "Misc/ScopeLock.h"
 #include "MoverComponent.h"
 #include "MoverDataModelTypes.h"
+#include "PBDRigidsSolver.h"
 #include "YanMoverComponent.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PairedMovementSimulation)
@@ -280,6 +283,7 @@ void UPairedMovementInnerBackend::OnSimulationRollback(
 void UPairedMovementSimulation::OnInit()
 {
 	Super::OnInit();
+	ConfirmedSession = FConfirmedSessionRecord();
 
 	if (Solver)
 	{
@@ -303,7 +307,142 @@ void UPairedMovementSimulation::OnDeinit()
 		}
 	}
 
+	ConfirmedSession = FConfirmedSessionRecord();
 	Super::OnDeinit();
+}
+
+bool UPairedMovementSimulation::ShouldRestoreActivePairedStateOnRollback(
+	const FConfirmedSessionRecord& Record,
+	const int32 NewServerFrame,
+	const FMoverSyncState& CurrentSyncState)
+{
+	if (Record.SessionId == 0 || NewServerFrame == INDEX_NONE || Record.StartServerFrame == INDEX_NONE)
+	{
+		return false;
+	}
+
+	// 严格仅当回滚落点位于 (StartServerFrame, ExpirationServerFrame) 内部时才补回：
+	// - NewServerFrame == StartServerFrame 由 ApplyAction_Internal 精确重放 START 处理；
+	// - NewServerFrame < StartServerFrame 本就处于启动前；
+	// - NewServerFrame >= ExpirationServerFrame 已自然到期。
+	if (NewServerFrame <= Record.StartServerFrame)
+	{
+		return false;
+	}
+	if (Record.ExpirationServerFrame != INDEX_NONE && NewServerFrame >= Record.ExpirationServerFrame)
+	{
+		return false;
+	}
+	if (Record.EndedServerFrame != INDEX_NONE && NewServerFrame >= Record.EndedServerFrame)
+	{
+		return false;
+	}
+
+	const FPairedMovementSyncState* CurrentPaired = CurrentSyncState.SyncStateCollection.FindDataByType<FPairedMovementSyncState>();
+	if (CurrentPaired)
+	{
+		// 当前状态已活跃（或是更新会话），或权威状态明确携带了本会话已结束标记，均不恢复。
+		if (CurrentPaired->SessionId != 0 || CurrentPaired->LastEndedSessionId == Record.SessionId)
+		{
+			return false;
+		}
+	}
+
+	return true;
+}
+
+bool UPairedMovementSimulation::ShouldClearEndedPairedStateOnRollback(
+	const FConfirmedSessionRecord& Record,
+	const int32 NewServerFrame,
+	const FMoverSyncState& CurrentSyncState)
+{
+	if (Record.SessionId == 0 || NewServerFrame == INDEX_NONE || Record.EndedServerFrame == INDEX_NONE)
+	{
+		return false;
+	}
+	if (NewServerFrame <= Record.EndedServerFrame)
+	{
+		return false;
+	}
+
+	const FPairedMovementSyncState* CurrentPaired = CurrentSyncState.SyncStateCollection.FindDataByType<FPairedMovementSyncState>();
+	return CurrentPaired != nullptr && CurrentPaired->SessionId == Record.SessionId;
+}
+
+void UPairedMovementSimulation::ApplyAction_Internal(const TInstancedStruct<FNetworkPhysicsActionPayload>& ActionInstance)
+{
+	if (const FChaosMoverInstantMovementEffectAction* Action = ActionInstance.GetPtr<FChaosMoverInstantMovementEffectAction>())
+	{
+		if (Action->Effect.GetScriptStruct() == FPairedMovementControlEffect::StaticStruct())
+		{
+			if (Solver && Solver->GetEvolution() && Solver->GetEvolution()->IsResimming() && !ShouldResim())
+			{
+				return;
+			}
+
+			TSharedPtr<FInstantMovementEffect> Effect(Action->Effect.Get().Clone());
+			// FAsyncNetworkPhysicsComponent::ApplyActionsForFrame 在 ProcessInputs -> OnSimulationRollback 之前精确按目标帧派发 ConfirmedAction，
+			// 此时 InternalServerFrame 仍为回滚前帧号；若沿用基类默认 bShouldRollBack=true + InternalServerFrame，
+			// 当回滚首帧恰好落在 StartFrame/EndFrame 时会被 RollBackQueuedInstantMovementEffects 当场删掉。
+			// 此处显式以 ExecutionFrame=0、bShouldRollBack=false 入队，保证仅在本帧立即执行且不被同帧回滚误删。
+			const FScheduledInstantMovementEffect ImmediateScheduled(
+				FMoverSchedulingInfo(FMoverTime(0, 0.0), FMoverTime(0, 0.0), /*bIsFixedDt=*/true),
+				MoveTemp(Effect));
+			QueueInstantMovementEffect_Internal(ImmediateScheduled, /*bShouldRollBack=*/false);
+			return;
+		}
+	}
+
+	Super::ApplyAction_Internal(ActionInstance);
+}
+
+void UPairedMovementSimulation::OnSimulationRollback(const FMoverTimeStep& NewTimeStep, const FMoverSyncState& PrevSyncState)
+{
+	if (NewTimeStep.ServerFrame != INDEX_NONE && ConfirmedSession.SessionId != 0)
+	{
+		const FPairedMovementSyncState* CurrentPaired = CurrentState.SyncState.SyncStateCollection.FindDataByType<FPairedMovementSyncState>();
+		if (CurrentPaired && CurrentPaired->LastEndedSessionId == ConfirmedSession.SessionId)
+		{
+			ConfirmedSession.EndedServerFrame = (ConfirmedSession.EndedServerFrame == INDEX_NONE)
+				? NewTimeStep.ServerFrame
+				: FMath::Min(ConfirmedSession.EndedServerFrame, NewTimeStep.ServerFrame);
+		}
+		else if (ShouldRestoreActivePairedStateOnRollback(ConfirmedSession, NewTimeStep.ServerFrame, CurrentState.SyncState))
+		{
+			// UE NetworkPhysics 默认开启 bAllowRewindToClosestState：当另一名 Actor 触发回滚落到 StartFrame+1 时，
+			// 本 Actor 若恰好缺少该帧服务端快照，可能错取回 StartFrame 之前的 Walking 状态且跳过 StartFrame 的 ConfirmedAction。
+			// 由于 START 是服务端 Authority ConfirmedAction，落点仍在确认活跃窗内时立刻恢复持久同步态与配对模式，杜绝 1 帧掉出配对模式。
+			FPairedMovementSyncState& Restored = CurrentState.SyncState.SyncStateCollection.FindOrAddMutableDataByType<FPairedMovementSyncState>();
+			Restored = ConfirmedSession.LastActiveState;
+			if (const FPairedMovementSyncState* PrevPaired = PrevSyncState.SyncStateCollection.FindDataByType<FPairedMovementSyncState>();
+				PrevPaired && PrevPaired->SessionId == ConfirmedSession.SessionId)
+			{
+				Restored.TravelDirection = PrevPaired->TravelDirection;
+			}
+			if (ConfirmedSession.LastActiveModeName != NAME_None && HasMovementMode(ConfirmedSession.LastActiveModeName))
+			{
+				CurrentState.SyncState.MovementMode = ConfirmedSession.LastActiveModeName;
+			}
+
+			UE_LOGF(LogPairedMovementSim, Log,
+				"UPairedMovementSimulation::OnSimulationRollback restored active paired state after closest-state rewind. NewFrame=%d SessionId=%llu StartFrame=%d ExpFrame=%d Mode=%ls",
+				NewTimeStep.ServerFrame,
+				ConfirmedSession.SessionId,
+				ConfirmedSession.StartServerFrame,
+				ConfirmedSession.ExpirationServerFrame,
+				*CurrentState.SyncState.MovementMode.ToString());
+		}
+		else if (ShouldClearEndedPairedStateOnRollback(ConfirmedSession, NewTimeStep.ServerFrame, CurrentState.SyncState))
+		{
+			if (FPairedMovementSyncState* CurPairedMutable = CurrentState.SyncState.SyncStateCollection.FindMutableDataByType<FPairedMovementSyncState>())
+			{
+				CurPairedMutable->Clear();
+				CurPairedMutable->LastEndedSessionId = ConfirmedSession.SessionId;
+			}
+		}
+	}
+
+	Super::OnSimulationRollback(NewTimeStep, PrevSyncState);
 }
 
 void UPairedMovementSimulation::RecordLeaderFrameSnapshot(
@@ -429,8 +568,31 @@ void UPairedMovementSimulation::DoSimulationTick(const FMoverTimeStep& TimeStep,
 		return;
 	}
 
-	if (const FPairedMovementSyncState* EndPaired = EndData.SyncState.SyncStateCollection.FindDataByType<FPairedMovementSyncState>();
-		EndPaired && EndPaired->Role == EPairedMovementRole::Leader && EndPaired->IsActive(TimeStep))
+	const FPairedMovementSyncState* EndPaired = EndData.SyncState.SyncStateCollection.FindDataByType<FPairedMovementSyncState>();
+	if (EndPaired && EndPaired->IsActive(TimeStep))
+	{
+		if (ConfirmedSession.SessionId != EndPaired->SessionId)
+		{
+			ConfirmedSession = FConfirmedSessionRecord();
+			ConfirmedSession.SessionId = EndPaired->SessionId;
+			ConfirmedSession.StartServerFrame = EndPaired->StartServerFrame;
+			ConfirmedSession.ExpirationServerFrame = EndPaired->ExpirationServerFrame;
+		}
+		ConfirmedSession.LastActiveState = *EndPaired;
+		if (EndData.SyncState.MovementMode == EndPaired->GroundModeName || EndData.SyncState.MovementMode == EndPaired->AirModeName)
+		{
+			ConfirmedSession.LastActiveModeName = EndData.SyncState.MovementMode;
+		}
+	}
+	else if (EndPaired && EndPaired->LastEndedSessionId != 0 && EndPaired->LastEndedSessionId == ConfirmedSession.SessionId)
+	{
+		if (ConfirmedSession.EndedServerFrame == INDEX_NONE || TimeStep.ServerFrame < ConfirmedSession.EndedServerFrame)
+		{
+			ConfirmedSession.EndedServerFrame = TimeStep.ServerFrame;
+		}
+	}
+
+	if (EndPaired && EndPaired->Role == EPairedMovementRole::Leader && EndPaired->IsActive(TimeStep))
 	{
 		if (const FMoverDefaultSyncState* EndDefault = EndData.SyncState.SyncStateCollection.FindDataByType<FMoverDefaultSyncState>())
 		{

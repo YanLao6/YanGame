@@ -182,7 +182,7 @@ bool FPairedMovementSyncState::NetSerialize(FArchive& Ar, UPackageMap* Map, bool
 		StartSimTimeMs = 0.0;
 		ExpirationSimTimeMs = 0.0;
 	}
-	Ar << FallbackAnchorLocation << FallbackAnchorVelocity << FallbackFacingYaw;
+	Ar << FallbackAnchorLocation << FallbackAnchorVelocity << FallbackFacingYaw << LastEndedSessionId;
 	Params.NetSerialize(Ar);
 	bOutSuccess = !Ar.IsError();
 	return bOutSuccess;
@@ -250,6 +250,7 @@ bool FPairedMovementControlEffect::ApplyMovementEffect_Async(FApplyMovementEffec
 				const uint64 EndedSessionId = Existing->SessionId;
 				const EPairedMovementRole EndedRole = Existing->Role;
 				Existing->Clear();
+				Existing->LastEndedSessionId = EndedSessionId;
 				// 保留持久同步状态槽位仅清空字段（严禁 RemoveDataByType），确保 FMoverStateMachine::UpdateWorkingStateFromSyncState
 				// 同帧将失效态覆盖回 WorkingSubstepStartData，使 ExitCheck 在同一物理帧立即切出配对模式。
 
@@ -305,6 +306,10 @@ bool FPairedMovementControlEffect::ApplyMovementEffect_Async(FApplyMovementEffec
 
 	FPairedMovementSyncState& State = OutputState.SyncStateCollection.FindOrAddMutableDataByType<FPairedMovementSyncState>();
 	State.SessionId = SessionId;
+	if (State.LastEndedSessionId == SessionId)
+	{
+		State.LastEndedSessionId = 0;
+	}
 	State.Role = Role;
 	State.GroundModeName = GroundModeName;
 	State.AirModeName = AirModeName;
