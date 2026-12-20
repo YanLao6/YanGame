@@ -308,7 +308,7 @@ void UChaosWallDragCarriedMode::GenerateMove_Implementation(const FMoverSimConte
 
 	const FVector DesiredAnchor       = CarryState->ComputeExtrapolatedAnchor(TimeStep.BaseSimTimeMs);
 	const FVector CurrentLocation     = DefaultSync->GetLocation_WorldSpace();
-	const float   MaxSpeed            = FMath::Max(100.0f, CarryState->Params.VictimFollowMaxSpeed);
+	const float   MaxSpeed            = FMath::Max3(100.0f, CarryState->Params.VictimFollowMaxSpeed, CarryState->Params.CarrySpeed * 1.6f);
 	const FVector RawTrackingVelocity = ((DesiredAnchor - CurrentLocation) / DeltaSeconds).GetClampedToMaxSize(MaxSpeed);
 	const FVector TrackingVelocity    = ClampCarryVelocityAgainstWorld_PhysicsThread(Simulation, CurrentLocation, RawTrackingVelocity, DeltaSeconds);
 

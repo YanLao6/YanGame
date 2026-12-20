@@ -263,6 +263,7 @@ FCameraShotHandle UCameraStateComponent::PushCameraShot(const FCameraShotRequest
 	NewEntry.Priority = Request.PriorityOverride >= 0
 		? Request.PriorityOverride
 		: (bHasConfig ? Config.DefaultPriority : 0);
+	NewEntry.AnchorActor = Request.AnchorActor;
 	NewEntry.FocusTarget = Request.FocusTarget;
 	NewEntry.StartServerTime = GetNetworkServerTimeSeconds(GetWorld());
 	NewEntry.ScalarParam = Request.ScalarParam;

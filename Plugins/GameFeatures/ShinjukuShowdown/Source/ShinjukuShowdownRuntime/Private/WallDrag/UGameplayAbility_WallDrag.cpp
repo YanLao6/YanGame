@@ -1,6 +1,8 @@
 #include "WallDrag/UGameplayAbility_WallDrag.h"
 
+#include "Abilities/StateMachine/InteractionSessionComponent.h"
 #include "AbilitySystemComponent.h"
+#include "Clinch/YanClinchAuthorityComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
 #include "Hero/YanHealthComponent.h"
@@ -14,9 +16,7 @@
 #include "TargetingSystem/TargetingSubsystem.h"
 #include "Throw/ThrowActivationTargetData.h"
 #include "TimerManager.h"
-#include "WallDrag/WallDragConfigDataAsset.h"
 #include "WallDrag/WallDragGameplayTags.h"
-#include "WallDrag/WallDragSessionComponent.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(UGameplayAbility_WallDrag)
 
@@ -24,18 +24,23 @@ DEFINE_LOG_CATEGORY_STATIC(LogWallDragAbility, Log, All);
 
 namespace
 {
-	constexpr int32 WallDragMaxTargetServerFrameLead     = 12;
+	constexpr int32 WallDragMaxTargetServerFrameLead = 12;
 	constexpr float WallDragTargetDataWaitTimeoutSeconds = 0.2f;
-	constexpr float WallDragFrameWaitTimeoutSeconds      = 0.25f;
+	constexpr float WallDragFrameWaitTimeoutSeconds = 0.25f;
 }
 
 UGameplayAbility_WallDrag::UGameplayAbility_WallDrag(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
-	InstancingPolicy         = EGameplayAbilityInstancingPolicy::InstancedPerActor;
-	NetExecutionPolicy       = EGameplayAbilityNetExecutionPolicy::LocalPredicted;
-	ActivationPolicy         = EModularAbilityActivationPolicy::OnInputTriggered;
+	InstancingPolicy = EGameplayAbilityInstancingPolicy::InstancedPerActor;
+	NetExecutionPolicy = EGameplayAbilityNetExecutionPolicy::LocalPredicted;
+	ActivationPolicy = EModularAbilityActivationPolicy::OnInputTriggered;
 	bAutoCommitCooldownOnEnd = false;
+	bRequiresActiveSession = false;
+
+	StateTag = WallDragGameplayTags::Ability_ShinjukuShowdown_WallDrag;
+	CarryStateTag = WallDragGameplayTags::Ability_ShinjukuShowdown_WallDrag_Carry;
+	ReleaseTrackingInputTag = WallDragGameplayTags::InputTag_ShinjukuShowdown_WallDrag;
 	SetAssetTags(FGameplayTagContainer(WallDragGameplayTags::Ability_ShinjukuShowdown_WallDrag));
 }
 
@@ -47,7 +52,7 @@ bool UGameplayAbility_WallDrag::CanActivateAbility(const FGameplayAbilitySpecHan
 	}
 
 	const APawn* Primary = ActorInfo ? Cast<APawn>(ActorInfo->AvatarActor.Get()) : nullptr;
-	if (!IsValid(Primary) || !IsValid(WallDragConfig) || !IsValid(TargetingPreset))
+	if (!IsValid(Primary) || !IsValid(TargetingPreset) || !CarryStateTag.IsValid())
 	{
 		return false;
 	}
@@ -58,7 +63,7 @@ bool UGameplayAbility_WallDrag::CanActivateAbility(const FGameplayAbilitySpecHan
 		return false;
 	}
 
-	if (const UWallDragSessionComponent* ExistingSession = UWallDragSessionComponent::Find(Primary);
+	if (const UInteractionSessionComponent* ExistingSession = UInteractionSessionComponent::Find(Primary);
 		IsValid(ExistingSession) && ExistingSession->IsSessionActive())
 	{
 		return false;
@@ -76,7 +81,7 @@ bool UGameplayAbility_WallDrag::CanActivateAbility(const FGameplayAbilitySpecHan
 	}
 
 	const FMoverSyncState& SyncState = PrimaryMover->GetSyncState();
-	const double           SimTimeMs = PrimaryMover->GetLastTimeStep().BaseSimTimeMs;
+	const double SimTimeMs = PrimaryMover->GetLastTimeStep().BaseSimTimeMs;
 	if (FContextualSceneMovementState::IsInSceneMode(SyncState)
 	    || FContextualSceneMovementState::IsLocked(SyncState, SimTimeMs)
 	    || PrimaryMover->HasGameplayTag(Mover_IsWallGrinding, true)
@@ -95,7 +100,6 @@ void UGameplayAbility_WallDrag::ActivateAbility(const FGameplayAbilitySpecHandle
 	if (HasAuthority(&ActivationInfo))
 	{
 		CancelPendingTargetingSync();
-		UnbindSessionDelegate();
 	}
 
 	Super::ActivateAbility(Handle, ActorInfo, ActivationInfo, TriggerEventData);
@@ -105,21 +109,22 @@ void UGameplayAbility_WallDrag::ActivateAbility(const FGameplayAbilitySpecHandle
 	}
 
 	APawn* Primary = ActorInfo ? Cast<APawn>(ActorInfo->AvatarActor.Get()) : nullptr;
-	if (!IsValid(Primary) || !IsValid(WallDragConfig) || !IsValid(TargetingPreset))
+	if (!IsValid(Primary) || !IsValid(TargetingPreset) || !CarryStateTag.IsValid())
 	{
-		EndAbility(Handle, ActorInfo, ActivationInfo, HasAuthority(&ActivationInfo), true);
+		EndAbility(Handle, ActorInfo, ActivationInfo, HasAuthority(&ActivationInfo), /*bWasCancelled=*/true);
 		return;
 	}
 
 	UAbilitySystemComponent* ASC = ActorInfo->AbilitySystemComponent.Get();
 	if (!HasAuthority(&ActivationInfo))
 	{
-		// 客户端上报按键瞬间已 Finalize 的 ChaosMover 物理帧号，供服务端帧对齐后再裁决选人。
 		if (IsValid(ASC) && ActorInfo->IsLocallyControlled())
 		{
-			const UMoverComponent*      PrimaryMover   = Primary->FindComponentByClass<UMoverComponent>();
+			const UMoverComponent* PrimaryMover = Primary->FindComponentByClass<UMoverComponent>();
 			FThrowActivationTargetData* ActivationData = new FThrowActivationTargetData();
-			ActivationData->TargetServerFrame          = (IsValid(PrimaryMover) && PrimaryMover->IsBackendAsync()) ? PrimaryMover->GetLastTimeStep().ServerFrame : INDEX_NONE;
+			ActivationData->TargetServerFrame = (IsValid(PrimaryMover) && PrimaryMover->IsBackendAsync())
+				? PrimaryMover->GetLastTimeStep().ServerFrame
+				: INDEX_NONE;
 
 			FGameplayAbilityTargetDataHandle TargetDataHandle;
 			TargetDataHandle.Add(ActivationData);
@@ -136,13 +141,12 @@ void UGameplayAbility_WallDrag::ActivateAbility(const FGameplayAbilitySpecHandle
 		return;
 	}
 
-	// 远端客户端触发时，权威端等待客户端物理帧戳到达，再等待 Mover 推进到同一物理帧后执行选人。
-	PendingTargetDataAbilitySystem  = ASC;
-	PendingTargetDataSpecHandle     = Handle;
-	PendingTargetDataPredictionKey  = ActivationInfo.GetActivationPredictionKey();
-	PendingTargetingRequestSerial   = RequestSerial;
+	PendingTargetDataAbilitySystem = ASC;
+	PendingTargetDataSpecHandle = Handle;
+	PendingTargetDataPredictionKey = ActivationInfo.GetActivationPredictionKey();
+	PendingTargetingRequestSerial = RequestSerial;
 	PendingTargetDataDelegateHandle = ASC->AbilityTargetDataSetDelegate(Handle, PendingTargetDataPredictionKey)
-	                                      .AddUObject(this, &ThisClass::OnActivationTargetDataSet, RequestSerial);
+		.AddUObject(this, &ThisClass::OnActivationTargetDataSet, RequestSerial);
 
 	if (const UWorld* World = GetWorld())
 	{
@@ -158,13 +162,6 @@ void UGameplayAbility_WallDrag::EndAbility(const FGameplayAbilitySpecHandle Hand
 	if (HasAuthority(&ActivationInfo))
 	{
 		CancelPendingTargetingSync();
-
-		UWallDragSessionComponent* SessionComp = ActiveSessionComponent.Get();
-		UnbindSessionDelegate();
-		if (bWasCancelled && IsValid(SessionComp) && SessionComp->IsSessionActive())
-		{
-			SessionComp->AbortSession(TEXT("AbilityCancelled"));
-		}
 	}
 
 	Super::EndAbility(Handle, ActorInfo, ActivationInfo, bReplicateEndAbility, bWasCancelled);
@@ -212,18 +209,18 @@ void UGameplayAbility_WallDrag::OnActivationTargetDataSet(const FGameplayAbility
 		}
 	}
 
-	UAbilitySystemComponent*         ASC           = PendingTargetDataAbilitySystem.Get();
-	const FGameplayAbilitySpecHandle SpecHandle    = PendingTargetDataSpecHandle;
-	const FPredictionKey             PredictionKey = PendingTargetDataPredictionKey;
+	UAbilitySystemComponent* ASC = PendingTargetDataAbilitySystem.Get();
+	const FGameplayAbilitySpecHandle SpecHandle = PendingTargetDataSpecHandle;
+	const FPredictionKey PredictionKey = PendingTargetDataPredictionKey;
 	CancelPendingTargetingSync();
 	if (IsValid(ASC))
 	{
 		ASC->ConsumeClientReplicatedTargetData(SpecHandle, PredictionKey);
 	}
 
-	const FGameplayAbilityActorInfo* ActorInfo    = GetCurrentActorInfo();
-	APawn*                           Primary      = ActorInfo ? Cast<APawn>(ActorInfo->AvatarActor.Get()) : nullptr;
-	UMoverComponent*                 PrimaryMover = IsValid(Primary) ? Primary->FindComponentByClass<UMoverComponent>() : nullptr;
+	const FGameplayAbilityActorInfo* ActorInfo = GetCurrentActorInfo();
+	APawn* Primary = ActorInfo ? Cast<APawn>(ActorInfo->AvatarActor.Get()) : nullptr;
+	UMoverComponent* PrimaryMover = IsValid(Primary) ? Primary->FindComponentByClass<UMoverComponent>() : nullptr;
 	if (!IsValid(PrimaryMover) || !PrimaryMover->IsBackendAsync() || TargetServerFrame == INDEX_NONE)
 	{
 		ExecuteWallDragTargeting(RequestSerial);
@@ -238,9 +235,9 @@ void UGameplayAbility_WallDrag::OnActivationTargetDataSet(const FGameplayAbility
 	}
 
 	const int32 ClampedTargetFrame = FMath::Min(TargetServerFrame, CurrentServerFrame + WallDragMaxTargetServerFrameLead);
-	PendingTargetServerFrame       = ClampedTargetFrame;
-	PendingTargetingRequestSerial  = RequestSerial;
-	PendingFrameWaitMover          = PrimaryMover;
+	PendingTargetServerFrame = ClampedTargetFrame;
+	PendingTargetingRequestSerial = RequestSerial;
+	PendingFrameWaitMover = PrimaryMover;
 	PrimaryMover->OnPostFinalize.AddUniqueDynamic(this, &ThisClass::OnMoverPostFinalizeForTargeting);
 
 	if (const UWorld* World = GetWorld())
@@ -249,13 +246,9 @@ void UGameplayAbility_WallDrag::OnActivationTargetDataSet(const FGameplayAbility
 		World->GetTimerManager().SetTimer(FrameWaitTimer, TimeoutDelegate, WallDragFrameWaitTimeoutSeconds, false);
 	}
 
-	UE_LOGF(LogWallDragAbility,
-	        Verbose,
-	        "UGameplayAbility_WallDrag::OnActivationTargetDataSet waiting for server frame. PredKey=%d Current=%d Target=%d Clamped=%d",
-	        PredictionKey.Current,
-	        CurrentServerFrame,
-	        TargetServerFrame,
-	        ClampedTargetFrame);
+	UE_LOGF(LogWallDragAbility, Verbose,
+		"UGameplayAbility_WallDrag::OnActivationTargetDataSet waiting for server frame. PredKey=%d Current=%d Target=%d Clamped=%d",
+		PredictionKey.Current, CurrentServerFrame, TargetServerFrame, ClampedTargetFrame);
 }
 
 void UGameplayAbility_WallDrag::OnTargetingSyncTimeout(const uint32 RequestSerial)
@@ -265,10 +258,9 @@ void UGameplayAbility_WallDrag::OnTargetingSyncTimeout(const uint32 RequestSeria
 		return;
 	}
 
-	UE_LOGF(LogWallDragAbility,
-	        Warning,
-	        "UGameplayAbility_WallDrag::OnTargetingSyncTimeout fallback to immediate targeting. PendingTargetFrame=%d",
-	        PendingTargetServerFrame);
+	UE_LOGF(LogWallDragAbility, Warning,
+		"UGameplayAbility_WallDrag::OnTargetingSyncTimeout fallback to immediate targeting. PendingTargetFrame=%d",
+		PendingTargetServerFrame);
 	CancelPendingTargetingSync();
 	ExecuteWallDragTargeting(RequestSerial);
 }
@@ -288,7 +280,7 @@ void UGameplayAbility_WallDrag::CancelPendingTargetingSync()
 	}
 	PendingTargetDataDelegateHandle.Reset();
 	PendingTargetDataAbilitySystem.Reset();
-	PendingTargetDataSpecHandle    = FGameplayAbilitySpecHandle();
+	PendingTargetDataSpecHandle = FGameplayAbilitySpecHandle();
 	PendingTargetDataPredictionKey = FPredictionKey();
 
 	if (UMoverComponent* Mover = PendingFrameWaitMover.Get())
@@ -296,7 +288,7 @@ void UGameplayAbility_WallDrag::CancelPendingTargetingSync()
 		Mover->OnPostFinalize.RemoveDynamic(this, &ThisClass::OnMoverPostFinalizeForTargeting);
 	}
 	PendingFrameWaitMover.Reset();
-	PendingTargetServerFrame      = INDEX_NONE;
+	PendingTargetServerFrame = INDEX_NONE;
 	PendingTargetingRequestSerial = 0;
 }
 
@@ -307,25 +299,25 @@ void UGameplayAbility_WallDrag::ExecuteWallDragTargeting(const uint32 RequestSer
 		return;
 	}
 
-	const FGameplayAbilityActorInfo*     ActorInfo      = GetCurrentActorInfo();
+	const FGameplayAbilityActorInfo* ActorInfo = GetCurrentActorInfo();
 	const FGameplayAbilityActivationInfo ActivationInfo = GetCurrentActivationInfo();
-	APawn*                               Primary        = ActorInfo ? Cast<APawn>(ActorInfo->AvatarActor.Get()) : nullptr;
-	if (!IsValid(Primary) || !IsValid(WallDragConfig) || !IsValid(TargetingPreset))
+	APawn* Primary = ActorInfo ? Cast<APawn>(ActorInfo->AvatarActor.Get()) : nullptr;
+	if (!IsValid(Primary) || !IsValid(TargetingPreset))
 	{
-		EndAbility(GetCurrentAbilitySpecHandle(), ActorInfo, ActivationInfo, HasAuthority(&ActivationInfo), true);
+		EndAbility(GetCurrentAbilitySpecHandle(), ActorInfo, ActivationInfo, HasAuthority(&ActivationInfo), /*bWasCancelled=*/true);
 		return;
 	}
 
 	UTargetingSubsystem* Targeting = UTargetingSubsystem::GetTargetingSubsystem(Primary);
 	if (!Targeting)
 	{
-		EndAbility(GetCurrentAbilitySpecHandle(), ActorInfo, ActivationInfo, HasAuthority(&ActivationInfo), true);
+		EndAbility(GetCurrentAbilitySpecHandle(), ActorInfo, ActivationInfo, HasAuthority(&ActivationInfo), /*bWasCancelled=*/true);
 		return;
 	}
 
 	FTargetingSourceContext SourceContext;
-	SourceContext.SourceActor                   = Primary;
-	SourceContext.SourceObject                  = WallDragConfig;
+	SourceContext.SourceActor = Primary;
+	SourceContext.SourceObject = this;
 	const FTargetingRequestHandle RequestHandle = UTargetingSubsystem::MakeTargetRequestHandle(TargetingPreset, SourceContext);
 
 	FTargetingImmediateTaskData::FindOrAdd(RequestHandle).bReleaseOnCompletion = true;
@@ -339,11 +331,11 @@ void UGameplayAbility_WallDrag::OnTargetingCompleted(const FTargetingRequestHand
 		return;
 	}
 
-	const FGameplayAbilityActorInfo*     ActorInfo      = GetCurrentActorInfo();
+	const FGameplayAbilityActorInfo* ActorInfo = GetCurrentActorInfo();
 	const FGameplayAbilityActivationInfo ActivationInfo = GetCurrentActivationInfo();
-	APawn*                               Primary        = ActorInfo ? Cast<APawn>(ActorInfo->AvatarActor.Get()) : nullptr;
-	const FTargetingSourceContext*       SourceContext  = FTargetingSourceContext::Find(RequestHandle);
-	const bool                           bMatchesAvatar = IsValid(Primary) && SourceContext && SourceContext->SourceActor == Primary;
+	APawn* Primary = ActorInfo ? Cast<APawn>(ActorInfo->AvatarActor.Get()) : nullptr;
+	const FTargetingSourceContext* SourceContext = FTargetingSourceContext::Find(RequestHandle);
+	const bool bMatchesAvatar = IsValid(Primary) && SourceContext && SourceContext->SourceActor == Primary;
 
 	APawn* SelectedTarget = nullptr;
 	if (const UTargetingSubsystem* Targeting = bMatchesAvatar ? UTargetingSubsystem::GetTargetingSubsystem(Primary) : nullptr)
@@ -360,71 +352,58 @@ void UGameplayAbility_WallDrag::OnTargetingCompleted(const FTargetingRequestHand
 	{
 		if (!HasAuthority(&ActivationInfo))
 		{
-			// 客户端预测存在合法目标时保持技能活跃，等待服务端状态与结束通知复制。
+			// 客户端预测命中后等待服务端结束通知复制。
 			return;
 		}
 
-		UWallDragSessionComponent* SessionComp = UWallDragSessionComponent::FindOrCreate(Primary);
+		UInteractionSessionComponent* SessionComp = UInteractionSessionComponent::FindOrCreate(Primary);
 		if (IsValid(SessionComp) && CommitAbility(GetCurrentAbilitySpecHandle(), ActorInfo, ActivationInfo))
 		{
-			if (SessionComp->BeginSession(SelectedTarget, WallDragConfig))
+			FInteractionSessionInitParams SessionParams;
+			SessionParams.Victim = SelectedTarget;
+			SessionParams.TrackedReleaseInputTag = ReleaseTrackingInputTag;
+			SessionParams.AttackerActiveEffect = AttackerActiveEffect;
+			SessionParams.AttackerActiveLooseTag = WallDragGameplayTags::Status_ShinjukuShowdown_WallDrag_Active;
+			SessionParams.VictimGrabbedEffect = VictimGrabbedEffect;
+			SessionParams.VictimStunEffect = VictimStunEffect;
+			SessionParams.VictimGrabbedLooseTag = Status_Grabbed;
+			SessionParams.AttackerInterruptTags.AddTag(Status_Grabbed);
+			SessionParams.AttackerInterruptTags.AddTag(Mover_IsClinched);
+			SessionParams.bAttackerKeepPreferredPerspective = bAttackerKeepPreferredPerspective;
+			SessionParams.bVictimForceThirdPerson = bVictimForceThirdPerson;
+			SessionParams.CameraPerspectiveOverridePriority = CameraPerspectiveOverridePriority;
+
+			if (SessionComp->BeginSession(SessionParams))
 			{
-				ActiveSessionComponent        = SessionComp;
-				SessionFinishedDelegateHandle = SessionComp->OnSessionFinished.AddUObject(this, &ThisClass::OnSessionFinished);
-				UE_LOGF(LogWallDragAbility,
-				        Log,
-				        "UGameplayAbility_WallDrag::OnTargetingCompleted session started. Attacker=%ls Target=%ls",
-				        *GetNameSafe(Primary),
-				        *GetNameSafe(SelectedTarget));
+				FAbilityStateTransitionPayload CarryPayload;
+				CarryPayload.TargetActor = SelectedTarget;
+				UE_LOGF(LogWallDragAbility, Log,
+					"UGameplayAbility_WallDrag::OnTargetingCompleted session started -> Carry. Attacker=%ls Target=%ls",
+					*GetNameSafe(Primary), *GetNameSafe(SelectedTarget));
+				TransitionToState(CarryStateTag, CarryPayload);
 				return;
 			}
-			UE_LOGF(LogWallDragAbility,
-			        Warning,
-			        "UGameplayAbility_WallDrag::OnTargetingCompleted BeginSession failed. Attacker=%ls Target=%ls",
-			        *GetNameSafe(Primary),
-			        *GetNameSafe(SelectedTarget));
+
+			UE_LOGF(LogWallDragAbility, Warning,
+				"UGameplayAbility_WallDrag::OnTargetingCompleted BeginSession failed. Attacker=%ls Target=%ls",
+				*GetNameSafe(Primary), *GetNameSafe(SelectedTarget));
 		}
 		else
 		{
-			UE_LOGF(LogWallDragAbility,
-			        Warning,
-			        "UGameplayAbility_WallDrag::OnTargetingCompleted CommitAbility or SessionComp failed. Attacker=%ls",
-			        *GetNameSafe(Primary));
+			UE_LOGF(LogWallDragAbility, Warning,
+				"UGameplayAbility_WallDrag::OnTargetingCompleted CommitAbility or SessionComp failed. Attacker=%ls",
+				*GetNameSafe(Primary));
 		}
 	}
 	else if (HasAuthority(&ActivationInfo))
 	{
-		UE_LOGF(LogWallDragAbility,
-		        Log,
-		        "UGameplayAbility_WallDrag::OnTargetingCompleted no valid target found. Attacker=%ls",
-		        *GetNameSafe(Primary));
+		UE_LOGF(LogWallDragAbility, Log,
+			"UGameplayAbility_WallDrag::OnTargetingCompleted no valid target found. Attacker=%ls",
+			*GetNameSafe(Primary));
 	}
 
 	if (IsActive() && TargetingRequestSerial == RequestSerial)
 	{
-		EndAbility(GetCurrentAbilitySpecHandle(), ActorInfo, ActivationInfo, HasAuthority(&ActivationInfo), true);
+		EndAbility(GetCurrentAbilitySpecHandle(), ActorInfo, ActivationInfo, HasAuthority(&ActivationInfo), /*bWasCancelled=*/true);
 	}
-}
-
-void UGameplayAbility_WallDrag::OnSessionFinished(const bool bWasAborted)
-{
-	UnbindSessionDelegate();
-	if (IsActive())
-	{
-		const FGameplayAbilityActivationInfo ActivationInfo = GetCurrentActivationInfo();
-		EndAbility(GetCurrentAbilitySpecHandle(), GetCurrentActorInfo(), ActivationInfo, HasAuthority(&ActivationInfo), bWasAborted);
-	}
-}
-
-void UGameplayAbility_WallDrag::UnbindSessionDelegate()
-{
-	if (UWallDragSessionComponent* SessionComp = ActiveSessionComponent.Get())
-	{
-		if (SessionFinishedDelegateHandle.IsValid())
-		{
-			SessionComp->OnSessionFinished.Remove(SessionFinishedDelegateHandle);
-		}
-	}
-	SessionFinishedDelegateHandle.Reset();
-	ActiveSessionComponent.Reset();
 }

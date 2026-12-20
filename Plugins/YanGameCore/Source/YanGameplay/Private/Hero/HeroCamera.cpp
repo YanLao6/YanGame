@@ -4,6 +4,8 @@
 #include "Camera/CameraStateComponent.h"
 #include "Camera/GameplayCameraManager.h"
 #include "Camera/PerspectiveVisualTarget.h"
+#include "CollisionQueryParams.h"
+#include "CollisionShape.h"
 #include "Components/ActorComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Core/BuiltInCameraVariables.h"
@@ -14,6 +16,7 @@
 #include "Core/CameraRigProxyAsset.h"
 #include "Core/CameraVariableAssets.h"
 #include "Core/CameraVariableTable.h"
+#include "Engine/HitResult.h"
 #include "Engine/World.h"
 #include "GameFramework/Controller.h"
 #include "GameFramework/Pawn.h"
@@ -513,6 +516,144 @@ protected:
 };
 
 UE_DEFINE_CAMERA_NODE_EVALUATOR(FFirstPersonHeadCameraNodeEvaluator)
+
+class FDirectedShotCameraNodeEvaluator final : public FCameraNodeEvaluator
+{
+	UE_DECLARE_CAMERA_NODE_EVALUATOR(YANGAMEPLAY_API, FDirectedShotCameraNodeEvaluator)
+
+protected:
+	//~Begin FCameraNodeEvaluator Interface
+	virtual void OnRun(const FCameraNodeEvaluationParams& Params, FCameraNodeEvaluationResult& OutResult) override
+	{
+		const UDirectedShotCameraNode* Node = GetCameraNodeAs<UDirectedShotCameraNode>();
+		AActor* OwnerActor = FindOwnerActor(Params.EvaluationContext ? Params.EvaluationContext->GetOwner() : nullptr);
+		if (!Node || !IsValid(OwnerActor))
+		{
+			return;
+		}
+
+		const UCameraStateComponent* StateComp = FindCameraState(Params.EvaluationContext.Get());
+		FCameraShotEntry ActiveMainShot;
+		const bool bHasMainShot = StateComp && StateComp->GetActiveMainShot(ActiveMainShot);
+
+		AActor* AnchorActor = (bHasMainShot && ActiveMainShot.AnchorActor.IsValid())
+			? ActiveMainShot.AnchorActor.Get()
+			: OwnerActor;
+		AActor* FocusActor = bHasMainShot ? ActiveMainShot.FocusTarget.Get() : nullptr;
+		const float ScalarParam = bHasMainShot ? ActiveMainShot.ScalarParam : 0.0f;
+
+		const FVector AnchorLocation = AnchorActor->GetActorLocation();
+		const FVector AnchorForward = AnchorActor->GetActorForwardVector();
+		const FVector FocusLocation = IsValid(FocusActor) ? FocusActor->GetActorLocation() : FVector::ZeroVector;
+
+		FVector DesiredLocation = FVector::ZeroVector;
+		FRotator DesiredRotation = FRotator::ZeroRotator;
+		FVector DesiredLookAt = FVector::ZeroVector;
+		UDirectedShotCameraNode::ComputeDirectedPose(
+			AnchorLocation,
+			AnchorForward,
+			IsValid(FocusActor) ? &FocusLocation : nullptr,
+			ScalarParam,
+			Node->LocalCameraOffset,
+			Node->LookAtOffset,
+			Node->TargetBlendAlpha,
+			Node->DutchRollDegrees,
+			Node->bMirrorLateralByShotScalar,
+			DesiredLocation,
+			DesiredRotation,
+			DesiredLookAt);
+
+		// 同步防穿墙扫掠：从锚点安全高度扫向理想机位，忽略双方胶囊，保障贴墙角特写永不穿模。
+		if (Node->CollisionProbeRadius > 0.0f)
+		{
+			if (const UWorld* World = AnchorActor->GetWorld())
+			{
+				const FVector FlatForward = AnchorForward.GetSafeNormal2D().IsNearlyZero()
+					? FVector::ForwardVector
+					: AnchorForward.GetSafeNormal2D();
+				const FVector FlatRight = FVector::CrossProduct(FVector::UpVector, FlatForward).GetSafeNormal();
+				const float LateralSign = (Node->bMirrorLateralByShotScalar && !FMath::IsNearlyZero(ScalarParam))
+					? (ScalarParam >= 0.0f ? 1.0f : -1.0f)
+					: 1.0f;
+				const FVector SafeStart = AnchorLocation
+					+ FlatForward * Node->SafeAnchorOffset.X
+					+ FlatRight * (Node->SafeAnchorOffset.Y * LateralSign)
+					+ FVector::UpVector * Node->SafeAnchorOffset.Z;
+
+				FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(DirectedShotCameraSweep), /*bInTraceComplex=*/false);
+				QueryParams.AddIgnoredActor(OwnerActor);
+				QueryParams.AddIgnoredActor(AnchorActor);
+				if (IsValid(FocusActor))
+				{
+					QueryParams.AddIgnoredActor(FocusActor);
+				}
+
+				FHitResult SweepHit;
+				if (World->SweepSingleByChannel(
+					    SweepHit,
+					    SafeStart,
+					    DesiredLocation,
+					    FQuat::Identity,
+					    ECC_Camera,
+					    FCollisionShape::MakeSphere(Node->CollisionProbeRadius),
+					    QueryParams)
+				    && SweepHit.bBlockingHit)
+				{
+					DesiredLocation = SweepHit.Location + SweepHit.ImpactNormal * 4.0;
+					const FVector AdjustedLookDir = (DesiredLookAt - DesiredLocation).GetSafeNormal();
+					if (!AdjustedLookDir.IsNearlyZero())
+					{
+						const double SavedRoll = DesiredRotation.Roll;
+						DesiredRotation = AdjustedLookDir.Rotation();
+						DesiredRotation.Roll = SavedRoll;
+					}
+				}
+			}
+		}
+
+		if (!bHasInitialized)
+		{
+			CurrentLocation = DesiredLocation;
+			CurrentRotation = DesiredRotation;
+			bHasInitialized = true;
+		}
+		else
+		{
+			CurrentLocation = (Node->LocationInterpSpeed > 0.0f)
+				? FMath::VInterpTo(CurrentLocation, DesiredLocation, static_cast<double>(Params.DeltaTime), static_cast<double>(Node->LocationInterpSpeed))
+				: DesiredLocation;
+			CurrentRotation = (Node->RotationInterpSpeed > 0.0f)
+				? FMath::RInterpTo(CurrentRotation, DesiredRotation, Params.DeltaTime, Node->RotationInterpSpeed)
+				: DesiredRotation;
+		}
+
+		OutResult.CameraPose.SetLocation(CurrentLocation);
+		OutResult.CameraPose.SetRotation(FRotator3d(CurrentRotation));
+		OutResult.CameraPose.SetTargetDistance(FVector::Dist(CurrentLocation, DesiredLookAt));
+
+		const FBuiltInCameraVariables& BuiltInVars = FBuiltInCameraVariables::Get();
+		OutResult.VariableTable.SetValue<FVector2d>(
+			BuiltInVars.YawPitchDefinition,
+			FVector2d(FRotator::ClampAxis(CurrentRotation.Yaw), FRotator::NormalizeAxis(CurrentRotation.Pitch)),
+			/*bCreateIfMissing=*/true);
+	}
+
+	virtual void OnSerialize(const FCameraNodeEvaluatorSerializeParams& Params, FArchive& Ar) override
+	{
+		Super::OnSerialize(Params, Ar);
+		Ar << CurrentLocation;
+		Ar << CurrentRotation;
+		Ar << bHasInitialized;
+	}
+	//~End FCameraNodeEvaluator Interface
+
+private:
+	FVector CurrentLocation = FVector::ZeroVector;
+	FRotator CurrentRotation = FRotator::ZeroRotator;
+	bool bHasInitialized = false;
+};
+
+UE_DEFINE_CAMERA_NODE_EVALUATOR(FDirectedShotCameraNodeEvaluator)
 }
 
 FCameraDirectorEvaluatorPtr UHeroCameraDirector::OnBuildEvaluator(FCameraDirectorEvaluatorBuilder& Builder) const
@@ -566,6 +707,56 @@ FCameraNodeEvaluatorPtr UHeroLensCameraNode::OnBuildEvaluator(FCameraNodeEvaluat
 FCameraNodeEvaluatorPtr UFirstPersonHeadCameraNode::OnBuildEvaluator(FCameraNodeEvaluatorBuilder& Builder) const
 {
 	return Builder.BuildEvaluator<UE::Cameras::FFirstPersonHeadCameraNodeEvaluator>();
+}
+
+void UDirectedShotCameraNode::ComputeDirectedPose(
+	const FVector& AnchorLocation,
+	const FVector& AnchorForward,
+	const FVector* OptionalFocusLocation,
+	const float    ShotScalarParam,
+	const FVector& InLocalCameraOffset,
+	const FVector& InLookAtOffset,
+	const float    InTargetBlendAlpha,
+	const float    InDutchRollDegrees,
+	const bool     bInMirrorLateralByShotScalar,
+	FVector&       OutCameraLocation,
+	FRotator&      OutCameraRotation,
+	FVector&       OutLookAtPoint)
+{
+	FVector FlatForward = AnchorForward.GetSafeNormal2D();
+	if (FlatForward.IsNearlyZero())
+	{
+		FlatForward = FVector::ForwardVector;
+	}
+	const FVector FlatRight = FVector::CrossProduct(FVector::UpVector, FlatForward).GetSafeNormal();
+	const float LateralSign = (bInMirrorLateralByShotScalar && !FMath::IsNearlyZero(ShotScalarParam))
+		? (ShotScalarParam >= 0.0f ? 1.0f : -1.0f)
+		: 1.0f;
+
+	OutCameraLocation = AnchorLocation
+		+ FlatForward * InLocalCameraOffset.X
+		+ FlatRight * (InLocalCameraOffset.Y * LateralSign)
+		+ FVector::UpVector * InLocalCameraOffset.Z;
+
+	FVector SubjectPoint = AnchorLocation;
+	if (OptionalFocusLocation != nullptr && InTargetBlendAlpha > 0.0f)
+	{
+		SubjectPoint = FMath::Lerp(AnchorLocation, *OptionalFocusLocation, FMath::Clamp(InTargetBlendAlpha, 0.0f, 1.0f));
+	}
+
+	OutLookAtPoint = SubjectPoint
+		+ FlatForward * InLookAtOffset.X
+		+ FlatRight * (InLookAtOffset.Y * LateralSign)
+		+ FVector::UpVector * InLookAtOffset.Z;
+
+	const FVector LookDir = (OutLookAtPoint - OutCameraLocation).GetSafeNormal();
+	OutCameraRotation = LookDir.IsNearlyZero() ? FlatForward.Rotation() : LookDir.Rotation();
+	OutCameraRotation.Roll = InDutchRollDegrees * LateralSign;
+}
+
+FCameraNodeEvaluatorPtr UDirectedShotCameraNode::OnBuildEvaluator(FCameraNodeEvaluatorBuilder& Builder) const
+{
+	return Builder.BuildEvaluator<UE::Cameras::FDirectedShotCameraNodeEvaluator>();
 }
 
 void UCompatibleHeroCameraDirector::ProcessEvent(UFunction* Function, void* Parameters)

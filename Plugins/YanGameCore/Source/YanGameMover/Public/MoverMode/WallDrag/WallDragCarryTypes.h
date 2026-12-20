@@ -145,9 +145,9 @@ struct FWallDragCarryParams
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan|WallDrag|Carry", meta = (ClampMin = "0.1", ForceUnits = "s"))
 	float MaxCarryDurationSeconds = 1.8f;
 
-	/** 守方追踪抓持锚点的最大收敛速度（cm/s）。 */
+	/** 守方追踪抓持锚点的最大收敛速度（cm/s，运行时保底不低于 CarrySpeed * 1.6 以防攻方反超守方）。 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan|WallDrag|Carry", meta = (ClampMin = "100", ForceUnits = "cm/s"))
-	float VictimFollowMaxSpeed = 2400.0f;
+	float VictimFollowMaxSpeed = 4800.0f;
 
 	/** 守方被扳正朝向的最大转向角速度（度/秒）。 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan|WallDrag|Carry", meta = (ClampMin = "1", ForceUnits = "degrees/s"))

@@ -2,13 +2,21 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "ChaosMover/ChaosMoverSimulationTypes.h"
 #include "Components/BoxComponent.h"
+#include "DefaultMovementSet/LayeredMoves/AnimRootMotionLayeredMove.h"
 #include "Engine/World.h"
+#include "Framework/Threading.h"
+#include "MoverComponent.h"
+#include "MovementMode.h"
+#include "MovementModeTransition.h"
 #include "MoverDataModelTypes.h"
+#include "MoverLayeredMove/YanBlinkToMove.h"
 #include "MoverLayeredMove/YanNoLandingMove.h"
 #include "MoverLayeredMove/YanWallGrindMove.h"
 #include "MoverLayeredMove/YanWallGrindPath.h"
 #include "MoverLibrary/MoverTargetingLibrary.h"
+#include "MoverMode/ContextualSceneMovement.h"
 #include "MoverMode/WallDrag/ChaosWallDragCarryMode.h"
 #include "MoverMode/WallDrag/WallDragCarryTypes.h"
 #include "MoverMode/WallDrag/WallDragSurfaceTypes.h"
@@ -16,6 +24,7 @@
 #include "Serialization/BitWriter.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
+#include "YanChaosMoverBackend.h"
 #include "YanChaosMoverSimulation.h"
 
 namespace WallDragMoverTestHelper
@@ -25,7 +34,7 @@ namespace WallDragMoverTestHelper
 		UWorld* World = nullptr;
 		TArray<AActor*> SpawnedActors;
 
-		FScopedTestWorld()
+		explicit FScopedTestWorld(const FName WorldName = FName(TEXT("WallDragMoverTestWorld")))
 		{
 			const UWorld::InitializationValues InitValues = UWorld::InitializationValues()
 				.ShouldSimulatePhysics(false)
@@ -34,7 +43,7 @@ namespace WallDragMoverTestHelper
 				.CreatePhysicsScene(true)
 				.CreateNavigation(false)
 				.CreateAISystem(false);
-			World = UWorld::CreateWorld(EWorldType::Game, /*bInformEngineOfWorld=*/false, FName(TEXT("WallDragMoverTestWorld")), nullptr, /*bAddToRoot=*/true, EShaderPlatform::SP_NumPlatforms, &InitValues);
+			World = UWorld::CreateWorld(EWorldType::Game, /*bInformEngineOfWorld=*/false, WorldName, nullptr, /*bAddToRoot=*/true, EShaderPlatform::SP_NumPlatforms, &InitValues);
 			if (World)
 			{
 				World->InitializeActorsForPlay(FURL());
@@ -677,6 +686,370 @@ bool FWallDragNoLandingEffectTest::RunTest(const FString& Parameters)
 	Restored.NetSerialize(Reader);
 	TestEqual(TEXT("NetSerialize 还原 DurationMs"), Restored.DurationMs, 250.0f);
 	TestEqual(TEXT("NetSerialize 还原 ForceMovementMode"), Restored.ForceMovementMode, DefaultModeNames::Falling);
+
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FWallDragCarriedSpeedFloorTest,
+	"YanGame.Mover.WallDrag.CarriedSpeedFloor",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
+
+bool FWallDragCarriedSpeedFloorTest::RunTest(const FString& Parameters)
+{
+	UChaosWallDragCarriedMode* CarriedMode = NewObject<UChaosWallDragCarriedMode>(GetTransientPackage());
+	if (!TestNotNull(TEXT("创建 UChaosWallDragCarriedMode"), CarriedMode))
+	{
+		return false;
+	}
+
+	FMoverTickStartData StartData = WallDragMoverTestHelper::MakeStartData(FVector(0.0, 0.0, 100.0));
+	FWallDragCarrySyncState& CarryState = StartData.SyncState.SyncStateCollection.FindOrAddMutableDataByType<FWallDragCarrySyncState>();
+	CarryState.SessionId = 42;
+	CarryState.Role = EWallDragCarryRole::Victim;
+	CarryState.StartSimTimeMs = 0.0;
+	CarryState.ExpirationSimTimeMs = 2000.0;
+	CarryState.SnapshotSimTimeMs = 100.0;
+	CarryState.TargetAnchorLocation = FVector(300.0, 0.0, 100.0);
+	CarryState.TargetAnchorVelocity = FVector(2800.0, 0.0, 0.0);
+	CarryState.TargetFacingYaw = 180.0f;
+	CarryState.Params.CarrySpeed = 2800.0f;
+	// 故意将 VictimFollowMaxSpeed 配置为低于 CarrySpeed，验证运行时仍按 CarrySpeed * 1.6 保底防反超
+	CarryState.Params.VictimFollowMaxSpeed = 2400.0f;
+
+	FMoverTimeStep TimeStep;
+	TimeStep.BaseSimTimeMs = 100.0;
+	TimeStep.StepMs = 16.0f;
+
+	FMoverSimContext SimContext;
+	FProposedMove OutMove;
+	CarriedMode->GenerateMove_Implementation(SimContext, StartData, TimeStep, OutMove);
+
+	TestTrue(TEXT("守方追赶速度严格高于攻方 CarrySpeed 防止落后到攻方身后"), OutMove.LinearVelocity.X > 2800.0);
+	TestTrue(TEXT("守方追赶速度达到 CarrySpeed * 1.6 保底上限"), FMath::IsNearlyEqual(OutMove.LinearVelocity.X, 2800.0 * 1.6, 5.0));
+
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FWallDragAsyncPhysicsThreadSafetyTest,
+	"YanGame.Mover.WallDrag.AsyncPhysicsThreadSafety",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FWallDragAsyncPhysicsThreadSafetyTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::ChaosMover;
+
+	auto* Simulation = NewObject<UYanChaosMoverSimulation>(GetTransientPackage());
+	auto* NullMode = NewObject<UNullMovementMode>(Simulation);
+	auto* DefaultMode = NewObject<UNullMovementMode>(Simulation);
+
+	UChaosMoverSimulation::FInitParams InitParams;
+	InitParams.NullMovementMode = NullMode;
+	InitParams.ImmediateModeTransition = NewObject<UImmediateMovementModeTransition>(Simulation);
+	InitParams.StartingMovementMode = DefaultModeNames::Walking;
+	InitParams.ModesToRegister.Add(DefaultModeNames::Walking, DefaultMode);
+	Simulation->Init(InitParams);
+
+	// 预先在 GT 写入 LocalSimInput 与待测本地队列，验证 PT 全程只读且不触碰 GT 写接口。
+	{
+		FMoverDataCollection& LocalSimInput = Simulation->GetLocalSimInput_Mutable();
+		auto& SimInputs = LocalSimInput.FindOrAddMutableDataByType<FChaosMoverSimulationDefaultInputs>();
+		SimInputs.CollisionQueryParams = FCollisionQueryParams(SCENE_QUERY_STAT(WallDragAsyncThreadTest), false);
+
+		auto& EffectsQueue = LocalSimInput.FindOrAddMutableDataByType<FChaosNetInstantMovementEffectsQueue>();
+		FChaosNetInstantMovementEffect NonSceneEffect;
+		NonSceneEffect.IssuanceServerFrame = 1;
+		NonSceneEffect.ExecutionServerFrame = 100;
+		NonSceneEffect.UniqueID = 1;
+		NonSceneEffect.Effect.InitializeAs<FYanNoLandingEffect>();
+		EffectsQueue.Effects.Add(MoveTemp(NonSceneEffect));
+
+		auto& MovesQueue = LocalSimInput.FindOrAddMutableDataByType<FChaosNetLayeredMovesQueue>();
+		FChaosNetLayeredMove NonMontageMove;
+		NonMontageMove.IssuanceServerFrame = 1;
+		NonMontageMove.ExecutionServerFrame = 100;
+		NonMontageMove.UniqueID = 2;
+		NonMontageMove.Move.InitializeAs<FYanLayeredMove_BlinkTo>();
+		MovesQueue.Moves.Add(MoveTemp(NonMontageMove));
+
+		auto& MoveInstancesQueue = LocalSimInput.FindOrAddMutableDataByType<FChaosNetLayeredMoveInstancesQueue>();
+		FChaosNetLayeredMoveInstance InstanceEntry;
+		InstanceEntry.IssuanceServerFrame = 1;
+		InstanceEntry.ExecutionServerFrame = 100;
+		InstanceEntry.UniqueID = 3;
+		InstanceEntry.Move = MakeShared<FLayeredMoveInstance>();
+		MoveInstancesQueue.Moves.Add(MoveTemp(InstanceEntry));
+	}
+
+	auto RunPhysicsTick = [&](const int32 Frame, const FSimulationInputData& Input)
+	{
+		// 冻结 GT 上下文并进入 PT 上下文，严格复现 Chaos 异步物理工作线程环境。
+		Chaos::FFrozenGameThreadContextScope FreezeGTScope;
+		Chaos::FPhysicsThreadContextScope PhysicsScope(true);
+
+		FMoverTimeStep Step;
+		Step.ServerFrame = Frame;
+		Step.BaseSimTimeMs = Frame * 16.0;
+		Step.StepMs = 16.0f;
+		FSimulationInputData StepInput = Input;
+		StepInput.bInputProduced = true;
+		FSimulationOutputData Output;
+		Simulation->SimulationTick(Step, StepInput, Output);
+		return Output;
+	};
+
+	const FSimulationInputData NormalInput;
+	const FSimulationOutputData NormalOutput = RunPhysicsTick(1, NormalInput);
+	TestTrue(TEXT("普通物理步在非 GT 上下文正常运行"), NormalOutput.IsValid());
+
+	FSimulationInputData SceneInput;
+	SceneInput.InputCmd.InputCollection.FindOrAddMutableDataByType<FContextualScenePrediction>().RequestId = 1;
+	const FSimulationOutputData SceneOutput = RunPhysicsTick(2, SceneInput);
+	TestTrue(TEXT("场景锁物理步在非 GT 上下文正常运行"), SceneOutput.IsValid());
+
+	// 核验 PT 期间 LocalSimInput 未被物理线程篡改
+	const FMoverDataCollection& LocalSimInputAfter = Simulation->GetLocalSimInput();
+	const auto* EffectsAfter = LocalSimInputAfter.FindDataByType<FChaosNetInstantMovementEffectsQueue>();
+	const auto* MovesAfter = LocalSimInputAfter.FindDataByType<FChaosNetLayeredMovesQueue>();
+	const auto* MoveInstancesAfter = LocalSimInputAfter.FindDataByType<FChaosNetLayeredMoveInstancesQueue>();
+	TestTrue(TEXT("物理线程不得修改 LocalSimInput 即时效果队列"), EffectsAfter && EffectsAfter->Effects.Num() == 1);
+	TestTrue(TEXT("物理线程不得修改 LocalSimInput 分层移动队列"), MovesAfter && MovesAfter->Moves.Num() == 1);
+	TestTrue(TEXT("物理线程不得删除 LocalSimInput 实例化分层移动队列"), MoveInstancesAfter && MoveInstancesAfter->Moves.Num() == 1);
+
+	Simulation->Deinit();
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FWallDragPairCollisionIgnoreGameThreadTest,
+	"YanGame.Mover.WallDrag.PairCollisionIgnoreGameThread",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FWallDragPairCollisionIgnoreGameThreadTest::RunTest(const FString& Parameters)
+{
+	WallDragMoverTestHelper::FScopedTestWorld WorldA(TEXT("WallDragPairIgnoreWorldA"));
+	WallDragMoverTestHelper::FScopedTestWorld WorldB(TEXT("WallDragPairIgnoreWorldB"));
+	if (!TestNotNull(TEXT("创建世界 A"), WorldA.World) || !TestNotNull(TEXT("创建世界 B"), WorldB.World))
+	{
+		return false;
+	}
+
+	struct FTestBackendActor
+	{
+		AActor* Actor = nullptr;
+		UMoverComponent* Mover = nullptr;
+		UYanChaosMoverBackend* Backend = nullptr;
+	};
+
+	auto CreateBackendActor = [&](UWorld* TargetWorld)
+	{
+		FTestBackendActor Entry;
+		FActorSpawnParameters SpawnParams;
+		SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		Entry.Actor = TargetWorld->SpawnActor<AActor>(AActor::StaticClass(), FVector::ZeroVector, FRotator::ZeroRotator, SpawnParams);
+		Entry.Mover = NewObject<UMoverComponent>(Entry.Actor);
+		Entry.Backend = NewObject<UYanChaosMoverBackend>(Entry.Actor);
+		Entry.Backend->SetMoverComponent(Entry.Mover);
+		Entry.Backend->InitializeBackend();
+		Entry.Backend->StartBackend();
+		return Entry;
+	};
+
+	FTestBackendActor Attacker = CreateBackendActor(WorldA.World);
+	FTestBackendActor Victim = CreateBackendActor(WorldA.World);
+	FTestBackendActor Bystander = CreateBackendActor(WorldA.World);
+	FTestBackendActor OtherWorldVictim = CreateBackendActor(WorldB.World);
+
+	auto PublishPairState = [](FTestBackendActor& Entry, const uint64 SessionId, const bool bIsAttacker, const double SimTimeMs)
+	{
+		FMoverTimeStep TimeStep;
+		TimeStep.ServerFrame = 1;
+		TimeStep.BaseSimTimeMs = SimTimeMs;
+		TimeStep.StepMs = 16.0f;
+
+		UE::ChaosMover::FSimulationOutputData Output;
+		Output.bIsValid = true;
+		Output.SyncState.SyncStateCollection.FindOrAddMutableDataByType<FMoverDefaultSyncState>();
+		if (SessionId != 0)
+		{
+			FWallDragPairContactState& Contact = Output.SyncState.SyncStateCollection.FindOrAddMutableDataByType<FWallDragPairContactState>();
+			Contact.SessionId = SessionId;
+			Contact.bIsAttacker = bIsAttacker;
+			Contact.bHasRole = true;
+		}
+		Entry.Backend->ConsumeOutputData(TimeStep, Output);
+	};
+
+	auto ResetBaseQueryParams = [](FTestBackendActor& Entry)
+	{
+		auto& SimInputs = Entry.Backend->GetSimulation()->GetLocalSimInput_Mutable().FindOrAddMutableDataByType<FChaosMoverSimulationDefaultInputs>();
+		SimInputs.CollisionQueryParams = FCollisionQueryParams(SCENE_QUERY_STAT(WallDragPairIgnoreBase), false, Entry.Actor);
+	};
+
+	PublishPairState(Attacker, 7, true, 100.0);
+	PublishPairState(Victim, 7, false, 100.0);
+	PublishPairState(Bystander, 9, false, 100.0);
+	PublishPairState(OtherWorldVictim, 7, false, 100.0);
+
+	ResetBaseQueryParams(Attacker);
+	ResetBaseQueryParams(Victim);
+	ResetBaseQueryParams(Bystander);
+	ResetBaseQueryParams(OtherWorldVictim);
+
+	Attacker.Backend->SyncPairCollisionIgnoreToLocalSimInput(100.0);
+	Victim.Backend->SyncPairCollisionIgnoreToLocalSimInput(100.0);
+	Bystander.Backend->SyncPairCollisionIgnoreToLocalSimInput(100.0);
+
+	const auto& AttackerIgnored = Attacker.Backend->GetSimulation()->GetLocalSimInput()
+		.FindDataByType<FChaosMoverSimulationDefaultInputs>()->CollisionQueryParams.GetIgnoredSourceObjects();
+	const auto& VictimIgnored = Victim.Backend->GetSimulation()->GetLocalSimInput()
+		.FindDataByType<FChaosMoverSimulationDefaultInputs>()->CollisionQueryParams.GetIgnoredSourceObjects();
+	const auto& BystanderIgnored = Bystander.Backend->GetSimulation()->GetLocalSimInput()
+		.FindDataByType<FChaosMoverSimulationDefaultInputs>()->CollisionQueryParams.GetIgnoredSourceObjects();
+
+	TestTrue(TEXT("攻方忽略同会话守方 Actor"), AttackerIgnored.Contains(Victim.Actor->GetUniqueID()));
+	TestFalse(TEXT("攻方不忽略不同会话的第三方 Actor"), AttackerIgnored.Contains(Bystander.Actor->GetUniqueID()));
+	TestFalse(TEXT("攻方不忽略跨世界的同会话 Actor"), AttackerIgnored.Contains(OtherWorldVictim.Actor->GetUniqueID()));
+	TestTrue(TEXT("守方忽略同会话攻方 Actor"), VictimIgnored.Contains(Attacker.Actor->GetUniqueID()));
+	TestFalse(TEXT("第三方不忽略攻方 Actor"), BystanderIgnored.Contains(Attacker.Actor->GetUniqueID()));
+
+	// 会话结束后，新帧重建基础查询参数不应再包含旧配对对象
+	PublishPairState(Attacker, 0, false, 200.0);
+	PublishPairState(Victim, 0, false, 200.0);
+	ResetBaseQueryParams(Attacker);
+	ResetBaseQueryParams(Victim);
+	Attacker.Backend->SyncPairCollisionIgnoreToLocalSimInput(200.0);
+	Victim.Backend->SyncPairCollisionIgnoreToLocalSimInput(200.0);
+
+	const auto& AttackerIgnoredAfter = Attacker.Backend->GetSimulation()->GetLocalSimInput()
+		.FindDataByType<FChaosMoverSimulationDefaultInputs>()->CollisionQueryParams.GetIgnoredSourceObjects();
+	const auto& VictimIgnoredAfter = Victim.Backend->GetSimulation()->GetLocalSimInput()
+		.FindDataByType<FChaosMoverSimulationDefaultInputs>()->CollisionQueryParams.GetIgnoredSourceObjects();
+	TestFalse(TEXT("会话结束后攻方不再忽略守方"), AttackerIgnoredAfter.Contains(Victim.Actor->GetUniqueID()));
+	TestFalse(TEXT("会话结束后守方不再忽略攻方"), VictimIgnoredAfter.Contains(Attacker.Actor->GetUniqueID()));
+
+	Attacker.Backend->StopBackend(EEndPlayReason::EndPlayInEditor);
+	Victim.Backend->StopBackend(EEndPlayReason::EndPlayInEditor);
+	Bystander.Backend->StopBackend(EEndPlayReason::EndPlayInEditor);
+	OtherWorldVictim.Backend->StopBackend(EEndPlayReason::EndPlayInEditor);
+
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FSceneLockGameThreadLocalSimInputFilterTest,
+	"YanGame.Mover.SceneLock.GameThreadLocalSimInputFilter",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FSceneLockGameThreadLocalSimInputFilterTest::RunTest(const FString& Parameters)
+{
+	// 1. 纯过滤函数验证
+	{
+		FMoverDataCollection LocalInputs;
+		auto& Effects = LocalInputs.FindOrAddMutableDataByType<FChaosNetInstantMovementEffectsQueue>();
+
+		FChaosNetInstantMovementEffect AlignEntry;
+		AlignEntry.Effect.InitializeAs<FContextualSceneAlignmentEffect>();
+		AlignEntry.Effect.GetMutable<FContextualSceneAlignmentEffect>().DurationMs = 500.0f;
+		Effects.Effects.Add(MoveTemp(AlignEntry));
+
+		FChaosNetInstantMovementEffect PairContactEntry;
+		PairContactEntry.Effect.InitializeAs<FWallDragPairContactEffect>();
+		Effects.Effects.Add(MoveTemp(PairContactEntry));
+
+		FChaosNetInstantMovementEffect DisallowedEffect;
+		DisallowedEffect.Effect.InitializeAs<FYanNoLandingEffect>();
+		Effects.Effects.Add(MoveTemp(DisallowedEffect));
+
+		auto& Moves = LocalInputs.FindOrAddMutableDataByType<FChaosNetLayeredMovesQueue>();
+		FChaosNetLayeredMove MontageMove;
+		MontageMove.Move.InitializeAs<FLayeredMove_AnimRootMotion>();
+		Moves.Moves.Add(MoveTemp(MontageMove));
+
+		FChaosNetLayeredMove DisallowedMove;
+		DisallowedMove.Move.InitializeAs<FYanLayeredMove_BlinkTo>();
+		Moves.Moves.Add(MoveTemp(DisallowedMove));
+
+		auto& MoveInstances = LocalInputs.FindOrAddMutableDataByType<FChaosNetLayeredMoveInstancesQueue>();
+		FChaosNetLayeredMoveInstance InstanceEntry;
+		InstanceEntry.Move = MakeShared<FLayeredMoveInstance>();
+		MoveInstances.Moves.Add(MoveTemp(InstanceEntry));
+
+		UYanChaosMoverSimulation::FilterLocalSimInputForScene(LocalInputs);
+
+		TestEqual(TEXT("即时效果仅保留场景对齐与允许的结束控制效果"), Effects.Effects.Num(), 2);
+		TestEqual(TEXT("分层移动仅保留带蒙太奇根运动标签的条目"), Moves.Moves.Num(), 1);
+		if (Moves.Moves.Num() == 1)
+		{
+			TestEqual(TEXT("保留的分层移动为蒙太奇根运动"), Moves.Moves[0].Move.GetScriptStruct(), static_cast<const UScriptStruct*>(FLayeredMove_AnimRootMotion::StaticStruct()));
+		}
+		TestEqual(TEXT("实例化分层移动队列在场景锁下被清空"), MoveInstances.Moves.Num(), 0);
+	}
+
+	// 2. Backend GT 触发条件验证：未锁保留，场景锁定后过滤
+	{
+		WallDragMoverTestHelper::FScopedTestWorld TestWorld(TEXT("SceneLockFilterWorld"));
+		if (!TestNotNull(TEXT("创建场景锁测试世界"), TestWorld.World))
+		{
+			return false;
+		}
+
+		FActorSpawnParameters SpawnParams;
+		SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		AActor* Actor = TestWorld.World->SpawnActor<AActor>(AActor::StaticClass(), FVector::ZeroVector, FRotator::ZeroRotator, SpawnParams);
+		UMoverComponent* Mover = NewObject<UMoverComponent>(Actor);
+		UYanChaosMoverBackend* Backend = NewObject<UYanChaosMoverBackend>(Actor);
+		Backend->SetMoverComponent(Mover);
+		Backend->InitializeBackend();
+		Backend->StartBackend();
+
+		auto SeedDisallowedLocalQueues = [&]()
+		{
+			FMoverDataCollection& LocalInputs = Backend->GetSimulation()->GetLocalSimInput_Mutable();
+			auto& Effects = LocalInputs.FindOrAddMutableDataByType<FChaosNetInstantMovementEffectsQueue>();
+			Effects.Effects.Reset();
+			FChaosNetInstantMovementEffect DisallowedEffect;
+			DisallowedEffect.Effect.InitializeAs<FYanNoLandingEffect>();
+			Effects.Effects.Add(MoveTemp(DisallowedEffect));
+
+			auto& Moves = LocalInputs.FindOrAddMutableDataByType<FChaosNetLayeredMovesQueue>();
+			Moves.Moves.Reset();
+			FChaosNetLayeredMove DisallowedMove;
+			DisallowedMove.Move.InitializeAs<FYanLayeredMove_BlinkTo>();
+			Moves.Moves.Add(MoveTemp(DisallowedMove));
+		};
+
+		FMoverTimeStep TimeStep;
+		TimeStep.ServerFrame = 1;
+		TimeStep.BaseSimTimeMs = 100.0;
+		TimeStep.StepMs = 16.0f;
+		UE::ChaosMover::FSimulationInputData EmptyInput;
+
+		SeedDisallowedLocalQueues();
+		Backend->FilterSceneLocalSimInput(TimeStep, EmptyInput);
+		TestEqual(TEXT("未处场景锁时保留 LocalSimInput 即时效果"),
+			Backend->GetSimulation()->GetLocalSimInput().FindDataByType<FChaosNetInstantMovementEffectsQueue>()->Effects.Num(), 1);
+		TestEqual(TEXT("未处场景锁时保留 LocalSimInput 分层移动"),
+			Backend->GetSimulation()->GetLocalSimInput().FindDataByType<FChaosNetLayeredMovesQueue>()->Moves.Num(), 1);
+
+		// 消费场景锁定状态后再次过滤
+		UE::ChaosMover::FSimulationOutputData LockedOutput;
+		LockedOutput.bIsValid = true;
+		LockedOutput.SyncState.MovementMode = UContextualSceneMovementMode::ModeName;
+		auto& SceneState = LockedOutput.SyncState.SyncStateCollection.FindOrAddMutableDataByType<FContextualSceneMovementState>();
+		SceneState.SceneId = 11;
+		SceneState.ReleaseTimeMs = 1000.0;
+		Backend->ConsumeOutputData(TimeStep, LockedOutput);
+
+		Backend->FilterSceneLocalSimInput(TimeStep, EmptyInput);
+		TestEqual(TEXT("场景锁激活后 GT 过滤掉非允许即时效果"),
+			Backend->GetSimulation()->GetLocalSimInput().FindDataByType<FChaosNetInstantMovementEffectsQueue>()->Effects.Num(), 0);
+		TestEqual(TEXT("场景锁激活后 GT 过滤掉非蒙太奇分层移动"),
+			Backend->GetSimulation()->GetLocalSimInput().FindDataByType<FChaosNetLayeredMovesQueue>()->Moves.Num(), 0);
+
+		Backend->StopBackend(EEndPlayReason::EndPlayInEditor);
+	}
 
 	return !HasAnyErrors();
 }

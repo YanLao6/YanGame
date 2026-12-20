@@ -152,6 +152,7 @@ If an item is uncertain, `Read` the relevant declaration or a narrow range aroun
 7. When a protected UE hook is deliberately the unit under test, prefer a source-only Automation test and widen access narrowly with `#define protected public` around only the tested header include. Do not escalate to maps, PIE, Functional Tests, Blueprint tests, or Gauntlet unless the behavior truly needs them.
 8. `lint_files` weak warnings about that narrow `#define protected public` shim are acceptable when the protected hook is the API under test. Do not rewrite the test into an indirect path that stops exercising the hook just to silence them.
 9. For a domain-specific test pattern, read the matching reference only when needed; keep the core workflow focused on the requested behavior, real API, required state, and observable boundaries.
+10. Never attach `EAutomationTestFlags::SmokeFilter` to tests that call `UWorld::CreateWorld` or depend on `GEngine`/engine subsystems: smoke tests execute automatically during `FEngineLoop::FinalizePreInit` while `GEngine` is still null, crashing editor/commandlet startup on `UWorld::InitializeNewWorld`. Use `EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter` (or `EngineFilter`) instead.
 
 ## References
 

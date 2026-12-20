@@ -109,6 +109,10 @@ struct FCameraShotRequest
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan|Camera")
 	FGameplayTag ShotTag;
 
+	/** 可选导演机位锚点 Actor；留空时以镜头所属角色为锚点，双人特写时可统一锚定攻方实现攻守同机位演出。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan|Camera")
+	TObjectPtr<AActor> AnchorActor = nullptr;
+
 	/** 可选聚焦目标 Actor（如处决对象、锁敌对手、击杀者）。 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan|Camera")
 	TObjectPtr<AActor> FocusTarget = nullptr;
@@ -159,6 +163,10 @@ struct FCameraShotEntry : public FFastArraySerializerItem
 	/** 仲裁优先级，数值越大越优先。 */
 	UPROPERTY(BlueprintReadOnly, Category = "Yan|Camera")
 	int32 Priority = 0;
+
+	/** 可选导演机位锚点 Actor。 */
+	UPROPERTY(BlueprintReadOnly, Category = "Yan|Camera")
+	TWeakObjectPtr<AActor> AnchorActor;
 
 	/** 可选聚焦目标 Actor。 */
 	UPROPERTY(BlueprintReadOnly, Category = "Yan|Camera")

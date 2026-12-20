@@ -10,6 +10,7 @@
 #include "MotionWarpingComponent.h"
 #include "MoverComponent.h"
 #include "MoverLayeredMove/YanWallGrindMove.h"
+#include "MoverMode/WallDrag/WallDragCarryTypes.h"
 #include "MoverTypes.h"
 #include "Net/UnrealNetwork.h"
 #include "TimerManager.h"
@@ -110,6 +111,7 @@ void UMoverContextualAnimSceneActorComponent::GetLifetimeReplicatedProps(TArray<
 	DOREPLIFETIME(UMoverContextualAnimSceneActorComponent, ReplicatedAlignedSceneId);
 	DOREPLIFETIME(UMoverContextualAnimSceneActorComponent, ReplicatedExternalTrajectorySceneId);
 	DOREPLIFETIME(UMoverContextualAnimSceneActorComponent, ReplicatedWallGrindSessionId);
+	DOREPLIFETIME(UMoverContextualAnimSceneActorComponent, ReplicatedExternalTrajectorySource);
 }
 
 FName UMoverContextualAnimSceneActorComponent::GetMovementModeNameForScene(const UContextualAnimSceneAsset* InSceneAsset, const FName Role) const
@@ -193,7 +195,7 @@ bool UMoverContextualAnimSceneActorComponent::IsAlignedForScene(const uint32 Sce
 	return UE::YanMover::ContextualScene::IsAlignedToScene(SceneMover.Get(), SceneId);
 }
 
-bool UMoverContextualAnimSceneActorComponent::IsExternalTrajectoryActiveForSession(const uint32 WallGrindSessionId) const
+bool UMoverContextualAnimSceneActorComponent::IsExternalTrajectoryActiveForSession(const uint32 ExternalSessionId, const EContextualSceneExternalTrajectorySource TrajectorySource) const
 {
 	const UMoverComponent* Mover = SceneMover.Get();
 	if (!IsValid(Mover))
@@ -206,19 +208,34 @@ bool UMoverContextualAnimSceneActorComponent::IsExternalTrajectoryActiveForSessi
 		return false;
 	}
 
-	if (WallGrindSessionId == 0)
+	if (TrajectorySource == EContextualSceneExternalTrajectorySource::WallDragCarry)
+	{
+		const FMoverSyncState& SyncState = Mover->GetSyncState();
+		const double SimTimeMs = Mover->GetLastTimeStep().BaseSimTimeMs;
+		const FWallDragCarrySyncState* CarryState = SyncState.SyncStateCollection.FindDataByType<FWallDragCarrySyncState>();
+		if (ExternalSessionId == 0)
+		{
+			return Mover->HasGameplayTag(Mover_IsWallDragCarrying, true)
+				|| (CarryState != nullptr && CarryState->IsActive(SimTimeMs));
+		}
+		return CarryState != nullptr
+			&& static_cast<uint32>(CarryState->SessionId) == ExternalSessionId
+			&& CarryState->IsActive(SimTimeMs);
+	}
+
+	if (ExternalSessionId == 0)
 	{
 		return Mover->HasGameplayTag(Mover_IsWallGrinding, true);
 	}
 
-	return Mover->GetSyncState().LayeredMoves.GetActiveMoves().ContainsByPredicate([WallGrindSessionId](const TSharedPtr<FLayeredMoveBase>& Move)
+	return Mover->GetSyncState().LayeredMoves.GetActiveMoves().ContainsByPredicate([ExternalSessionId](const TSharedPtr<FLayeredMoveBase>& Move)
 	{
 		if (!Move || Move->GetScriptStruct() != FYanLayeredMove_WallGrind::StaticStruct())
 		{
 			return false;
 		}
 		const FYanLayeredMove_WallGrind& GrindMove = static_cast<const FYanLayeredMove_WallGrind&>(*Move);
-		return static_cast<uint32>(GrindMove.SessionId) == WallGrindSessionId && !GrindMove.bSessionEnded;
+		return static_cast<uint32>(GrindMove.SessionId) == ExternalSessionId && !GrindMove.bSessionEnded;
 	});
 }
 
@@ -241,6 +258,7 @@ bool UMoverContextualAnimSceneActorComponent::StartPreparedContextualAnimScene(c
 
 	ReplicatedExternalTrajectorySceneId = 0;
 	ReplicatedWallGrindSessionId        = 0;
+	ReplicatedExternalTrajectorySource  = EContextualSceneExternalTrajectorySource::WallGrind;
 	ReplicatedAlignedSceneId            = static_cast<uint8>(SceneId);
 	if (StartContextualAnimScene(InBindings))
 	{
@@ -253,7 +271,7 @@ bool UMoverContextualAnimSceneActorComponent::StartPreparedContextualAnimScene(c
 	return false;
 }
 
-bool UMoverContextualAnimSceneActorComponent::StartExternalTrajectoryContextualAnimScene(const FContextualAnimSceneBindings& InBindings, const uint64 WallGrindSessionId)
+bool UMoverContextualAnimSceneActorComponent::StartExternalTrajectoryContextualAnimScene(const FContextualAnimSceneBindings& InBindings, const uint64 ExternalSessionId, const EContextualSceneExternalTrajectorySource TrajectorySource)
 {
 	const AActor* OwnerActor = GetOwner();
 	if (!IsValid(OwnerActor) || !OwnerActor->HasAuthority() || !InBindings.IsValid())
@@ -269,15 +287,16 @@ bool UMoverContextualAnimSceneActorComponent::StartExternalTrajectoryContextualA
 			Comp->bExternalTrajectorySceneActive      = true;
 			Comp->ReplicatedAlignedSceneId            = 0;
 			Comp->ReplicatedExternalTrajectorySceneId = static_cast<uint8>(SceneId);
-			Comp->ReplicatedWallGrindSessionId        = static_cast<uint32>(WallGrindSessionId);
+			Comp->ReplicatedWallGrindSessionId        = static_cast<uint32>(ExternalSessionId);
+			Comp->ReplicatedExternalTrajectorySource  = TrajectorySource;
 		}
 	}
 
 	if (StartContextualAnimScene(InBindings))
 	{
 		UE_LOGF(LogContextualAnim, Verbose,
-			"UMoverContextualAnimSceneActorComponent::StartExternalTrajectoryContextualAnimScene started. Actor=%ls SceneId=%u WallGrindSessionId=%llu",
-			*GetNameSafe(OwnerActor), SceneId, WallGrindSessionId);
+			"UMoverContextualAnimSceneActorComponent::StartExternalTrajectoryContextualAnimScene started. Actor=%ls SceneId=%u ExternalSessionId=%llu Source=%d",
+			*GetNameSafe(OwnerActor), SceneId, ExternalSessionId, static_cast<int32>(TrajectorySource));
 		return true;
 	}
 
@@ -288,12 +307,13 @@ bool UMoverContextualAnimSceneActorComponent::StartExternalTrajectoryContextualA
 			Comp->bExternalTrajectorySceneActive      = false;
 			Comp->ReplicatedExternalTrajectorySceneId = 0;
 			Comp->ReplicatedWallGrindSessionId        = 0;
+			Comp->ReplicatedExternalTrajectorySource  = EContextualSceneExternalTrajectorySource::WallGrind;
 		}
 	}
 
 	UE_LOGF(LogContextualAnim, Warning,
-		"UMoverContextualAnimSceneActorComponent::StartExternalTrajectoryContextualAnimScene failed. Actor=%ls SceneId=%u WallGrindSessionId=%llu",
-		*GetNameSafe(OwnerActor), SceneId, WallGrindSessionId);
+		"UMoverContextualAnimSceneActorComponent::StartExternalTrajectoryContextualAnimScene failed. Actor=%ls SceneId=%u ExternalSessionId=%llu Source=%d",
+		*GetNameSafe(OwnerActor), SceneId, ExternalSessionId, static_cast<int32>(TrajectorySource));
 	return false;
 }
 
@@ -375,7 +395,7 @@ void UMoverContextualAnimSceneActorComponent::TryPlayReplicatedScene()
 	{
 		const auto* Component = Cast<ThisClass>(Binding.GetSceneActorComponent());
 		const bool bParticipantReady = Component && (bIsExternalTrajectory
-			? Component->IsExternalTrajectoryActiveForSession(ReplicatedWallGrindSessionId)
+			? Component->IsExternalTrajectoryActiveForSession(ReplicatedWallGrindSessionId, ReplicatedExternalTrajectorySource)
 			: Component->IsAlignedForScene(SceneId));
 
 		if (!bParticipantReady)
@@ -673,6 +693,7 @@ void UMoverContextualAnimSceneActorComponent::OnLeaveScene(const FContextualAnim
 		{
 			ReplicatedExternalTrajectorySceneId = 0;
 			ReplicatedWallGrindSessionId        = 0;
+			ReplicatedExternalTrajectorySource  = EContextualSceneExternalTrajectorySource::WallGrind;
 			bClearedReplicatedState = true;
 		}
 		if (bClearedReplicatedState)

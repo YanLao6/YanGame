@@ -835,14 +835,29 @@ void UWallGrindAuthorityComponent::EndPair(const EWallGrindEndReason Reason)
 	Current->bEnding = true;
 	Current->EndReason = Reason;
 
-	if (const UMoverComponent* Attacker = AttackerMover.Get(); IsValid(Attacker) && Current->bStarted)
+	if (const UMoverComponent* Attacker = AttackerMover.Get(); IsValid(Attacker))
 	{
-		const double ElapsedSec = (Reason == EWallGrindEndReason::CompletedPath
-			|| Reason == EWallGrindEndReason::SpeedExhausted
-			|| Reason == EWallGrindEndReason::DurationExpired)
-			? Current->ReferenceMove.ComputeEffectiveDurationSeconds()
-			: ComputeGrindElapsedSeconds(Current->ReferenceMove, *Attacker);
-		RefreshEndSnapshot(*Current, ElapsedSec);
+		if (Current->bStarted)
+		{
+			const double ElapsedSec = (Reason == EWallGrindEndReason::CompletedPath
+				|| Reason == EWallGrindEndReason::SpeedExhausted
+				|| Reason == EWallGrindEndReason::DurationExpired)
+				? Current->ReferenceMove.ComputeEffectiveDurationSeconds()
+				: ComputeGrindElapsedSeconds(Current->ReferenceMove, *Attacker);
+			RefreshEndSnapshot(*Current, ElapsedSec);
+		}
+		else if (Reason == EWallGrindEndReason::ReleasedByAttacker)
+		{
+			RefreshEndSnapshot(*Current, 0.0);
+		}
+	}
+
+	// 攻方主动提前松键时并非抵达路径尽头，清除预采样末端边界标记以避免误触发墙底转地。
+	if (Reason == EWallGrindEndReason::ReleasedByAttacker)
+	{
+		Current->EndSnapshot.bPathEndedAtGroundTransition = false;
+		Current->EndSnapshot.bPathEndedAtGap = false;
+		Current->EndSnapshot.bPathEndedAtObstacle = false;
 	}
 
 	const bool bAttackerActive = HasPairMove(AttackerMover.Get(), Current->Id);

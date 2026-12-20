@@ -1,7 +1,6 @@
 #pragma once
 
 #include "ChaosMover/ChaosMoverSimulation.h"
-#include "CollisionQueryParams.h"
 #include "MoverMode/WallDrag/WallDragCarryTypes.h"
 
 #include "YanChaosMoverSimulation.generated.h"
@@ -70,6 +69,12 @@ public:
 	/** 从同步状态及活跃分层移动中解析当前生效的按墙摩擦配对接触禁用状态。 */
 	static UE_API FWallDragPairContactState ResolveActivePairContactState(const FMoverSyncState& SyncState, double CurrentSimTimeMs);
 
+	/** 判断当前同步状态与输入集合是否处于场景锁，需屏蔽常规移动输入与本地队列。 */
+	static UE_API bool ShouldFilterSceneInputs(const FMoverSyncState& State, const FMoverTimeStep& TimeStep, const FMoverDataCollection& InputCollection, bool bRemoteInput, const FMoverDataCollection* LocalInputs = nullptr);
+
+	/** 按场景锁规则过滤本地仿真输入队列，仅保留场景对齐、结束控制及蒙太奇根运动。 */
+	static UE_API void FilterLocalSimInputForScene(FMoverDataCollection& LocalInputs);
+
 	/** 将分层移动同步激活到当前步起始状态，使同帧后续 Transition 的 HasGameplayTag 立即生效。 */
 	UE_API void ActivateImmediateLayeredMoveForCurrentTick(const TSharedPtr<FLayeredMoveBase>& Move, const FMoverTimeStep& TimeStep);
 
@@ -91,16 +96,13 @@ protected:
 	const FMoverSyncState* GetActiveStepEndSyncState() const { return ActiveStepEndData ? &ActiveStepEndData->SyncState : nullptr; }
 
 private:
+	// 仅在物理线程单线程接触修改阶段调用，用于查找同会话禁用接触的配对仿真。
 	void CollectDisabledPartnerSimulations(double CurrentSimTimeMs, TArray<const UYanChaosMoverSimulation*, TInlineAllocator<4>>& OutPartners) const;
-	void SyncPairCollisionIgnoreQueryParams(double CurrentSimTimeMs);
 
 	TSharedPtr<const FYanWorldTriggerRegistry> WorldTriggerRegistry;
 	TSharedPtr<FYanMoverAbilityAuth>           AbilityAuth;
 	FMoverDataCollection StepRawInputs;
 	FMoverTickEndData* ActiveStepEndData = nullptr;
-	TOptional<FCollisionQueryParams> CachedBaseCollisionQueryParams;
-	TArray<uint32, TInlineAllocator<4>> InjectedIgnoredPartnerActorIds;
-	uint32 OwnerActorId = 0;
 	bool bEnforceAbilityAuth = false;
 	bool bSceneAlignmentQueued = false;
 };

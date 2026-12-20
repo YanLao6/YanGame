@@ -29,6 +29,9 @@ enum class EWallGrindEndReason : uint8
 	/** 达到配置的最大摩擦时长上限。 */
 	DurationExpired,
 
+	/** 攻方在按面摩擦期间主动松开技能键提前终止并转入甩飞。 */
+	ReleasedByAttacker,
+
 	/** 由权威端主动关闭或外部业务请求终止。 */
 	CancelledByAuthority,
 

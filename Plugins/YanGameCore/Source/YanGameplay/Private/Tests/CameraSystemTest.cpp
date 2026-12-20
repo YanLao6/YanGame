@@ -698,6 +698,69 @@ bool FCameraAuthoringResponsiveDampingTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("FreeCamera Rig 包含位置阻尼"), bFoundFreePosDamp);
 	TestTrue(TEXT("FreeCamera Rig 包含旋转阻尼"), bFoundFreeRotDamp);
 
+	// 校验导演定向特写 Rig：包含 UDirectedShotCameraNode 且不包含读取玩家鼠标输入的 UResolvedViewRotationCameraNode
+	UCameraRigAsset* DirectedRig = NewObject<UCameraRigAsset>(GetTransientPackage());
+	TestTrue(TEXT("ConfigureDirectedShotRig 成功"),
+		UCameraAssetAuthoringLibrary::ConfigureDirectedShotRig(
+			DirectedRig,
+			FVector(155.0, -85.0, 18.0),
+			FVector(0.0, 0.0, 42.0),
+			0.30f,
+			-8.0f,
+			true,
+			55.0f));
+
+	UArrayCameraNode* DirectedRoot = Cast<UArrayCameraNode>(DirectedRig->RootNode);
+	TestNotNull(TEXT("DirectedRoot 为 ArrayCameraNode"), DirectedRoot);
+	bool bFoundDirectedNode = false;
+	bool bFoundPlayerInputNode = false;
+	if (DirectedRoot)
+	{
+		for (UCameraNode* Child : DirectedRoot->Children)
+		{
+			if (Cast<UDirectedShotCameraNode>(Child))
+			{
+				bFoundDirectedNode = true;
+			}
+			if (Cast<UResolvedViewRotationCameraNode>(Child))
+			{
+				bFoundPlayerInputNode = true;
+			}
+		}
+	}
+	TestTrue(TEXT("DirectedShotRig 包含 UDirectedShotCameraNode"), bFoundDirectedNode);
+	TestFalse(TEXT("DirectedShotRig 不包含玩家输入旋转节点"), bFoundPlayerInputNode);
+
+	// 校验 ComputeDirectedPose 左右侧向镜像数学
+	const FVector AnchorLoc(0.0, 0.0, 100.0);
+	const FVector AnchorFwd(1.0, 0.0, 0.0);
+	const FVector LeftWallVictim(0.0, -41.4, 100.0);
+	const FVector RightWallVictim(0.0, 41.4, 100.0);
+
+	FVector CamLocLeft = FVector::ZeroVector;
+	FRotator CamRotLeft = FRotator::ZeroRotator;
+	FVector LookAtLeft = FVector::ZeroVector;
+	UDirectedShotCameraNode::ComputeDirectedPose(
+		AnchorLoc, AnchorFwd, &LeftWallVictim, -1.0f,
+		FVector(155.0, -85.0, 18.0), FVector(0.0, 0.0, 42.0),
+		0.30f, -8.0f, true,
+		CamLocLeft, CamRotLeft, LookAtLeft);
+
+	FVector CamLocRight = FVector::ZeroVector;
+	FRotator CamRotRight = FRotator::ZeroRotator;
+	FVector LookAtRight = FVector::ZeroVector;
+	UDirectedShotCameraNode::ComputeDirectedPose(
+		AnchorLoc, AnchorFwd, &RightWallVictim, 1.0f,
+		FVector(155.0, -85.0, 18.0), FVector(0.0, 0.0, 42.0),
+		0.30f, -8.0f, true,
+		CamLocRight, CamRotRight, LookAtRight);
+
+	TestTrue(TEXT("左墙特写机位位于攻方右侧开放空间 (+Y)"), CamLocLeft.Y > 80.0);
+	TestTrue(TEXT("右墙特写机位位于攻方左侧开放空间 (-Y)"), CamLocRight.Y < -80.0);
+	TestTrue(TEXT("左右墙特写机位 Y 轴精确对称"), FMath::IsNearlyEqual(CamLocLeft.Y, -CamLocRight.Y, 0.01));
+	TestTrue(TEXT("左右墙特写 Dutch Roll 精确反向"), FMath::IsNearlyEqual(CamRotLeft.Roll, -CamRotRight.Roll, 0.01));
+	TestTrue(TEXT("前方特写机位朝向回看角色 (-X 分量)"), CamRotLeft.Vector().X < -0.5);
+
 	return true;
 }
 #endif // WITH_EDITOR

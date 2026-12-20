@@ -21,8 +21,19 @@ enum class EContextualSceneDriveMode : uint8
 	/** 默认模式：由 CAS 切入场景 MovementMode 并提交 SimDriven RootMotion 驱动胶囊。 */
 	RootMotion,
 
-	/** 外源轨迹模式：由外部确定性 LayeredMove（如贴面摩擦）驱动胶囊，CAS 仅负责姿态同步与循环动画播放。 */
+	/** 外源轨迹模式：由外部确定性 LayeredMove 或自定义 Mover 模式驱动胶囊，CAS 仅负责姿态同步与循环动画播放。 */
 	ExternalTrajectory
+};
+
+/** 外源轨迹驱动 CAS 所依赖的底层物理运动状态来源。 */
+UENUM(BlueprintType)
+enum class EContextualSceneExternalTrajectorySource : uint8
+{
+	/** 贴面摩擦推进（FYanLayeredMove_WallGrind / Mover_IsWallGrinding）。 */
+	WallGrind,
+
+	/** 抓持飞行推进（FWallDragCarrySyncState / Mover_IsWallDragCarrying）。 */
+	WallDragCarry
 };
 
 /** 单个 ContextualAnimSceneAsset 下按 Role 映射 Mover MovementMode 的二维配置条目。 */
@@ -113,8 +124,8 @@ public:
 	/** 当前 Actor 的 Mover 仿真状态是否已确认落位到指定 SceneId。 */
 	UE_API bool IsAlignedForScene(uint32 SceneId) const;
 
-	/** 当前 Actor 的 Mover 仿真状态是否已激活指定会话的外源贴面轨迹移动。 */
-	UE_API bool IsExternalTrajectoryActiveForSession(uint32 WallGrindSessionId) const;
+	/** 当前 Actor 的 Mover 仿真状态是否已激活指定会话的外源轨迹运动（支持贴面摩擦与抓持飞行）。 */
+	UE_API bool IsExternalTrajectoryActiveForSession(uint32 ExternalSessionId, EContextualSceneExternalTrajectorySource TrajectorySource = EContextualSceneExternalTrajectorySource::WallGrind) const;
 
 	/** 权威端在所有参与方完成落位后启动 RootMotion 驱动的 CAS，并记录 ReplicatedAlignedSceneId 供客户端门控。 */
 	UE_API bool StartPreparedContextualAnimScene(const FContextualAnimSceneBindings& InBindings);
@@ -122,8 +133,8 @@ public:
 	/** 强制结束当前活跃场景：优先调用 EarlyOut 同步广播全员，若仍残留则回退到基类 LeaveScene 彻底清理。 */
 	UE_API void ForceLeaveActiveScene();
 
-	/** 权威端启动外源轨迹驱动（ExternalTrajectory）的 CAS，跳过场景落位与 RootMotion 接管，按 WallGrindSessionId 门控客户端起播。 */
-	UE_API bool StartExternalTrajectoryContextualAnimScene(const FContextualAnimSceneBindings& InBindings, uint64 WallGrindSessionId);
+	/** 权威端启动外源轨迹驱动（ExternalTrajectory）的 CAS，跳过场景落位与 RootMotion 接管，按 ExternalSessionId 与 TrajectorySource 门控客户端起播。 */
+	UE_API bool StartExternalTrajectoryContextualAnimScene(const FContextualAnimSceneBindings& InBindings, uint64 ExternalSessionId, EContextualSceneExternalTrajectorySource TrajectorySource = EContextualSceneExternalTrajectorySource::WallGrind);
 
 	/** CAS 到 Mover MovementMode 的二维映射数据资产。 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ContextualAnim|Mover")
@@ -157,9 +168,13 @@ private:
 	UPROPERTY(Transient, Replicated)
 	uint8 ReplicatedExternalTrajectorySceneId = 0;
 
-	// 外源轨迹模式对应的贴面推进会话低 32 位编号，供客户端确认本地仿真起滑后再起播动画。
+	// 外源轨迹模式对应的会话低 32 位编号，供客户端确认本地仿真激活后再起播动画。
 	UPROPERTY(Transient, Replicated)
 	uint32 ReplicatedWallGrindSessionId = 0;
+
+	// 外源轨迹模式对应的底层物理状态来源（贴面摩擦或抓持飞行）。
+	UPROPERTY(Transient, Replicated)
+	EContextualSceneExternalTrajectorySource ReplicatedExternalTrajectorySource = EContextualSceneExternalTrajectorySource::WallGrind;
 
 	TWeakObjectPtr<UMoverComponent> SceneMover;
 	FTimerHandle                    ReplicatedSceneWaitTimer;

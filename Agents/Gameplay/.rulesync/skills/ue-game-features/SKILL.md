@@ -510,6 +510,8 @@ void UMyModularComponent::HandleChangeInitState(UGameFrameworkComponentManager* 
 
 **把功能插件的 Experience 路径放进全局扫描：** 项目核心 Experience 可以放在项目级 AssetManager 配置；功能插件自己的扫描路径应在同名 `UGameFeatureData.PrimaryAssetTypesToScan`。先核对资产类型、基类、蓝图类标志和插件挂载路径，再验证 PrimaryAssetId 能否解析。
 
+**从核心插件（如 `YanGameCore`）反向引用 GameFeature 资产：** `AssetValidator_AssetReferenceRestrictions` 禁止核心插件内的资产（如 `/YanGameCore/Camera/DA_CameraCatalog_Default`、`CA_HeroCamera`）直接引用 `Plugins/GameFeatures/*` 下的资产（例如特性专属 `CameraRigAsset` 特写镜头）。为 GameFeature 技能添加专属运镜/镜头目录时，应在该 GameFeature 目录内复制并维护独立的 `DA_CameraCatalog_<Feature>` 与 `CA_HeroCamera_<Feature>`，再绑定到该特性的 Pawn 蓝图上，保持 `YanGameCore` 零反向依赖；修改后使用 `AssetToolset.ValidateAssets` 复核引用合规性。
+
 <a id="related-skills"></a>
 ## 相关技能
 

@@ -593,6 +593,70 @@ bool UCameraAssetAuthoringLibrary::ConfigureShotRig(
 #endif
 }
 
+bool UCameraAssetAuthoringLibrary::ConfigureDirectedShotRig(
+	UCameraRigAsset* CameraRig,
+	FVector          LocalCameraOffset,
+	FVector          LookAtOffset,
+	float            TargetBlendAlpha,
+	float            DutchRollDegrees,
+	bool             bMirrorLateralByShotScalar,
+	float            FieldOfView,
+	float            CollisionProbeRadius,
+	float            EnterBlendTime,
+	float            ExitBlendTime,
+	bool             bEnablePostProcess,
+	float            VignetteIntensity,
+	float            ChromaticAberration)
+{
+#if WITH_EDITOR
+	if (!CameraRig)
+	{
+		return false;
+	}
+
+	CameraRig->Modify();
+
+	UArrayCameraNode* RootArray = CreateRigChildObject<UArrayCameraNode>(CameraRig, TEXT("RootSequence"));
+
+	UDirectedShotCameraNode* DirectedNode = CreateRigChildObject<UDirectedShotCameraNode>(CameraRig, TEXT("DirectedShotPose"));
+	DirectedNode->LocalCameraOffset = LocalCameraOffset;
+	DirectedNode->LookAtOffset = LookAtOffset;
+	DirectedNode->TargetBlendAlpha = FMath::Clamp(TargetBlendAlpha, 0.0f, 1.0f);
+	DirectedNode->DutchRollDegrees = DutchRollDegrees;
+	DirectedNode->bMirrorLateralByShotScalar = bMirrorLateralByShotScalar;
+	DirectedNode->CollisionProbeRadius = FMath::Max(CollisionProbeRadius, 0.0f);
+	RootArray->Children.Add(DirectedNode);
+
+	UFieldOfViewCameraNode* FovNode = CreateRigChildObject<UFieldOfViewCameraNode>(CameraRig, TEXT("ShotFOV"));
+	FovNode->FieldOfView.Value = FieldOfView;
+	RootArray->Children.Add(FovNode);
+
+	if (bEnablePostProcess)
+	{
+		UPostProcessCameraNode* PPNode = CreateRigChildObject<UPostProcessCameraNode>(CameraRig, TEXT("ShotPostProcess"));
+		if (VignetteIntensity > 0.0f)
+		{
+			PPNode->PostProcessSettings.bOverride_VignetteIntensity = true;
+			PPNode->PostProcessSettings.VignetteIntensity = VignetteIntensity;
+		}
+		if (ChromaticAberration > 0.0f)
+		{
+			PPNode->PostProcessSettings.bOverride_SceneFringeIntensity = true;
+			PPNode->PostProcessSettings.SceneFringeIntensity = ChromaticAberration;
+		}
+		RootArray->Children.Add(PPNode);
+	}
+
+	CameraRig->RootNode = RootArray;
+	ApplySmoothTransitions(CameraRig, EnterBlendTime, ExitBlendTime);
+	CameraRig->BuildCameraRig();
+	CameraRig->MarkPackageDirty();
+	return true;
+#else
+	return false;
+#endif
+}
+
 bool UCameraAssetAuthoringLibrary::ConfigurePerlinShakeAsset(
 	UCameraShakeAsset* ShakeAsset,
 	float Duration,

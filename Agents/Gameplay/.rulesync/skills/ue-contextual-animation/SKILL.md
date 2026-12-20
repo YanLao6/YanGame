@@ -58,3 +58,11 @@ UContextualAnimSceneAsset
 1. UContextualAnimSceneActorComponent::JoinScene开始表演，这里主要做的事情就是播放动画，写入WarpTarget，改碰撞/移动状态。
 2. UContextualAnimSceneActorComponent::HandleTransitionSelf在同一场景下，切换到新的Section/AnimSet，去更换动画，重算WarpTarget。
 3. UContextualAnimSceneActorComponent::LeaveScene停止表演，停动画，清理WarpTarget，恢复移动/碰撞状态。
+
+## 编辑器批量制作镜像 CAS 资产注意事项
+
+1. **程序化创建 `UMirrorDataTable`**：不要通过 `UMirrorDataTableFactory` 调 `AssetTools.create_asset`（其 `ConfigureProperties()` 会弹出模态窗口阻塞脚本）；可直接以 `factory=None` 创建 `UMirrorDataTable` 资产，设置 `Skeleton`、`MirrorAxis`（`EAxis::X`）、`bMirrorRootMotion = true`，并通过 `DataTableFunctionLibrary.fill_data_table_from_json_string` 填入 `FMirrorTableRow`。
+2. **中线骨骼必须自映射**：`UMirrorDataTable::FillMirrorBoneIndexes` 只会镜像表中存在且 `bEnabled = true` 的骨骼。除所有左右配对骨骼（`*_l` ↔ `*_r`）外，**中线骨骼（`root`、`pelvis`、`spine_*`、`neck_*`、`head` 等）必须显式映射为自身（`Name == MirroredName`）**，否则 `MirrorModifier.on_apply` 不会镜像躯干与骨盆旋转，导致左右手臂朝向扭曲；应用镜像后建议用 `AnimPoseExtensions.get_anim_pose_at_time` 校验关键骨骼世界坐标 X 分量精确取反。
+3. **修改 CAS 轨道与 `MeshToScene` 后重算对齐数据**：`UContextualAnimSceneAsset::PreSave` 会自动调用 `PrecomputeData()` 重建 `AlignmentData` 与 `IKTargetData`；脚本修改 `Animation`/`SoftAnimation` 与 `MeshToScene`（镜像时将 `MeshToScene.Translation.X` 取反）后务必保存资产，使预计算对齐轨道同步刷新。
+4. **多 CAS 共享 Montage 时先独立复制**：多个 CAS 共享同一受击方 Montage（如循环与终结共用受击 Montage）时，若需调整其中一个 CAS 的 `RateScale` 或 `bEnableAutoBlendOut`，必须先复制出独立 Montage 资产再修改，避免污染另一阶段的循环动画。
+5. **Montage Slot 必须匹配项目 AnimBP（`FullBody` 而非 `DefaultSlot`）**：YanGame 角色通用动画蓝图 `ABP_Mannequin_Base` 仅包含 `FullBody`、`FullBodyMovement`、`UpperBody` 等命名槽位，**不存在 `DefaultSlot`**；若 CAS/技能 Montage 留在默认的 `DefaultSlot`，`FinishAsyncAnimLoad` 与 `Montage_Play` 均会静默成功但画面完全不播动作。制作或迁移 CAS 蒙太奇后务必核查全部轨的 `SlotAnimTracks[].SlotName == "FullBody"`。

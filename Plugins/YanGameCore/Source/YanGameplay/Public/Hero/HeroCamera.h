@@ -179,6 +179,76 @@ protected:
 	//~End UCameraNode Interface
 };
 
+/**
+ * 导演定向特写机位节点（Main 层独占运镜专用）。
+ *
+ * 完全覆盖玩家鼠标/控制器输入旋转，依据活跃 Main Shot 的 AnchorActor（默认镜头所属角色）、
+ * FocusTarget 与 ScalarParam（侧向镜像符号）在锚点水平坐标系中计算定向机位与 LookAt 朝向，
+ * 并内置防穿墙球体扫掠，适用于双人交互特写、终结演出与定格运镜。
+ */
+UCLASS(MinimalAPI, BlueprintType, meta = (CameraNodeCategories = "Transform"))
+class UDirectedShotCameraNode : public UCameraNode
+{
+	GENERATED_BODY()
+
+public:
+	/** 依据锚点位置、水平朝向、目标点与侧向符号计算无碰撞时的定向机位位置与朝向。 */
+	static UE_API void ComputeDirectedPose(
+		const FVector& AnchorLocation,
+		const FVector& AnchorForward,
+		const FVector* OptionalFocusLocation,
+		float          ShotScalarParam,
+		const FVector& InLocalCameraOffset,
+		const FVector& InLookAtOffset,
+		float          InTargetBlendAlpha,
+		float          InDutchRollDegrees,
+		bool           bInMirrorLateralByShotScalar,
+		FVector&       OutCameraLocation,
+		FRotator&      OutCameraRotation,
+		FVector&       OutLookAtPoint);
+
+	/** 相机相对锚点水平基（X=前、Y=右、Z=上）的局部机位偏移（cm）。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan|Camera")
+	FVector LocalCameraOffset = FVector(155.0, -85.0, 18.0);
+
+	/** 观察目标点相对锚点水平基的局部偏移（cm）。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan|Camera")
+	FVector LookAtOffset = FVector(0.0, 0.0, 42.0);
+
+	/** 观察目标在 AnchorActor 与 FocusTarget 之间的混合比例（0=仅锚点，1=仅聚焦目标）。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan|Camera", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float TargetBlendAlpha = 0.30f;
+
+	/** 戏剧化倾角（Roll，度）；开启侧向镜像时随 ScalarParam 同步翻转。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan|Camera", meta = (ClampMin = "-45.0", ClampMax = "45.0"))
+	float DutchRollDegrees = -8.0f;
+
+	/** 是否根据活跃 Main Shot 的 ScalarParam 正负号自动镜像侧向 Y 偏移与 Roll 倾角。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan|Camera")
+	bool bMirrorLateralByShotScalar = true;
+
+	/** 防穿墙球体扫掠半径（cm，<=0 关闭碰撞推挤）。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan|Camera", meta = (ClampMin = "0.0"))
+	float CollisionProbeRadius = 12.0f;
+
+	/** 防穿墙扫掠起点相对锚点的局部偏移（cm）。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan|Camera")
+	FVector SafeAnchorOffset = FVector(0.0, 0.0, 55.0);
+
+	/** 激活后机位位置跟随平滑速度（<=0 表示完全锁紧锚点）。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan|Camera", meta = (ClampMin = "0.0"))
+	float LocationInterpSpeed = 0.0f;
+
+	/** 激活后机位朝向跟随平滑速度（<=0 表示实时锁定目标）。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan|Camera", meta = (ClampMin = "0.0"))
+	float RotationInterpSpeed = 0.0f;
+
+protected:
+	//~Begin UCameraNode Interface
+	UE_API virtual FCameraNodeEvaluatorPtr OnBuildEvaluator(FCameraNodeEvaluatorBuilder& Builder) const override;
+	//~End UCameraNode Interface
+};
+
 /** 保持已有相机资产的 Blueprint 求值器类型及序列化字段。 */
 UCLASS(MinimalAPI, Blueprintable)
 class UCompatibleHeroCameraDirector : public UBlueprintCameraDirectorEvaluator

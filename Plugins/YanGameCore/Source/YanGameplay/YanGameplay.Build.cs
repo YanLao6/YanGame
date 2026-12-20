@@ -10,6 +10,8 @@ public class YanGameplay : ModuleRules
 			new string[]
 			{
 				"Core",
+				"CoreUObject",
+				"Engine",
 				"ModularGameplayExperiences",
 				"ModularGameplayActors",
 				"ModularGameplay",

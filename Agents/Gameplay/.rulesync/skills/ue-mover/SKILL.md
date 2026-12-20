@@ -423,6 +423,12 @@ static void MyStartFlyingJump(UMoverComponent& MoverComp)
 
 **信任黑板：** `UMoverBlackboard` 条目在回滚和模式更改时无效。始终处理 `TryGet` 返回 false，并且永远不要将值读取为与存储时不同的类型。
 
+**在 ChaosMover 物理线程修改 `LocalSimInput`：** 异步物理（`bTickPhysicsAsync=True`）下，`UChaosMoverSimulation::OnPreSimulationTick` / `OnSimulationTick` / `OnPostSimulationTick` / `OnModifyContacts` 均运行在 Chaos 物理工作线程（Physics Thread Context）。`GetLocalSimInput_Mutable()` 入口强制执行 `Chaos::EnsureIsInGameThreadContext()`，在物理线程调用会直接触发 Ensure；也**禁止**直接访问受保护成员 `LocalSimInput` 绕过检查进行原地修改（会与游戏线程 `UChaosMoverBackend::ProduceInputData()` 产生数据竞争并破坏回滚）。凡涉及修改 `LocalSimInput`（如注入 `CollisionQueryParams` 忽略对象、按场景锁过滤本地队列等），必须在游戏线程侧的 `UChaosMoverBackend::ProduceInputData()` 中完成；物理线程侧应统一使用只读访问器 `GetLocalSimInput()`。
+
+**在 `Chaos::PhysicsParallelFor` 并行仿真阶段跨 Simulation 读取 `CurrentState`：** `FAsyncCallback::OnPreSimulate_Internal()` 使用 `Chaos::PhysicsParallelFor` 并行调用所有角色的 `SimulationTick()`（含 `OnPreSimulationTick`）。此时遍历同 Solver 下的其他 `UChaosMoverSimulation` 读取 `OtherSim->CurrentState.SyncState` 会与其他工作线程写入 `CurrentState.SyncState` 发生数据竞争。跨角色同步状态聚合应放在单线程阶段：GT 侧在 `ProduceInputData()`（`OnInjectInputs_External` 单线程循环）汇总各自 `ConsumeOutputData()` 缓存的状态；PT 侧仅可在单线程循环的 `OnModifyContacts()`（`OnContactModification_Internal`）读取其他 Simulation 状态。
+
+**在单测中验证异步物理线程约束：** 仅构造 `Chaos::FPhysicsThreadContextScope(true)` 不会关闭 `IsInGameThreadContext()`（因为自动化测试运行在游戏线程）。要复现真实异步物理工作线程上下文并捕获 PT 误调 GT API 的 Ensure，必须同时叠加 `Chaos::FFrozenGameThreadContextScope` 与 `Chaos::FPhysicsThreadContextScope(true)`。
+
 <a id="related-skills"></a>
 ## 相关技能
 

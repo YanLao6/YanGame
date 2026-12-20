@@ -92,6 +92,22 @@ public:
 	                                    float            VignetteIntensity   = 0.0f,
 	                                    float            ChromaticAberration = 0.0f);
 
+	/** 配置并编译 Main 层导演定向特写 Rig（完全覆盖玩家鼠标输入，依据锚点与聚焦目标定位机位 + 防穿墙 + FOV + 可选后处理）。 */
+	UFUNCTION(BlueprintCallable, Category = "Yan|Camera|Authoring", meta = (DevelopmentOnly))
+	static UE_API bool ConfigureDirectedShotRig(UCameraRigAsset* CameraRig,
+	                                            FVector          LocalCameraOffset,
+	                                            FVector          LookAtOffset,
+	                                            float            TargetBlendAlpha            = 0.30f,
+	                                            float            DutchRollDegrees            = -8.0f,
+	                                            bool             bMirrorLateralByShotScalar  = true,
+	                                            float            FieldOfView                 = 55.0f,
+	                                            float            CollisionProbeRadius        = 12.0f,
+	                                            float            EnterBlendTime              = 0.08f,
+	                                            float            ExitBlendTime               = 0.15f,
+	                                            bool             bEnablePostProcess          = false,
+	                                            float            VignetteIntensity           = 0.0f,
+	                                            float            ChromaticAberration         = 0.0f);
+
 	/** 配置并编译 Perlin 噪声包络 CameraShake 资产（位置 + 旋转复合震动）。 */
 	UFUNCTION(BlueprintCallable, Category = "Yan|Camera|Authoring", meta = (DevelopmentOnly))
 	static UE_API bool ConfigurePerlinShakeAsset(UCameraShakeAsset* ShakeAsset,
