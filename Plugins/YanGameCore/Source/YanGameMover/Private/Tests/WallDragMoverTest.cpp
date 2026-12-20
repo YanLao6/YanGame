@@ -728,6 +728,39 @@ bool FWallDragCarriedSpeedFloorTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("守方追赶速度严格高于攻方 CarrySpeed 防止落后到攻方身后"), OutMove.LinearVelocity.X > 2800.0);
 	TestTrue(TEXT("守方追赶速度达到 CarrySpeed * 1.6 保底上限"), FMath::IsNearlyEqual(OutMove.LinearVelocity.X, 2800.0 * 1.6, 5.0));
 
+	// 同 Solver 实时耦合锚点计算：验证 Tick 先后顺序无关与精确前向/横向偏移
+	{
+		FWallDragCarryParams CoupledParams;
+		CoupledParams.CarrySpeed = 2800.0f;
+		CoupledParams.VictimForwardOffset = 76.0f;
+		CoupledParams.VictimLateralOffset = -7.0f;
+		CoupledParams.VictimVerticalOffset = 0.0f;
+		CoupledParams.VictimYawOffsetFromDirection = 180.0f;
+
+		constexpr float StepSec = 1.0f / 60.0f;
+		const FVector AttackerStart(100.0, 20.0, 90.0);
+		const FVector AttackerVel(2800.0, 0.0, 0.0);
+		const FVector AttackerEndExpected = AttackerStart + AttackerVel * StepSec;
+
+		FVector EndBefore = FVector::ZeroVector, AnchorBefore = FVector::ZeroVector;
+		float YawBefore = 0.0f;
+		UChaosWallDragCarriedMode::ComputeCoupledAnchorFromAttacker(
+			AttackerStart, AttackerVel, FVector::ForwardVector, /*bAttackerAlreadyTickedThisFrame=*/false,
+			CoupledParams, StepSec, EndBefore, AnchorBefore, YawBefore);
+
+		FVector EndAfter = FVector::ZeroVector, AnchorAfter = FVector::ZeroVector;
+		float YawAfter = 0.0f;
+		UChaosWallDragCarriedMode::ComputeCoupledAnchorFromAttacker(
+			AttackerEndExpected, AttackerVel, FVector::ForwardVector, /*bAttackerAlreadyTickedThisFrame=*/true,
+			CoupledParams, StepSec, EndAfter, AnchorAfter, YawAfter);
+
+		TestTrue(TEXT("同帧 Tick 先后顺序无关：攻方末位置一致"), EndBefore.Equals(EndAfter, 1e-2));
+		TestTrue(TEXT("同帧 Tick 先后顺序无关：守方目标锚点一致"), AnchorBefore.Equals(AnchorAfter, 1e-2));
+		TestEqual(TEXT("守方锚点精确位于攻方正前方 76 cm"), AnchorBefore.X - EndBefore.X, 76.0, 1e-2);
+		TestEqual(TEXT("守方锚点精确位于攻方左侧 7 cm（对齐 CAS_WallDrag_DragStart）"), AnchorBefore.Y - EndBefore.Y, -7.0, 1e-2);
+		TestEqual(TEXT("守方朝向面向攻方（180 度）"), FMath::Abs(YawBefore), 180.0f, 1e-2f);
+	}
+
 	return !HasAnyErrors();
 }
 

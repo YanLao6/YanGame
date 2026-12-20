@@ -8,6 +8,7 @@
 #include "MoverLayeredMove/YanWallGrindMove.h"
 #include "MoverMode/ContextualSceneMovement.h"
 #include "Physics/GenericPhysicsInterface.h"
+#include "YanChaosMoverSimulation.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ChaosWallDragCarryMode)
 
@@ -102,6 +103,64 @@ namespace
 		}
 
 		return ClampedVelocity;
+	}
+
+	FVector ClampCoupledAnchorOffset_PhysicsThread(
+		const UChaosMoverSimulation* Simulation,
+		const FVector&               AttackerEndLocation,
+		const FVector&               DesiredAnchor)
+	{
+		if (!Simulation || DesiredAnchor.Equals(AttackerEndLocation, 1.0))
+		{
+			return DesiredAnchor;
+		}
+
+		const FChaosMoverSimulationDefaultInputs* SimInputs =
+			Simulation->GetLocalSimInput().FindDataByType<FChaosMoverSimulationDefaultInputs>();
+		if (!SimInputs || !SimInputs->World)
+		{
+			return DesiredAnchor;
+		}
+
+		const float ProbeRadius = FMath::Max(SimInputs->PawnCollisionRadius, 18.0f);
+		FCollisionObjectQueryParams ObjectParams;
+		ObjectParams.AddObjectTypesToQuery(ECC_WorldStatic);
+		ObjectParams.AddObjectTypesToQuery(ECC_Destructible);
+
+		TArray<FHitResult> Hits;
+		if (!Chaos::Private::FGenericPhysicsInterface_Internal::SpherecastMulti(
+				SimInputs->World,
+				ProbeRadius,
+				Hits,
+				AttackerEndLocation,
+				DesiredAnchor,
+				SimInputs->CollisionChannel,
+				SimInputs->CollisionQueryParams,
+				SimInputs->CollisionResponseParams,
+				ObjectParams))
+		{
+			return DesiredAnchor;
+		}
+
+		float EarliestTime = 2.0f;
+		FVector ClampedAnchor = DesiredAnchor;
+		for (const FHitResult& Hit : Hits)
+		{
+			if (!Hit.bBlockingHit || Hit.bStartPenetrating)
+			{
+				continue;
+			}
+			if (Hit.Time < EarliestTime)
+			{
+				const FVector HitNormal = Hit.ImpactNormal.GetSafeNormal();
+				if (!HitNormal.IsNearlyZero())
+				{
+					EarliestTime = Hit.Time;
+					ClampedAnchor = Hit.Location + HitNormal * 2.0;
+				}
+			}
+		}
+		return ClampedAnchor;
 	}
 
 	FName ResolveCarryExitModeName(const FMoverSyncState& SyncState, const FName FallbackExitMode)
@@ -240,12 +299,17 @@ void UChaosWallDragCarryMode::GenerateMove_Implementation(const FMoverSimContext
 
 	Velocity = ClampCarryVelocityAgainstWorld_PhysicsThread(Simulation, DefaultSync->GetLocation_WorldSpace(), Velocity, DeltaSeconds);
 
+	// 航向偏转速率已在 ComputeSteeredCarryDirection 中受 MaxCarryTurnRateDegPerSec 约束；
+	// 胶囊体朝向采用安全高角速度（1800°/s + 0.5° 死区）快速跟紧 SteeredDir，避免 140°/s 慢速转身，同时杜绝无上限角速度在 ±180° 处的抖动。
+	constexpr float SafeFastTurnRateDegPerSec = 1800.0f;
+	constexpr float YawDeadzoneDegrees        = 0.5f;
 	const float TargetYaw = SteeredDir.GetSafeNormal2D().IsNearlyZero()
 		                        ? DefaultSync->GetOrientation_WorldSpace().Yaw
 		                        : SteeredDir.GetSafeNormal2D().Rotation().Yaw;
-	const float DeltaYaw    = FRotator::NormalizeAxis(TargetYaw - DefaultSync->GetOrientation_WorldSpace().Yaw);
-	const float MaxTurnRate = FMath::Max(1.0f, CarryState->Params.MaxCarryTurnRateDegPerSec);
-	const float YawRate     = FMath::Clamp(DeltaYaw / DeltaSeconds, -MaxTurnRate, MaxTurnRate);
+	const float DeltaYaw = FRotator::NormalizeAxis(TargetYaw - DefaultSync->GetOrientation_WorldSpace().Yaw);
+	const float YawRate  = (FMath::Abs(DeltaYaw) < YawDeadzoneDegrees)
+		                       ? 0.0f
+		                       : FMath::Clamp(DeltaYaw / DeltaSeconds, -SafeFastTurnRateDegPerSec, SafeFastTurnRateDegPerSec);
 
 	OutProposedMove.MixMode                = EMoveMixMode::OverrideAll;
 	OutProposedMove.LinearVelocity         = Velocity;
@@ -293,6 +357,47 @@ UChaosWallDragCarriedMode::UChaosWallDragCarriedMode(const FObjectInitializer& O
 	GameplayTags.AddTag(Mover_IsWallDragCarrying);
 }
 
+void UChaosWallDragCarriedMode::ComputeCoupledAnchorFromAttacker(
+	const FVector& AttackerLocation,
+	const FVector& AttackerVelocity,
+	const FVector& AttackerDirection,
+	const bool bAttackerAlreadyTickedThisFrame,
+	const FWallDragCarryParams& Params,
+	const float DeltaSeconds,
+	FVector& OutAttackerEndLocation,
+	FVector& OutAnchorLocation,
+	float& OutTargetFacingYaw)
+{
+	const FVector SafeDir = AttackerDirection.GetSafeNormal().IsNearlyZero()
+		? (AttackerVelocity.GetSafeNormal().IsNearlyZero() ? FVector::ForwardVector : AttackerVelocity.GetSafeNormal())
+		: AttackerDirection.GetSafeNormal();
+
+	const bool bHasCarrySpeedVelocity = AttackerVelocity.SizeSquared() > 100.0
+		&& AttackerVelocity.Size() >= static_cast<double>(Params.CarrySpeed) * 0.5;
+	const FVector EffectiveVel = bHasCarrySpeedVelocity
+		? AttackerVelocity
+		: (SafeDir * static_cast<double>(Params.CarrySpeed));
+
+	OutAttackerEndLocation = bAttackerAlreadyTickedThisFrame
+		? AttackerLocation
+		: (AttackerLocation + EffectiveVel * static_cast<double>(FMath::Max(DeltaSeconds, 0.0f)));
+
+	const FVector ForwardDir = EffectiveVel.GetSafeNormal().IsNearlyZero() ? SafeDir : EffectiveVel.GetSafeNormal();
+	const FVector HorizFwd = ForwardDir.GetSafeNormal2D().IsNearlyZero()
+		? SafeDir.GetSafeNormal2D()
+		: ForwardDir.GetSafeNormal2D();
+	const FVector RightDir = HorizFwd.IsNearlyZero()
+		? FVector::RightVector
+		: FVector::CrossProduct(FVector::UpVector, HorizFwd).GetSafeNormal();
+
+	OutAnchorLocation = OutAttackerEndLocation
+		+ ForwardDir * static_cast<double>(Params.VictimForwardOffset)
+		+ RightDir * static_cast<double>(Params.VictimLateralOffset)
+		+ FVector::UpVector * static_cast<double>(Params.VictimVerticalOffset);
+	OutTargetFacingYaw = static_cast<float>(FRotator::NormalizeAxis(
+		ForwardDir.Rotation().Yaw + static_cast<double>(Params.VictimYawOffsetFromDirection)));
+}
+
 void UChaosWallDragCarriedMode::GenerateMove_Implementation(const FMoverSimContext& SimContext, const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const
 {
 	OutProposedMove = FProposedMove();
@@ -306,15 +411,53 @@ void UChaosWallDragCarriedMode::GenerateMove_Implementation(const FMoverSimConte
 		return;
 	}
 
-	const FVector DesiredAnchor       = CarryState->ComputeExtrapolatedAnchor(TimeStep.BaseSimTimeMs);
+	FVector DesiredAnchor = CarryState->ComputeExtrapolatedAnchor(TimeStep.BaseSimTimeMs);
+	float TargetFacingYaw = CarryState->TargetFacingYaw;
+
+	// 优先直接读取同一 Chaos::FPhysicsSolver 中攻方本物理帧的实时位姿，实现零网络延迟与零 GT/PT 帧差耦合。
+	if (const UYanChaosMoverSimulation* YanSim = Cast<UYanChaosMoverSimulation>(Simulation))
+	{
+		FVector AttackerLoc = FVector::ZeroVector;
+		FVector AttackerVel = FVector::ZeroVector;
+		FVector AttackerDir = FVector::ForwardVector;
+		bool bAttackerAlreadyTicked = false;
+		if (YanSim->TryGetCarryAttackerState_PhysicsThread(
+				CarryState->SessionId,
+				TimeStep.ServerFrame,
+				TimeStep.BaseSimTimeMs,
+				AttackerLoc,
+				AttackerVel,
+				AttackerDir,
+				bAttackerAlreadyTicked))
+		{
+			FVector AttackerEndLoc = AttackerLoc;
+			ComputeCoupledAnchorFromAttacker(
+				AttackerLoc,
+				AttackerVel,
+				AttackerDir,
+				bAttackerAlreadyTicked,
+				CarryState->Params,
+				DeltaSeconds,
+				AttackerEndLoc,
+				DesiredAnchor,
+				TargetFacingYaw);
+			DesiredAnchor = ClampCoupledAnchorOffset_PhysicsThread(Simulation, AttackerEndLoc, DesiredAnchor);
+		}
+	}
+
 	const FVector CurrentLocation     = DefaultSync->GetLocation_WorldSpace();
 	const float   MaxSpeed            = FMath::Max3(100.0f, CarryState->Params.VictimFollowMaxSpeed, CarryState->Params.CarrySpeed * 1.6f);
 	const FVector RawTrackingVelocity = ((DesiredAnchor - CurrentLocation) / DeltaSeconds).GetClampedToMaxSize(MaxSpeed);
 	const FVector TrackingVelocity    = ClampCarryVelocityAgainstWorld_PhysicsThread(Simulation, CurrentLocation, RawTrackingVelocity, DeltaSeconds);
 
-	const float DeltaYaw    = FRotator::NormalizeAxis(CarryState->TargetFacingYaw - DefaultSync->GetOrientation_WorldSpace().Yaw);
-	const float MaxTurnRate = FMath::Max(1.0f, CarryState->Params.VictimTurnRateDegrees);
-	const float YawRate     = FMath::Clamp(DeltaYaw / DeltaSeconds, -MaxTurnRate, MaxTurnRate);
+	// 守方采用安全高角速度（1800°/s + 0.5° 死区）快速对齐 TargetFacingYaw，兼顾 0.1s 内快速转正与 ±180° 边界零抖动。
+	constexpr float SafeFastTurnRateDegPerSec = 1800.0f;
+	constexpr float YawDeadzoneDegrees        = 0.5f;
+	const float DeltaYaw    = FRotator::NormalizeAxis(TargetFacingYaw - DefaultSync->GetOrientation_WorldSpace().Yaw);
+	const float MaxTurnRate = FMath::Max(CarryState->Params.VictimTurnRateDegrees, SafeFastTurnRateDegPerSec);
+	const float YawRate     = (FMath::Abs(DeltaYaw) < YawDeadzoneDegrees)
+		                          ? 0.0f
+		                          : FMath::Clamp(DeltaYaw / DeltaSeconds, -MaxTurnRate, MaxTurnRate);
 
 	OutProposedMove.MixMode                = EMoveMixMode::OverrideAll;
 	OutProposedMove.LinearVelocity         = TrackingVelocity;
@@ -337,6 +480,7 @@ void UChaosWallDragCarriedMode::SimulationTick_Implementation(const FSimulationT
 		return;
 	}
 
+	// 全程由 ChaosCharacterAirExecutor 通过速度/角速度积分驱动底层 Chaos 刚体，不直接覆写 OutputSyncState 位置以免触发刚体脱节回滚抖动。
 	Super::SimulationTick_Implementation(Params, OutputState);
 }
 

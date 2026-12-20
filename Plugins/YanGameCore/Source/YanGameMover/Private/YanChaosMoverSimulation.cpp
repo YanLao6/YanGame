@@ -384,6 +384,67 @@ void UYanChaosMoverSimulation::CollectDisabledPartnerSimulations(const double Cu
 	}
 }
 
+bool UYanChaosMoverSimulation::TryGetCarryAttackerState_PhysicsThread(
+	const uint64 SessionId,
+	const int32 CurrentServerFrame,
+	const double CurrentSimTimeMs,
+	FVector& OutLocation,
+	FVector& OutVelocity,
+	FVector& OutDirection,
+	bool& bOutAlreadyTickedThisFrame) const
+{
+	if (SessionId == 0 || !Solver || CurrentServerFrame == INDEX_NONE)
+	{
+		return false;
+	}
+
+	FScopeLock Lock(&WallDragSimulationsLock);
+	const TArray<UYanChaosMoverSimulation*>* SolverList = WallDragSolverSimulations.Find(Solver);
+	if (!SolverList)
+	{
+		return false;
+	}
+
+	const int32 CurrentSlot = CurrentServerFrame & (CarryAttackerHistoryCapacity - 1);
+	const int32 PrevFrame = CurrentServerFrame - 1;
+	const int32 PrevSlot = PrevFrame & (CarryAttackerHistoryCapacity - 1);
+
+	for (const UYanChaosMoverSimulation* OtherSim : *SolverList)
+	{
+		if (!OtherSim || OtherSim == this)
+		{
+			continue;
+		}
+
+		// 1. 优先命中当前 ServerFrame 的精确帧末快照（攻方本帧已先完成 Tick）。
+		const FCarryAttackerFrameSnapshot& CurSnap = OtherSim->CarryAttackerHistory[CurrentSlot];
+		if (CurSnap.SessionId == SessionId && CurSnap.ServerFrame == CurrentServerFrame)
+		{
+			OutLocation = CurSnap.Location;
+			OutVelocity = CurSnap.Velocity;
+			OutDirection = CurSnap.Direction;
+			bOutAlreadyTickedThisFrame = true;
+			return true;
+		}
+
+		// 2. 若攻方本帧尚未 Tick，严格命中 CurrentServerFrame - 1 的上一帧精确末态（绝不读取未校验帧号的 CurrentState，防止回滚重演误读未来帧）。
+		if (PrevFrame >= 0)
+		{
+			const FCarryAttackerFrameSnapshot& PrevSnap = OtherSim->CarryAttackerHistory[PrevSlot];
+			if (PrevSnap.SessionId == SessionId && PrevSnap.ServerFrame == PrevFrame)
+			{
+				OutLocation = PrevSnap.Location;
+				OutVelocity = PrevSnap.Velocity;
+				OutDirection = PrevSnap.Direction;
+				bOutAlreadyTickedThisFrame = false;
+				return true;
+			}
+		}
+	}
+
+	return false;
+}
+
 void UYanChaosMoverSimulation::DoSimulationTick(const FMoverTimeStep& TimeStep, FMoverTickStartData& StartData, FMoverTickEndData& EndData)
 {
 	StepRawInputs = StartData.InputCmd.InputCollection;
@@ -391,6 +452,32 @@ void UYanChaosMoverSimulation::DoSimulationTick(const FMoverTimeStep& TimeStep, 
 	Super::DoSimulationTick(TimeStep, StartData, EndData);
 	ActiveStepEndData = nullptr;
 	StepRawInputs.Empty();
+
+	if (TimeStep.ServerFrame != INDEX_NONE)
+	{
+		const int32 Slot = TimeStep.ServerFrame & (CarryAttackerHistoryCapacity - 1);
+		if (const FWallDragCarrySyncState* EndCarry = EndData.SyncState.SyncStateCollection.FindDataByType<FWallDragCarrySyncState>();
+		    EndCarry && EndCarry->Role == EWallDragCarryRole::Attacker && EndCarry->IsActive(TimeStep.BaseSimTimeMs))
+		{
+			if (const FMoverDefaultSyncState* EndDefault = EndData.SyncState.SyncStateCollection.FindDataByType<FMoverDefaultSyncState>())
+			{
+				FCarryAttackerFrameSnapshot& Snap = CarryAttackerHistory[Slot];
+				Snap.SessionId = EndCarry->SessionId;
+				Snap.ServerFrame = TimeStep.ServerFrame;
+				Snap.Location = EndDefault->GetLocation_WorldSpace();
+				Snap.Velocity = EndDefault->GetVelocity_WorldSpace();
+				Snap.Direction = EndCarry->CurrentDirection;
+				return;
+			}
+		}
+
+		// 若该帧不再处于攻方 Carry 状态，清空对应槽位，避免重演时命中陈旧快照。
+		if (CarryAttackerHistory[Slot].ServerFrame == TimeStep.ServerFrame)
+		{
+			CarryAttackerHistory[Slot].SessionId = 0;
+			CarryAttackerHistory[Slot].ServerFrame = INDEX_NONE;
+		}
+	}
 }
 
 void UYanChaosMoverSimulation::OnPreSimulationTick(FChaosMoverPreSimContext& Context)

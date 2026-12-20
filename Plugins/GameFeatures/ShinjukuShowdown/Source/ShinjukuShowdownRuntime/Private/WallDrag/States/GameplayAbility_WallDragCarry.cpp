@@ -300,6 +300,10 @@ void UGameplayAbility_WallDragCarry::OnStateEnter(UInteractionSessionComponent* 
 	FWallDragCarryParams SimCarryParams = CarryParams;
 	SimCarryParams.MaxCarryDurationSeconds = MaxTimeoutDuration + CarrySimulationSafetySlackSeconds;
 	SimCarryParams.VictimFollowMaxSpeed = FMath::Max(SimCarryParams.VictimFollowMaxSpeed, SimCarryParams.CarrySpeed * 1.6f);
+	SimCarryParams.VictimForwardOffset = CarryVictimForwardOffset;
+	SimCarryParams.VictimLateralOffset = CarryVictimLateralOffset;
+	SimCarryParams.VictimVerticalOffset = CarryVictimVerticalOffset;
+	SimCarryParams.VictimYawOffsetFromDirection = CarryVictimYawOffsetFromDirection;
 
 	FWallDragCarryControlEffect AttackerEffect;
 	AttackerEffect.SessionId = ActiveCarrySessionId;
@@ -566,6 +570,10 @@ void UGameplayAbility_WallDragCarry::RefreshVictimCarryAnchor(const APawn& Attac
 
 	FWallDragCarryParams RefreshParams = CarryParams;
 	RefreshParams.VictimFollowMaxSpeed = FMath::Max(RefreshParams.VictimFollowMaxSpeed, RefreshParams.CarrySpeed * 1.6f);
+	RefreshParams.VictimForwardOffset = CarryVictimForwardOffset;
+	RefreshParams.VictimLateralOffset = CarryVictimLateralOffset;
+	RefreshParams.VictimVerticalOffset = CarryVictimVerticalOffset;
+	RefreshParams.VictimYawOffsetFromDirection = CarryVictimYawOffsetFromDirection;
 
 	FWallDragCarryControlEffect RefreshEffect;
 	RefreshEffect.SessionId = ActiveCarrySessionId;

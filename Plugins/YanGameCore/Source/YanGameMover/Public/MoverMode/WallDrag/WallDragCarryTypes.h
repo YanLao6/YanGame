@@ -157,6 +157,22 @@ struct FWallDragCarryParams
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan|WallDrag|Carry", meta = (ClampMin = "0", ClampMax = "0.8", ForceUnits = "s"))
 	float SnapshotExtrapolationMaxSeconds = 0.35f;
 
+	/** 物理线程同 Solver 实时耦合时守方相对攻方的前向偏移（cm，与 CAS_WallDrag_DragStart 对齐）。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan|WallDrag|Carry", meta = (ClampMin = "20", ForceUnits = "cm"))
+	float VictimForwardOffset = 76.0f;
+
+	/** 物理线程同 Solver 实时耦合时守方相对攻方的横向偏移（cm；左负右正）。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan|WallDrag|Carry", meta = (ForceUnits = "cm"))
+	float VictimLateralOffset = -7.0f;
+
+	/** 物理线程同 Solver 实时耦合时守方相对攻方的竖直偏移（cm）。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan|WallDrag|Carry", meta = (ForceUnits = "cm"))
+	float VictimVerticalOffset = 0.0f;
+
+	/** 物理线程同 Solver 实时耦合时守方相对攻方前进方向的朝向偏角（度；180 表示面向攻方）。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan|WallDrag|Carry", meta = (ForceUnits = "degrees"))
+	float VictimYawOffsetFromDirection = 180.0f;
+
 	UE_API void NetSerialize(FArchive& Ar);
 	UE_API bool operator==(const FWallDragCarryParams& Other) const;
 };

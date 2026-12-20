@@ -207,6 +207,7 @@ void FWallDragCarryParams::NetSerialize(FArchive& Ar)
 	Ar << CarrySpeed << CarryGravityScale << CarryAirControlRatio << MaxCarryTurnRateDegPerSec;
 	Ar << MaxTotalSteerAngleDegrees << MaxPitchDegrees << MaxCarryDurationSeconds;
 	Ar << VictimFollowMaxSpeed << VictimTurnRateDegrees << SnapshotExtrapolationMaxSeconds;
+	Ar << VictimForwardOffset << VictimLateralOffset << VictimVerticalOffset << VictimYawOffsetFromDirection;
 }
 
 bool FWallDragCarryParams::operator==(const FWallDragCarryParams& Other) const
@@ -220,7 +221,11 @@ bool FWallDragCarryParams::operator==(const FWallDragCarryParams& Other) const
 		&& FMath::IsNearlyEqual(MaxCarryDurationSeconds, Other.MaxCarryDurationSeconds, 1e-3f)
 		&& FMath::IsNearlyEqual(VictimFollowMaxSpeed, Other.VictimFollowMaxSpeed, 1e-2f)
 		&& FMath::IsNearlyEqual(VictimTurnRateDegrees, Other.VictimTurnRateDegrees, 1e-2f)
-		&& FMath::IsNearlyEqual(SnapshotExtrapolationMaxSeconds, Other.SnapshotExtrapolationMaxSeconds, 1e-3f);
+		&& FMath::IsNearlyEqual(SnapshotExtrapolationMaxSeconds, Other.SnapshotExtrapolationMaxSeconds, 1e-3f)
+		&& FMath::IsNearlyEqual(VictimForwardOffset, Other.VictimForwardOffset, 1e-2f)
+		&& FMath::IsNearlyEqual(VictimLateralOffset, Other.VictimLateralOffset, 1e-2f)
+		&& FMath::IsNearlyEqual(VictimVerticalOffset, Other.VictimVerticalOffset, 1e-2f)
+		&& FMath::IsNearlyEqual(VictimYawOffsetFromDirection, Other.VictimYawOffsetFromDirection, 1e-2f);
 }
 
 bool FWallDragCarrySyncState::IsActive(const double CurrentSimTimeMs) const
@@ -371,6 +376,16 @@ bool FWallDragCarryControlEffect::ApplyMovementEffect_Async(FApplyMovementEffect
 		State.ExpirationSimTimeMs = NowSimTimeMs + static_cast<double>(FMath::Max(0.05f, Params.MaxCarryDurationSeconds)) * 1000.0;
 		State.InitialDirection = SafeInitDir;
 		State.CurrentDirection = SafeInitDir;
+
+		/*
+		 * 消除 WallDrag 触发 CAS 前后“慢速转身/磨叽动作”的三项协同优化：
+		 * 1. 快速朝向对齐：不在 ApplyMovementEffect_Async 中直接篡改 FMoverDefaultSyncState（否则会与底层 Chaos 刚体脱节触发持续回滚抖动），
+		 *    改为在 Carry/Carried 运动模式中通过安全高角速度（1800°/s + 0.5° 死区）平滑快速转正，并由 64 帧按 ServerFrame 索引的同 Solver 环形缓冲零延迟耦合位置；
+		 * 2. CAS 蒙太奇起播/离场快切：在 MoverContextualAnimSceneActorComponent 外源轨迹模式下起播直接置满权重、
+		 *    离场按 0.05s 短混出结束，消除默认 0.25s 混入/混出拖尾；
+		 * 3. 网络调度延迟调优（资产侧可选）：BaseCharacterNetworkPhysicsSettings_DA 未覆写 EventSchedulingMinDelaySeconds
+		 *    时默认 0.3s，可在资产中下调至 0.12s~0.15s 以进一步缩短按下技能到双端同步进 CAS 的起手空档。
+		 */
 	}
 
 	State.UpdateSequence = UpdateSequence;

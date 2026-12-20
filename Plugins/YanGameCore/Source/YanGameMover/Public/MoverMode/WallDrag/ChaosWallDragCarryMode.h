@@ -59,6 +59,21 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan|WallDrag")
 	FName ExitMovementMode = DefaultModeNames::Falling;
 
+	/**
+	 * 根据同一物理 Solver 中攻方的实时位姿计算本帧守方目标锚点与朝向，
+	 * 自动消除同帧内攻守 Tick 先后顺序造成的 1 帧差。
+	 */
+	static UE_API void ComputeCoupledAnchorFromAttacker(
+		const FVector& AttackerLocation,
+		const FVector& AttackerVelocity,
+		const FVector& AttackerDirection,
+		bool bAttackerAlreadyTickedThisFrame,
+		const FWallDragCarryParams& Params,
+		float DeltaSeconds,
+		FVector& OutAttackerEndLocation,
+		FVector& OutAnchorLocation,
+		float& OutTargetFacingYaw);
+
 	//~Begin UBaseMovementMode Interface
 	UE_API virtual void GenerateMove_Implementation(const FMoverSimContext& SimContext, const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const override;
 	UE_API virtual void SimulationTick_Implementation(const FSimulationTickParams& Params, FMoverTickEndData& OutputState) override;

@@ -287,9 +287,15 @@ FVector FYanLayeredMove_WallGrind::ComputeAngularVelocity(const FRotator& Curren
 		return FVector::ZeroVector;
 	}
 
-	const float TargetYaw = Heading2D.Rotation().Yaw + YawOffsetFromTangent;
-	const float DeltaYaw  = FRotator::NormalizeAxis(TargetYaw - CurrentOrientation.Yaw);
-	const float YawRate   = FMath::Clamp(DeltaYaw / DeltaSeconds, -TurnRateDegrees, TurnRateDegrees);
+	// 贴墙摩擦期间采用安全高角速度（1800°/s + 0.5° 死区）快速对齐切线朝向，避免慢速转身同时防止 ±180° 角速度震荡。
+	constexpr float SafeFastTurnRateDegPerSec = 1800.0f;
+	constexpr float YawDeadzoneDegrees        = 0.5f;
+	const float TargetYaw   = Heading2D.Rotation().Yaw + YawOffsetFromTangent;
+	const float DeltaYaw    = FRotator::NormalizeAxis(TargetYaw - CurrentOrientation.Yaw);
+	const float MaxTurnRate = FMath::Max(TurnRateDegrees, SafeFastTurnRateDegPerSec);
+	const float YawRate     = (FMath::Abs(DeltaYaw) < YawDeadzoneDegrees)
+		                          ? 0.0f
+		                          : FMath::Clamp(DeltaYaw / DeltaSeconds, -MaxTurnRate, MaxTurnRate);
 
 	return FVector(0.f, 0.f, YawRate);
 }

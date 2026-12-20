@@ -78,6 +78,20 @@ public:
 	/** 将分层移动同步激活到当前步起始状态，使同帧后续 Transition 的 HasGameplayTag 立即生效。 */
 	UE_API void ActivateImmediateLayeredMoveForCurrentTick(const TSharedPtr<FLayeredMoveBase>& Move, const FMoverTimeStep& TimeStep);
 
+	/**
+	 * 在物理线程按 SessionId 查询同一 Chaos::FPhysicsSolver 内攻方（Role == Attacker）的实时位姿。
+	 * 若攻方在当前 ServerFrame 已完成 DoSimulationTick，则返回本帧末态并置 bOutAlreadyTickedThisFrame = true；
+	 * 否则返回攻方当前帧初态并置 bOutAlreadyTickedThisFrame = false，供守方做 Tick 顺序无关补偿。
+	 */
+	UE_API bool TryGetCarryAttackerState_PhysicsThread(
+		uint64 SessionId,
+		int32 CurrentServerFrame,
+		double CurrentSimTimeMs,
+		FVector& OutLocation,
+		FVector& OutVelocity,
+		FVector& OutDirection,
+		bool& bOutAlreadyTickedThisFrame) const;
+
 	//~Begin UChaosMoverSimulation Interface
 	UE_API virtual void ApplyAction_Internal(const TInstancedStruct<FNetworkPhysicsActionPayload>& ActionInstance) override;
 	//~End UChaosMoverSimulation Interface
@@ -96,6 +110,17 @@ protected:
 	const FMoverSyncState* GetActiveStepEndSyncState() const { return ActiveStepEndData ? &ActiveStepEndData->SyncState : nullptr; }
 
 private:
+	struct FCarryAttackerFrameSnapshot
+	{
+		uint64  SessionId = 0;
+		int32   ServerFrame = INDEX_NONE;
+		FVector Location = FVector::ZeroVector;
+		FVector Velocity = FVector::ZeroVector;
+		FVector Direction = FVector::ForwardVector;
+	};
+
+	static constexpr int32 CarryAttackerHistoryCapacity = 64;
+
 	// 仅在物理线程单线程接触修改阶段调用，用于查找同会话禁用接触的配对仿真。
 	void CollectDisabledPartnerSimulations(double CurrentSimTimeMs, TArray<const UYanChaosMoverSimulation*, TInlineAllocator<4>>& OutPartners) const;
 
@@ -103,6 +128,8 @@ private:
 	TSharedPtr<FYanMoverAbilityAuth>           AbilityAuth;
 	FMoverDataCollection StepRawInputs;
 	FMoverTickEndData* ActiveStepEndData = nullptr;
+	// 按 ServerFrame 索引的 64 帧环形历史缓冲：确保回滚重模拟（Resimulation）期间严格读取对应历史帧攻方位姿，绝不误读未来帧。
+	FCarryAttackerFrameSnapshot CarryAttackerHistory[CarryAttackerHistoryCapacity];
 	bool bEnforceAbilityAuth = false;
 	bool bSceneAlignmentQueued = false;
 };

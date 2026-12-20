@@ -448,8 +448,14 @@ void UMoverContextualAnimSceneActorComponent::SetupMoverRootMotionForCurrentBind
 	if (bIsExternalTrajectory)
 	{
 		bExternalTrajectorySceneActive = true;
-		// 外源轨迹模式下由贴面 LayeredMove 驱动胶囊：跳过 SimDriven RootMotion 接管与 PlayRate 锁定，
-		// 显式抑制根运动并关闭实例级自动混出、回链末端段，防止长距离拖行动画在中途触发自然混出离场。
+		/*
+		 * 外源轨迹模式（WallDragCarry / WallGrind）下消除 CAS 动作拖沓的三项协同规则：
+		 * 1. 物理线程首帧瞬时对齐位置与朝向（见 WallDragCarryTypes / ChaosWallDragCarryMode / YanWallGrindMove）；
+		 * 2. 此处起播直接将蒙太奇权重置满（SetWeight(1.0f)）跳过默认 0.25s BlendIn，避免混入期间泄露 Locomotion Turn-In-Place，
+		 *    并在 OnLeaveScene 中按 0.05s 短混出快切退出，消除 CAS 结束后的拖尾；
+		 * 3. 网络侧可在 BaseCharacterNetworkPhysicsSettings_DA 中适当调低 EventSchedulingMinDelaySeconds（默认 0.3s -> 0.12s~0.15s）
+		 *    以缩短双端等待 SyncFrame 的起手空档。
+		 */
 		if (AnimMontage && OwnerAnimInstance.IsValid())
 		{
 			if (FAnimMontageInstance* MontageInstance = OwnerAnimInstance->GetActiveInstanceForMontage(AnimMontage))
@@ -459,6 +465,7 @@ void UMoverContextualAnimSceneActorComponent::SetupMoverRootMotionForCurrentBind
 				MontageInstance->MontageSync_StopLeading();
 				MontageInstance->PushDisableRootMotion();
 				MontageInstance->bEnableAutoBlendOut = false;
+				MontageInstance->SetWeight(1.0f);
 
 				const FName CurrentSection = MontageInstance->GetCurrentSection();
 				const int32 NumSections = AnimMontage->CompositeSections.Num();
@@ -676,7 +683,16 @@ void UMoverContextualAnimSceneActorComponent::OnLeaveScene(const FContextualAnim
 
 	bExternalTrajectorySceneActive = false;
 	CancelMoverRootMotion();
-	if (!bWasExternalTrajectory)
+	if (bWasExternalTrajectory && OwnerAnimInstance.IsValid())
+	{
+		// 外源轨迹 CAS 离场采用 0.05s 短混出快切，避免默认 0.25s BlendOut 造成结束动作拖沓。
+		if (const UAnimMontage* LeavingMontage = Binding.IsAnimationLoaded() ? Cast<UAnimMontage>(Binding.GetAnimation()) : nullptr)
+		{
+			constexpr float ExternalTrajectoryFastBlendOutSeconds = 0.05f;
+			OwnerAnimInstance->Montage_Stop(ExternalTrajectoryFastBlendOutSeconds, LeavingMontage);
+		}
+	}
+	else if (!bWasExternalTrajectory)
 	{
 		ReleaseSceneMovement(LeavingSceneId);
 	}
