@@ -22,6 +22,7 @@ namespace PairedMovementTags
 	UE_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Mover_ShinjukuShowdown_PairedMovement);
 	UE_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Mover_ShinjukuShowdown_PairedMovement_Leader);
 	UE_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Mover_ShinjukuShowdown_PairedMovement_Follower);
+	UE_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Mover_ShinjukuShowdown_PairedMovement_Wall);
 }
 
 /** 双人协同移动参与方角色。 */
@@ -33,6 +34,155 @@ enum class EPairedMovementRole : uint8
 	Follower
 };
 
+/** 双人协同移动贴墙侧方位（相对主导方沿墙前进方向）。 */
+UENUM(BlueprintType)
+enum class EPairedWallState : uint8
+{
+	None,
+	LeftWall,
+	RightWall
+};
+
+/**
+ * 双人协同移动贴墙拖行纯值物理参数，随控制效果复制进入同步状态，物理线程无须访问 UObject/DataAsset。
+ */
+USTRUCT(BlueprintType)
+struct FPairedWallDragParams
+{
+	GENERATED_BODY()
+
+	/** 是否启用推到墙面后自动切换贴墙移动与左右手 CAS。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan|PairedMovement|Wall")
+	bool bEnableWallDrag = false;
+
+	/** 主导方沿前进方向探测墙面的球体扫掠距离（cm，应覆盖前方跟随方胶囊范围）。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan|PairedMovement|Wall", meta = (ClampMin = "30", ForceUnits = "cm"))
+	float WallDetectDistanceCm = 135.0f;
+
+	/** 墙面探测与持续追踪球体扫掠半径（cm），过滤砖缝与细小凹凸。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan|PairedMovement|Wall", meta = (ClampMin = "6", ForceUnits = "cm"))
+	float WallProbeRadiusCm = 24.0f;
+
+	/** 判定为可贴墙面的最大法线竖直分量绝对值（|Nz| <= 此值视为墙面，排除地面/斜坡/天花板）。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan|PairedMovement|Wall", meta = (ClampMin = "0.05", ClampMax = "0.85"))
+	float WallMaxNormalZ = 0.45f;
+
+	/** 进入贴墙所需的推进方向与墙外法线点积上限（负值表示朝墙内推进）。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan|PairedMovement|Wall", meta = (ClampMin = "-0.99", ClampMax = "0"))
+	float WallMaxApproachDot = -0.15f;
+
+	/** 贴墙沿面推进下限（起始）速度（cm/s）；从平地切入墙面时重置为此速度再逐步加速。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan|PairedMovement|Wall|Speed", meta = (ClampMin = "50", ForceUnits = "cm/s"))
+	float WallMinSpeed = 700.0f;
+
+	/** 贴墙沿面推进上限速度（cm/s）。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan|PairedMovement|Wall|Speed", meta = (ClampMin = "50", ForceUnits = "cm/s"))
+	float WallMaxSpeed = 1800.0f;
+
+	/** 贴墙沿面推进前向加速度（cm/s^2，0 表示保持 WallMinSpeed 匀速）。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan|PairedMovement|Wall|Speed", meta = (ClampMin = "0", ForceUnits = "cm/s^2"))
+	float WallAcceleration = 900.0f;
+
+	/** 贴墙期间玩家左右输入映射为墙面上下偏转的控制权重（0~1）。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan|PairedMovement|Wall", meta = (ClampMin = "0", ClampMax = "1"))
+	float WallControlRatio = 0.2f;
+
+	/** 受 WallControlRatio 缩放的墙面切向偏转加速度（cm/s^2）。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan|PairedMovement|Wall", meta = (ClampMin = "0", ForceUnits = "cm/s^2"))
+	float WallControlAcceleration = 5000.0f;
+
+	/** 贴墙推进允许相对水平切线的最大向上/向下俯仰角（度），防止垂直翻转或原地打转。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan|PairedMovement|Wall", meta = (ClampMin = "0", ClampMax = "75", ForceUnits = "degrees"))
+	float MaxWallPitchDegrees = 40.0f;
+
+	/** 贴墙时被推方胶囊与墙面之间的额外安全间隙（cm）。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan|PairedMovement|Wall", meta = (ClampMin = "0", ForceUnits = "cm"))
+	float WallStandOffClearanceCm = 4.0f;
+
+	/** 主导方沿墙外法线校正 Stand-off 距离的最大收敛速度（cm/s）。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan|PairedMovement|Wall", meta = (ClampMin = "50", ForceUnits = "cm/s"))
+	float WallStandOffCorrectionSpeed = 900.0f;
+
+	/** 贴墙持续追踪时超出目标 Stand-off 的附加侧向回探距离（cm）。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan|PairedMovement|Wall", meta = (ClampMin = "10", ForceUnits = "cm"))
+	float WallMaintainProbeExtraCm = 65.0f;
+
+	/** 沿弧面或折角墙推进时单物理步允许的最大墙面法线偏转角（度），超限视为墙角断开并离墙。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan|PairedMovement|Wall", meta = (ClampMin = "5", ClampMax = "85", ForceUnits = "degrees"))
+	float MaxWallTurnDegreesPerStep = 35.0f;
+
+	/** 侧向失墙连续宽限物理帧数（跨过细缝/门框时不抖动离墙）。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan|PairedMovement|Wall", meta = (ClampMin = "1", ClampMax = "20"))
+	int32 WallLoseContactGraceFrames = 3;
+
+	/** 离墙后重新吸附墙面的冷却物理帧数（防止墙角边缘反复回弹吸附）。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan|PairedMovement|Wall", meta = (ClampMin = "0", ClampMax = "60"))
+	int32 WallReenterCooldownFrames = 8;
+
+	/** 从墙面脱离（墙尽头/失墙/死角）时是否直接结束配对移动并甩飞跟随方（B）；关闭则切回平地/空中继续推人并重置为平地下限速度。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan|PairedMovement|Wall")
+	bool bEndSessionOnWallExit = true;
+
+	/** 是否反转墙面上下偏转映射（默认 false：向墙侧输入向上偏转、离墙侧输入向下偏转）。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan|PairedMovement|Wall")
+	bool bInvertWallVerticalSteer = false;
+
+	/** 左墙贴墙时跟随方（B）相对主导方（A）局部坐标系（X 前、Y 右、Z 上）的锚点偏移（cm）。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan|PairedMovement|Wall", meta = (ForceUnits = "cm"))
+	FVector LeftWallFollowerOffset = FVector(-3.2, -41.4, 0.0);
+
+	/** 左墙贴墙时跟随方（B）相对主导方（A）前进方向的朝向偏角（度）。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan|PairedMovement|Wall", meta = (ForceUnits = "degrees"))
+	float LeftWallFollowerYawDegrees = 0.0f;
+
+	/** 右墙贴墙时跟随方（B）相对主导方（A）局部坐标系（X 前、Y 右、Z 上）的锚点偏移（cm）。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan|PairedMovement|Wall", meta = (ForceUnits = "cm"))
+	FVector RightWallFollowerOffset = FVector(-3.2, 41.4, 0.0);
+
+	/** 右墙贴墙时跟随方（B）相对主导方（A）前进方向的朝向偏角（度）。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan|PairedMovement|Wall", meta = (ForceUnits = "degrees"))
+	float RightWallFollowerYawDegrees = 0.0f;
+
+	UE_API void NetSerialize(FArchive& Ar);
+	UE_API bool operator==(const FPairedWallDragParams& Other) const;
+};
+
+/**
+ * 跟随方（B）在技能结束或从墙面脱离时继承末速度并飞出的纯值物理参数（不影响主导方 A）。
+ */
+USTRUCT(BlueprintType)
+struct FPairedFollowerLaunchParams
+{
+	GENERATED_BODY()
+
+	/** 是否在技能结束或离墙脱离时让跟随方（B）继承最后的速度并叠加额外速度飞出（A 保持原样）。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan|PairedMovement|Launch")
+	bool bEnableFollowerExitLaunch = true;
+
+	/** 在继承离开前最后推进速度的基础上，额外叠加的沿推进方向飞出速度（cm/s）。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan|PairedMovement|Launch", meta = (ClampMin = "0", ForceUnits = "cm/s"))
+	float ExtraLaunchSpeed = 350.0f;
+
+	/** 飞出时附加的向上抬升速度（cm/s；>0 可防止平地释放首帧立即触发着陆截停）。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan|PairedMovement|Launch", meta = (ClampMin = "0", ForceUnits = "cm/s"))
+	float LaunchUpwardBoost = 320.0f;
+
+	/** 从墙面脱离或贴墙结束时，沿墙面外法线附加的离墙外推速度（cm/s，防止刚离墙就贴面摩擦卡住）。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan|PairedMovement|Launch", meta = (ClampMin = "0", ForceUnits = "cm/s"))
+	float WallOutwardBoost = 220.0f;
+
+	/** 飞出总速度上限（cm/s，0 表示不设上限）。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan|PairedMovement|Launch", meta = (ClampMin = "0", ForceUnits = "cm/s"))
+	float MaxLaunchSpeed = 3000.0f;
+
+	/** 主导方（A）在技能结束或从墙面脱离时继承飞出速度的缩放比例（默认 0.1，即 B 飞出速度的 10%；0 表示 A 水平速度归零停稳）。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan|PairedMovement|Launch", meta = (ClampMin = "0", ClampMax = "2"))
+	float LeaderExitVelocityScale = 0.1f;
+
+	UE_API void NetSerialize(FArchive& Ar);
+	UE_API bool operator==(const FPairedFollowerLaunchParams& Other) const;
+};
+
 /**
  * 双人协同移动纯值物理参数，随控制效果复制进入同步状态，物理线程无须访问 UObject/DataAsset。
  */
@@ -41,9 +191,17 @@ struct FPairedMovementMotionParams
 {
 	GENERATED_BODY()
 
-	/** 主导方（A）沿当前航向的基础前进速率（cm/s）。 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan|PairedMovement", meta = (ClampMin = "50", ForceUnits = "cm/s"))
-	float ForwardSpeed = 1200.0f;
+	/** 主导方（A）在平地/非贴墙阶段的推进下限（起始）速度（cm/s）；启动及从墙面切回平地时从此速度起速。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan|PairedMovement|Speed", meta = (ClampMin = "50", ForceUnits = "cm/s"))
+	float GroundMinSpeed = 600.0f;
+
+	/** 主导方（A）在平地/非贴墙阶段的推进上限速度（cm/s）。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan|PairedMovement|Speed", meta = (ClampMin = "50", ForceUnits = "cm/s"))
+	float GroundMaxSpeed = 1500.0f;
+
+	/** 主导方（A）在平地/非贴墙阶段的前向加速度（cm/s^2，0 表示保持 GroundMinSpeed 匀速）。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan|PairedMovement|Speed", meta = (ClampMin = "0", ForceUnits = "cm/s^2"))
+	float GroundAcceleration = 600.0f;
 
 	/** 主导方（A）玩家控制权比例（0~1），类比 Falling 模式的 AirControlPercentage。 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan|PairedMovement", meta = (ClampMin = "0", ClampMax = "1"))
@@ -55,13 +213,17 @@ struct FPairedMovementMotionParams
 
 	/** 主导方胶囊朝向跟随移动航向转正的最大角速度（度/秒）。 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan|PairedMovement", meta = (ClampMin = "1", ForceUnits = "degrees/s"))
-	float MaxTurnRateDegPerSec = 720.0f;
+	float MaxTurnRateDegPerSec = 540.0f;
+
+	/** 主导方朝向跟随移动航向的指数平滑插值速率（0 表示线性满速直转；>0 时按角差自然缓出收尾）。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan|PairedMovement", meta = (ClampMin = "0", ClampMax = "60"))
+	float TurnInterpSpeed = 10.0f;
 
 	/** 是否允许玩家通过反向输入按 PlayerControlRatio 适度减速；关闭时仅消费横向输入，防止急停或倒退。 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan|PairedMovement")
 	bool bAllowBackwardSlowdown = false;
 
-	/** 开启反向减速时的最低前进速度比例（相对 ForwardSpeed）。 */
+	/** 开启反向减速时的最低前进速度比例（相对当前阶段已加速到的前进速度）。 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan|PairedMovement", meta = (EditCondition = "bAllowBackwardSlowdown", ClampMin = "0.1", ClampMax = "1"))
 	float MinForwardSpeedRatio = 0.7f;
 
@@ -77,13 +239,25 @@ struct FPairedMovementMotionParams
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan|PairedMovement|Follower", meta = (ForceUnits = "degrees"))
 	float FollowerRelativeYawDegrees = 180.0f;
 
-	/** 跟随方追踪目标锚点的最大收敛速度（cm/s，运行时自动保底不低于 ForwardSpeed * 1.6）。 */
+	/** 跟随方追踪目标锚点的最大收敛速度（cm/s，运行时自动保底不低于平地/墙面最高上限速度的 1.6 倍）。 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan|PairedMovement|Follower", meta = (ClampMin = "100", ForceUnits = "cm/s"))
 	float FollowerMaxTrackingSpeed = 4800.0f;
 
 	/** 跟随方对齐目标朝向的最大转向角速度（度/秒）。 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan|PairedMovement|Follower", meta = (ClampMin = "1", ForceUnits = "degrees/s"))
-	float FollowerTurnRateDegPerSec = 1440.0f;
+	float FollowerTurnRateDegPerSec = 900.0f;
+
+	/** 跟随方对齐目标朝向的指数平滑插值速率（0 表示线性满速直转；>0 时按角差自然缓出收尾）。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan|PairedMovement|Follower", meta = (ClampMin = "0", ClampMax = "60"))
+	float FollowerTurnInterpSpeed = 12.0f;
+
+	/** 推墙吸附与沿墙拖行物理参数。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan|PairedMovement|Wall")
+	FPairedWallDragParams WallParams;
+
+	/** 跟随方（B）在技能结束或从墙面脱离时的飞出参数。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan|PairedMovement|Launch")
+	FPairedFollowerLaunchParams FollowerLaunchParams;
 
 	UE_API void NetSerialize(FArchive& Ar);
 	UE_API bool operator==(const FPairedMovementMotionParams& Other) const;
@@ -105,6 +279,10 @@ struct FPairedMovementSyncState : public FMoverDataStructBase
 	UPROPERTY()
 	uint64 LastEndedSessionId = 0;
 
+	/** 最近一次会话退出是否触发了跟随方（B）飞出速度（用于退出转换器强制路由至 Falling 避免平地首帧着陆截停）。 */
+	UPROPERTY()
+	bool bLastExitLaunched = false;
+
 	UPROPERTY(BlueprintReadOnly, Category = "Yan|PairedMovement")
 	EPairedMovementRole Role = EPairedMovementRole::None;
 
@@ -116,9 +294,29 @@ struct FPairedMovementSyncState : public FMoverDataStructBase
 	UPROPERTY(BlueprintReadOnly, Category = "Yan|PairedMovement")
 	FName AirModeName = NAME_None;
 
+	/** 本参与方贴墙拖行时使用的 MovementMode 名称。 */
+	UPROPERTY(BlueprintReadOnly, Category = "Yan|PairedMovement")
+	FName WallModeName = NAME_None;
+
 	/** 协同结束后切换到的模式名称；为 NAME_None 时按落地状态自动回落 Walking / Falling。 */
 	UPROPERTY(BlueprintReadOnly, Category = "Yan|PairedMovement")
 	FName ExitModeName = NAME_None;
+
+	/** 当前贴墙侧方位（None 表示常规平地/空中协同推进）。 */
+	UPROPERTY(BlueprintReadOnly, Category = "Yan|PairedMovement")
+	EPairedWallState WallState = EPairedWallState::None;
+
+	/** 当前贴附墙面的单位外法线（指向空气侧）；未贴墙时为零向量。 */
+	UPROPERTY(BlueprintReadOnly, Category = "Yan|PairedMovement")
+	FVector WallNormal = FVector::ZeroVector;
+
+	/** 贴墙模式下连续未命中墙面的物理帧计数（用于跨越细缝防抖，参与网络回滚）。 */
+	UPROPERTY(BlueprintReadOnly, Category = "Yan|PairedMovement")
+	int32 WallLoseContactFrames = 0;
+
+	/** 离墙后禁止立刻重吸附的剩余物理帧数（参与网络回滚）。 */
+	UPROPERTY(BlueprintReadOnly, Category = "Yan|PairedMovement")
+	int32 WallReenterCooldownFrames = 0;
 
 	/** 全局同步的启动服务器物理帧号（ChaosMover 异步固定步长路径权威时间轴）。 */
 	UPROPERTY(BlueprintReadOnly, Category = "Yan|PairedMovement")
@@ -136,9 +334,13 @@ struct FPairedMovementSyncState : public FMoverDataStructBase
 	UPROPERTY(BlueprintReadOnly, Category = "Yan|PairedMovement")
 	double ExpirationSimTimeMs = 0.0;
 
-	/** 主导方当前水平前进单位方向（Z = 0），每物理步确定性演化并随状态回滚。 */
+	/** 主导方当前前进单位方向（平地/空中 Z = 0；贴墙时为沿墙切向 3D 单位向量），每物理步确定性演化并随状态回滚。 */
 	UPROPERTY(BlueprintReadOnly, Category = "Yan|PairedMovement")
 	FVector TravelDirection = FVector::ForwardVector;
+
+	/** 主导方当前沿航向的瞬时推进速度（cm/s），按平地/墙面各自上下限与加速度逐步递增，切面时重置为目标面下限速度并参与回滚。 */
+	UPROPERTY(BlueprintReadOnly, Category = "Yan|PairedMovement")
+	float CurrentSpeed = 0.0f;
 
 	/** 首帧尚无同 Solver 历史记录时，跟随方用于启动收敛的兜底目标锚点。 */
 	UPROPERTY(BlueprintReadOnly, Category = "Yan|PairedMovement")
@@ -160,6 +362,9 @@ struct FPairedMovementSyncState : public FMoverDataStructBase
 
 	/** 按 FMoverTimeStep 判定该配对会话是否仍活跃。 */
 	UE_API bool IsActive(const FMoverTimeStep& TimeStep) const;
+
+	/** 当前是否处于贴墙拖行状态。 */
+	bool IsOnWall() const { return WallState != EPairedWallState::None; }
 
 	/** 判断两个同步状态是否属于同一活跃配对会话的互补角色（Leader 与 Follower）。 */
 	static UE_API bool IsComplementaryPair(
@@ -211,11 +416,27 @@ struct FPairedMovementControlEffect : public FInstantMovementEffect
 	UPROPERTY()
 	bool bEndSession = false;
 
+	/** 结束会话时是否使用下方显式覆写的最后运动态计算跟随方（B）飞出速度（用于墙面脱离联动退出）。 */
+	UPROPERTY()
+	bool bUseExitLaunchOverride = false;
+
+	UPROPERTY()
+	EPairedWallState ExitWallState = EPairedWallState::None;
+
+	UPROPERTY()
+	FVector ExitWallNormal = FVector::ZeroVector;
+
+	UPROPERTY()
+	float ExitLaunchSpeed = 0.0f;
+
 	UPROPERTY()
 	FName GroundModeName = NAME_None;
 
 	UPROPERTY()
 	FName AirModeName = NAME_None;
+
+	UPROPERTY()
+	FName WallModeName = NAME_None;
 
 	UPROPERTY()
 	FName ExitModeName = NAME_None;
@@ -254,6 +475,46 @@ struct TStructOpsTypeTraits<FPairedMovementControlEffect> : public TStructOpsTyp
 	};
 };
 
+/** 物理线程转换器内部入队的贴墙状态切换即时效果，确保同物理帧无空窗写入/清除并完整参与回滚。 */
+USTRUCT()
+struct FPairedMovementWallStateEffect : public FInstantMovementEffect
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	uint64 SessionId = 0;
+
+	UPROPERTY()
+	EPairedWallState NewWallState = EPairedWallState::None;
+
+	UPROPERTY()
+	FVector WallNormal = FVector::ZeroVector;
+
+	UPROPERTY()
+	FVector TravelDirection = FVector::ForwardVector;
+
+	UPROPERTY()
+	int32 WallReenterCooldownFrames = 0;
+
+	//~Begin FInstantMovementEffect Interface
+	UE_API virtual bool ApplyMovementEffect(FApplyMovementEffectParams& ApplyEffectParams, FMoverSyncState& OutputState) override;
+	UE_API virtual bool ApplyMovementEffect_Async(FApplyMovementEffectParams_Async& ApplyEffectParams, FMoverSyncState& OutputState) override;
+	UE_API virtual FInstantMovementEffect* Clone() const override;
+	UE_API virtual void NetSerialize(FArchive& Ar) override;
+	UE_API virtual UScriptStruct* GetScriptStruct() const override;
+	UE_API virtual FString ToSimpleString() const override;
+	//~End FInstantMovementEffect Interface
+};
+
+template <>
+struct TStructOpsTypeTraits<FPairedMovementWallStateEffect> : public TStructOpsTypeTraitsBase2<FPairedMovementWallStateEffect>
+{
+	enum
+	{
+		WithCopy = true
+	};
+};
+
 /** 客户端激活配对技能时随 GAS TargetData 上报的本地已 Finalize 服务端物理帧号。 */
 USTRUCT()
 struct FPairedMovementActivationTargetData : public FGameplayAbilityTargetData
@@ -285,20 +546,100 @@ struct TStructOpsTypeTraits<FPairedMovementActivationTargetData> : public TStruc
 /** 双人协同移动纯数学计算（确定性、无副作用，供物理线程与单元测试直接调用）。 */
 namespace PairedMovementMath
 {
+	/** 按当前表面状态（平地/非贴墙 vs 贴墙）解析对应的速度下限、上限与前向加速度。 */
+	UE_API void ResolveSpeedProfile(
+		EPairedWallState WallState,
+		const FPairedMovementMotionParams& Params,
+		float& OutMinSpeed,
+		float& OutMaxSpeed,
+		float& OutAcceleration);
+
+	/** 在 [MinSpeed, MaxSpeed] 范围内按 Acceleration * DeltaSeconds 确定性递增速度。 */
+	UE_API float AdvanceSpeed(
+		float CurrentSpeed,
+		float MinSpeed,
+		float MaxSpeed,
+		float Acceleration,
+		float DeltaSeconds);
+
+	/** 解析平地与墙面配置中的最高可能推进速度（用于跟随方追踪速度保底）。 */
+	UE_API float ResolveMaxPossibleSpeed(const FPairedMovementMotionParams& Params);
+
 	/**
-	 * 基于当前水平前进方向、世界空间移动输入与 PlayerControlRatio（默认 0.2）计算本物理步的新水平航向与水平线速度。
-	 * 无输入时保持原水平航向与 ForwardSpeed 直线推进；有输入时施加类 Falling 受控偏转。
+	 * 基于当前水平前进方向、当前推进速度、世界空间移动输入与 PlayerControlRatio（默认 0.2）计算本物理步的新水平航向、水平线速度与递增后的速度。
+	 * 无输入时保持原水平航向按平地加速度平滑提速至上限；有输入时施加类 Falling 受控偏转。
 	 */
 	UE_API void ComputeControlledHorizontalStep(
 		const FVector& CurrentDirection,
+		float CurrentSpeed,
 		const FVector& MoveInputWorld,
 		const FPairedMovementMotionParams& Params,
 		float DeltaSeconds,
 		FVector& OutNextDirection,
-		FVector& OutHorizontalVelocity);
+		FVector& OutHorizontalVelocity,
+		float& OutNextSpeed);
 
 	/**
-	 * 按主导方（A）实时位姿与是否已在本帧完成 Tick 的补偿，计算跟随方（B）本帧期望锚点与朝向 Yaw。
+	 * 判定碰撞表面法线是否属于可贴墙面（|Nz| <= MaxWallNormalZ，排除地面/可行走斜坡/天花板）。
+	 */
+	UE_API bool IsWallSurfaceNormal(const FVector& SurfaceNormal, float MaxWallNormalZ = 0.45f);
+
+	/**
+	 * 撞墙瞬间按入射推进方向（正面直撞时依次回退玩家输入、控制器朝向与默认左墙）裁决左右墙方位及初始沿墙切向。
+	 */
+	UE_API bool ResolveWallImpact(
+		const FVector& TravelDirection,
+		const FVector& WallNormal,
+		const FVector& MoveInputWorld,
+		const FVector& ControlForwardWorld,
+		const FPairedWallDragParams& WallParams,
+		EPairedWallState& OutWallState,
+		FVector& OutInitialWallDirection);
+
+	/**
+	 * 贴墙推进受控步进：将主导方平地左右输入映射为墙面切平面内的斜向上/斜向下偏转（受最大俯仰角限制，不反向掉头），
+	 * 随实时墙面法线重投影以平滑贴合弧面与平缓折角墙，并按墙面加速度从 WallMinSpeed 逐步加速至 WallMaxSpeed。
+	 */
+	UE_API void ComputeWallControlledStep(
+		const FVector& CurrentDirection,
+		float CurrentSpeed,
+		const FVector& WallNormal,
+		EPairedWallState WallState,
+		const FVector& MoveInputWorld,
+		const FVector& ControlRightWorld,
+		const FPairedMovementMotionParams& Params,
+		float DeltaSeconds,
+		FVector& OutNextDirection,
+		FVector& OutWallVelocity,
+		float& OutNextSpeed);
+
+	/** 计算贴墙期间主导方胶囊中心相对墙面的期望外法线 Stand-off 距离（使被推方紧贴墙面且双方不重叠）。 */
+	UE_API float ComputeLeaderWallStandOffDistance(float CapsuleRadius, EPairedWallState WallState, const FPairedWallDragParams& WallParams);
+
+	/** 按当前贴墙侧方位解析跟随方相对主导方的局部偏移与朝向偏角。 */
+	UE_API void ResolveFollowerRelativePose(
+		EPairedWallState WallState,
+		const FPairedMovementMotionParams& Params,
+		FVector& OutRelativeOffset,
+		float& OutRelativeYawDegrees);
+
+	/**
+	 * 按主导方（A）实时位姿、是否已在本帧完成 Tick 的补偿及贴墙状态，计算跟随方（B）本帧期望锚点与朝向 Yaw。
+	 */
+	UE_API void ComputeFollowerAnchor(
+		const FVector& LeaderLocation,
+		const FVector& LeaderVelocity,
+		const FVector& LeaderDirection,
+		bool bLeaderAlreadyTickedThisFrame,
+		EPairedWallState LeaderWallState,
+		const FPairedMovementMotionParams& Params,
+		float DeltaSeconds,
+		FVector& OutLeaderEndLocation,
+		FVector& OutAnchorLocation,
+		float& OutTargetFacingYaw);
+
+	/**
+	 * 按主导方（A）实时位姿与是否已在本帧完成 Tick 的补偿，计算跟随方（B）本帧期望锚点与朝向 Yaw（常规非贴墙便捷重载）。
 	 */
 	UE_API void ComputeFollowerAnchor(
 		const FVector& LeaderLocation,
@@ -311,8 +652,48 @@ namespace PairedMovementMath
 		FVector& OutAnchorLocation,
 		float& OutTargetFacingYaw);
 
-	/** 计算将当前 Yaw 平滑转至目标 Yaw 所需的角速度（度/秒），带死区与最大角速度钳制。 */
-	UE_API float ComputeYawRateDegrees(float CurrentYaw, float TargetYaw, float MaxTurnRateDegPerSec, float DeltaSeconds, float DeadzoneDegrees = 0.5f);
+	/** 计算将当前 Yaw 平滑转至目标 Yaw 所需的角速度（度/秒），支持指数阻尼缓出、无超调与最大角速度钳制。 */
+	UE_API float ComputeYawRateDegrees(
+		float CurrentYaw,
+		float TargetYaw,
+		float MaxTurnRateDegPerSec,
+		float DeltaSeconds,
+		float DeadzoneDegrees = 0.05f,
+		float InterpSpeed = 0.0f);
+
+	/**
+	 * 计算协同移动 CAS 角色骨骼网格体在自身 Actor 局部空间下的 3D 视觉倾角四元数（Pitch + 倾斜墙面 Roll），
+	 * 使双人 CAS 朝向平滑跟随主导方（A）的 3D 移动方向并严格保持双人相对刚性对齐。
+	 */
+	UE_API FQuat ComputeVisualMeshTiltQuat(
+		const FVector& LeaderMoveDirection,
+		EPairedWallState WallState,
+		const FVector& WallNormal,
+		float ParticipantRelativeYawDegrees,
+		float MaxPitchDegrees);
+
+	/**
+	 * 计算跟随方（B）在技能结束或从墙面脱离时的飞出速度：
+	 * 沿最后推进方向继承最后速度并叠加 ExtraLaunchSpeed，附带可调的向上抬升；贴墙离开时额外叠加沿墙外法线的离墙分量。
+	 */
+	UE_API FVector ComputeFollowerExitLaunchVelocity(
+		const FVector& PriorVelocity,
+		const FVector& LastTravelDirection,
+		float LastSpeed,
+		EPairedWallState WallState,
+		const FVector& WallNormal,
+		const FPairedFollowerLaunchParams& LaunchParams);
+
+	/**
+	 * 计算主导方（A）在技能结束或从墙面脱离时按 LeaderExitVelocityScale 缩放后的继承飞出速度（Scale <= 0 时返回零向量）。
+	 */
+	UE_API FVector ComputeLeaderExitLaunchVelocity(
+		const FVector& PriorVelocity,
+		const FVector& LastTravelDirection,
+		float LastSpeed,
+		EPairedWallState WallState,
+		const FVector& WallNormal,
+		const FPairedFollowerLaunchParams& LaunchParams);
 
 	/** 根据基础最小调度延迟与参与方 RTT，计算避免客户端错过目标物理帧的安全调度延迟（秒）。 */
 	UE_API double ComputeSafeActionDelaySeconds(double BaseMinDelaySeconds, double MaxParticipantRttSeconds);

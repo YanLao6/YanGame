@@ -3,6 +3,9 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Components/CapsuleComponent.h"
+#include "Animation/AnimInstance.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "ContextualAnimSceneAsset.h"
 #include "Engine/World.h"
 #include "Framework/Threading.h"
 #include "GameFramework/Pawn.h"
@@ -85,18 +88,21 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 bool FPairedMovementControlledHorizontalStepTest::RunTest(const FString& Parameters)
 {
 	FPairedMovementMotionParams Params;
-	Params.ForwardSpeed = 1200.0f;
+	Params.GroundMinSpeed = 1200.0f;
+	Params.GroundMaxSpeed = 1200.0f;
+	Params.GroundAcceleration = 0.0f;
 	Params.PlayerControlRatio = 0.2f;
 	Params.ControlAcceleration = 5000.0f;
 	Params.bAllowBackwardSlowdown = false;
 
 	const FVector InitialDir = FVector::ForwardVector;
 	const float Dt = 0.05f;
+	float NextSpeed = 0.0f;
 
 	// 1. 无输入：保持 A 的水平朝向直线推进，Z 分量严格为 0。
 	FVector NoInputDir = FVector::ZeroVector;
 	FVector NoInputVel = FVector::ZeroVector;
-	PairedMovementMath::ComputeControlledHorizontalStep(InitialDir, FVector::ZeroVector, Params, Dt, NoInputDir, NoInputVel);
+	PairedMovementMath::ComputeControlledHorizontalStep(InitialDir, 1200.0f, FVector::ZeroVector, Params, Dt, NoInputDir, NoInputVel, NextSpeed);
 	TestTrue(TEXT("无输入保持原水平航向"), NoInputDir.Equals(InitialDir, 1e-4));
 	TestTrue(TEXT("无输入保持基础推进速度"), NoInputVel.Equals(InitialDir * 1200.0, 1e-2));
 	TestEqual(TEXT("空中/水平推进 Z 速度必须为 0"), NoInputVel.Z, 0.0);
@@ -104,7 +110,7 @@ bool FPairedMovementControlledHorizontalStepTest::RunTest(const FString& Paramet
 	// 2. 右侧输入：0.2 控制权应产生适度右偏，且幅度严格介于 0 与 1.0 控制权之间。
 	FVector RightDir02 = FVector::ZeroVector;
 	FVector RightVel02 = FVector::ZeroVector;
-	PairedMovementMath::ComputeControlledHorizontalStep(InitialDir, FVector::RightVector, Params, Dt, RightDir02, RightVel02);
+	PairedMovementMath::ComputeControlledHorizontalStep(InitialDir, 1200.0f, FVector::RightVector, Params, Dt, RightDir02, RightVel02, NextSpeed);
 	TestTrue(TEXT("0.2 控制权向右偏转"), RightDir02.Y > 0.01 && RightDir02.X > 0.9);
 	TestTrue(TEXT("偏转后维持水平单位航向"), FMath::IsNearlyEqual(RightDir02.Size2D(), 1.0, 1e-4) && FMath::IsNearlyZero(RightDir02.Z));
 	TestTrue(TEXT("偏转后维持推进总速率"), FMath::IsNearlyEqual(RightVel02.Size2D(), 1200.0, 1e-1));
@@ -113,20 +119,20 @@ bool FPairedMovementControlledHorizontalStepTest::RunTest(const FString& Paramet
 	FullControlParams.PlayerControlRatio = 1.0f;
 	FVector RightDir10 = FVector::ZeroVector;
 	FVector RightVel10 = FVector::ZeroVector;
-	PairedMovementMath::ComputeControlledHorizontalStep(InitialDir, FVector::RightVector, FullControlParams, Dt, RightDir10, RightVel10);
+	PairedMovementMath::ComputeControlledHorizontalStep(InitialDir, 1200.0f, FVector::RightVector, FullControlParams, Dt, RightDir10, RightVel10, NextSpeed);
 	TestTrue(TEXT("0.2 控制权偏转量显著小于 1.0 全控制"), RightDir02.Y < RightDir10.Y * 0.4);
 
 	FPairedMovementMotionParams ZeroControlParams = Params;
 	ZeroControlParams.PlayerControlRatio = 0.0f;
 	FVector RightDir00 = FVector::ZeroVector;
 	FVector RightVel00 = FVector::ZeroVector;
-	PairedMovementMath::ComputeControlledHorizontalStep(InitialDir, FVector::RightVector, ZeroControlParams, Dt, RightDir00, RightVel00);
+	PairedMovementMath::ComputeControlledHorizontalStep(InitialDir, 1200.0f, FVector::RightVector, ZeroControlParams, Dt, RightDir00, RightVel00, NextSpeed);
 	TestTrue(TEXT("0.0 控制权完全忽略横向输入"), RightDir00.Equals(InitialDir, 1e-4));
 
 	// 3. 反向输入：默认不允许刹车或掉头。
 	FVector BackDir = FVector::ZeroVector;
 	FVector BackVel = FVector::ZeroVector;
-	PairedMovementMath::ComputeControlledHorizontalStep(InitialDir, -FVector::ForwardVector, Params, Dt, BackDir, BackVel);
+	PairedMovementMath::ComputeControlledHorizontalStep(InitialDir, 1200.0f, -FVector::ForwardVector, Params, Dt, BackDir, BackVel, NextSpeed);
 	TestTrue(TEXT("反向输入不改变前进方向"), BackDir.Equals(InitialDir, 1e-4));
 	TestTrue(TEXT("默认不因反向输入减速"), FMath::IsNearlyEqual(BackVel.Size2D(), 1200.0, 1e-1));
 
@@ -136,9 +142,22 @@ bool FPairedMovementControlledHorizontalStepTest::RunTest(const FString& Paramet
 	SlowdownParams.MinForwardSpeedRatio = 0.7f;
 	FVector SlowDir = FVector::ZeroVector;
 	FVector SlowVel = FVector::ZeroVector;
-	PairedMovementMath::ComputeControlledHorizontalStep(InitialDir, -FVector::ForwardVector, SlowdownParams, Dt, SlowDir, SlowVel);
+	PairedMovementMath::ComputeControlledHorizontalStep(InitialDir, 1200.0f, -FVector::ForwardVector, SlowdownParams, Dt, SlowDir, SlowVel, NextSpeed);
 	TestTrue(TEXT("开启减速后速度小于基础速度且不低于下限"), SlowVel.Size2D() < 1200.0 && SlowVel.Size2D() >= 1200.0 * 0.7 - 1e-2);
 	TestTrue(TEXT("减速过程不反向掉头"), FVector::DotProduct(SlowDir, InitialDir) > 0.99);
+
+	// 5. 平地渐进加速：从 GroundMinSpeed 按 GroundAcceleration 递增并在 GroundMaxSpeed 处钳制。
+	FPairedMovementMotionParams RampParams = Params;
+	RampParams.GroundMinSpeed = 600.0f;
+	RampParams.GroundMaxSpeed = 1500.0f;
+	RampParams.GroundAcceleration = 600.0f;
+	float RampSpeed = RampParams.GroundMinSpeed;
+	FVector RampDir = InitialDir;
+	FVector RampVel = FVector::ZeroVector;
+	PairedMovementMath::ComputeControlledHorizontalStep(RampDir, RampSpeed, FVector::ZeroVector, RampParams, 0.5f, RampDir, RampVel, RampSpeed);
+	TestTrue(TEXT("平地推进 0.5s 后从 600 加速至 900"), FMath::IsNearlyEqual(RampSpeed, 900.0f, 1e-2f) && FMath::IsNearlyEqual(RampVel.Size2D(), 900.0, 1e-1));
+	PairedMovementMath::ComputeControlledHorizontalStep(RampDir, RampSpeed, FVector::ZeroVector, RampParams, 2.0f, RampDir, RampVel, RampSpeed);
+	TestTrue(TEXT("平地持续加速严格钳制在 GroundMaxSpeed=1500"), FMath::IsNearlyEqual(RampSpeed, 1500.0f, 1e-2f) && FMath::IsNearlyEqual(RampVel.Size2D(), 1500.0, 1e-1));
 
 	return true;
 }
@@ -167,7 +186,9 @@ bool FPairedMovementFollowerAnchorAndCasOffsetTest::RunTest(const FString& Param
 
 	// 2. 验证 Follower 锚点在 Leader 已 Tick 与未 Tick 两种顺序下的补偿一致性。
 	FPairedMovementMotionParams Params;
-	Params.ForwardSpeed = 1200.0f;
+	Params.GroundMinSpeed = 1200.0f;
+	Params.GroundMaxSpeed = 1200.0f;
+	Params.GroundAcceleration = 0.0f;
 	Params.FollowerRelativeOffset = DerivedOffset;
 	Params.FollowerRelativeYawDegrees = DerivedRelativeYaw;
 
@@ -225,7 +246,9 @@ bool FPairedMovementSyncStateAndControlEffectTest::RunTest(const FString& Parame
 	StartEffect.GroundModeName = UChaosPairedMoveGroundMode::ModeName;
 	StartEffect.AirModeName = UChaosPairedMoveAirMode::ModeName;
 	StartEffect.InitialDirection = FVector(1.0, 1.0, 0.5).GetSafeNormal();
-	StartEffect.Params.ForwardSpeed = 1350.0f;
+	StartEffect.Params.GroundMinSpeed = 650.0f;
+	StartEffect.Params.GroundMaxSpeed = 1350.0f;
+	StartEffect.Params.GroundAcceleration = 500.0f;
 	StartEffect.Params.PlayerControlRatio = 0.2f;
 	StartEffect.Params.MaxDurationSeconds = 2.0f;
 
@@ -237,6 +260,7 @@ bool FPairedMovementSyncStateAndControlEffectTest::RunTest(const FString& Parame
 		return false;
 	}
 	TestEqual(TEXT("SessionId 匹配"), AppliedState->SessionId, static_cast<uint64>(42));
+	TestTrue(TEXT("会话启动以平地下限速度起速"), FMath::IsNearlyEqual(AppliedState->CurrentSpeed, 650.0f, 1e-2f));
 	TestTrue(TEXT("初始方向投影至水平面"), FMath::IsNearlyZero(AppliedState->TravelDirection.Z) && FMath::IsNearlyEqual(AppliedState->TravelDirection.Size2D(), 1.0, 1e-4));
 	TestEqual(TEXT("StartServerFrame 正确写入"), AppliedState->StartServerFrame, 100);
 	TestEqual(TEXT("ExpirationServerFrame 按固定步长正确计算"), AppliedState->ExpirationServerFrame, 100 + FMath::CeilToInt32(2.0 / (TimeStep.StepMs * 0.001)));
@@ -272,10 +296,15 @@ bool FPairedMovementSyncStateAndControlEffectTest::RunTest(const FString& Parame
 	FollowerState.SessionId = 99;
 	TestFalse(TEXT("不同会话不互为配对"), FPairedMovementSyncState::IsComplementaryPair(*AppliedState, FollowerState, 150, 1500.0));
 
-	// 4. 结束控制效果：保留槽位仅清零状态（保证 UpdateWorkingStateFromSyncState 同帧覆盖）、清零水平速度并具备幂等性。
+	// 4. 结束控制效果：保留槽位仅清零状态（保证 UpdateWorkingStateFromSyncState 同帧覆盖）、主导方按缩放继承末速或归零，并具备幂等性。
 	FMoverDefaultSyncState& DefaultSync = LeaderSync.SyncStateCollection.FindOrAddMutableDataByType<FMoverDefaultSyncState>();
 	DefaultSync.MoveDirectionIntent = FVector::ForwardVector;
 	DefaultSync.SetTransforms_WorldSpace(FVector(500.0, 0.0, 100.0), FRotator::ZeroRotator, FVector(1200.0, 200.0, -50.0), FVector(0.0, 0.0, 90.0));
+
+	if (FPairedMovementSyncState* PreEndLeader = LeaderSync.SyncStateCollection.FindMutableDataByType<FPairedMovementSyncState>())
+	{
+		PreEndLeader->Params.FollowerLaunchParams.LeaderExitVelocityScale = 0.0f;
+	}
 
 	FPairedMovementControlEffect EndEffect;
 	EndEffect.SessionId = 42;
@@ -557,6 +586,557 @@ bool FPairedMovementTargetingFilterTest::RunTest(const FString& Parameters)
 		FName(TEXT("BackendLiaisonComponent")),
 		RF_Transient);
 	TestNotNull(TEXT("可以 Actor 为 Outer 正常创建 UPairedMovementBackendComponent"), BackendLiaison);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FPairedMovementWallImpactAndControlTest,
+	"YanGame.ShinjukuShowdown.PairedMovement.WallImpactAndControl",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FPairedMovementWallImpactAndControlTest::RunTest(const FString& Parameters)
+{
+	FPairedMovementMotionParams Params;
+	Params.GroundMinSpeed = 600.0f;
+	Params.GroundMaxSpeed = 1500.0f;
+	Params.GroundAcceleration = 600.0f;
+	Params.WallParams.bEnableWallDrag = true;
+	Params.WallParams.WallMinSpeed = 1200.0f;
+	Params.WallParams.WallMaxSpeed = 1200.0f;
+	Params.WallParams.WallAcceleration = 0.0f;
+	Params.WallParams.WallControlRatio = 0.2f;
+	Params.WallParams.WallControlAcceleration = 5000.0f;
+	Params.WallParams.MaxWallPitchDegrees = 40.0f;
+	Params.WallParams.WallMaxNormalZ = 0.45f;
+	Params.WallParams.WallMaxApproachDot = -0.15f;
+
+	// 1. 墙面法线分类：竖直/陡墙为 true，地面/平缓斜坡/天花板为 false。
+	TestTrue(TEXT("竖直墙法线判定为墙面"), PairedMovementMath::IsWallSurfaceNormal(FVector(0.0, 1.0, 0.0), Params.WallParams.WallMaxNormalZ));
+	TestTrue(TEXT("微倾斜墙法线判定为墙面"), PairedMovementMath::IsWallSurfaceNormal(FVector(0.0, 0.92, 0.39).GetSafeNormal(), Params.WallParams.WallMaxNormalZ));
+	TestFalse(TEXT("水平地面法线不判定为墙面"), PairedMovementMath::IsWallSurfaceNormal(FVector::UpVector, Params.WallParams.WallMaxNormalZ));
+	TestFalse(TEXT("天花板法线不判定为墙面"), PairedMovementMath::IsWallSurfaceNormal(-FVector::UpVector, Params.WallParams.WallMaxNormalZ));
+
+	// 2. 撞墙左右手裁决：墙在 Y=0，外法线 N = +Y（空气在 Y>0）。
+	//    向 +X 偏墙推进 -> 墙在 A 左侧（LeftWall，左手推左墙），初始切向 +X；
+	//    向 -X 偏墙推进 -> 墙在 A 右侧（RightWall，右手推右墙），初始切向 -X。
+	const FVector WallNormal = FVector(0.0, 1.0, 0.0);
+	EPairedWallState ResolvedSide = EPairedWallState::None;
+	FVector InitialWallDir = FVector::ZeroVector;
+
+	TestTrue(TEXT("斜向右前撞墙解析为左墙"),
+		PairedMovementMath::ResolveWallImpact(
+			FVector(0.6, -0.8, 0.0).GetSafeNormal(),
+			WallNormal,
+			FVector::ZeroVector,
+			FVector::ZeroVector,
+			Params.WallParams,
+			ResolvedSide,
+			InitialWallDir));
+	TestEqual(TEXT("斜向 +X 撞墙判定 LeftWall"), ResolvedSide, EPairedWallState::LeftWall);
+	TestTrue(TEXT("LeftWall 初始沿墙方向为 +X"), InitialWallDir.Equals(FVector::ForwardVector, 1e-3));
+
+	TestTrue(TEXT("斜向左前撞墙解析为右墙"),
+		PairedMovementMath::ResolveWallImpact(
+			FVector(-0.6, -0.8, 0.0).GetSafeNormal(),
+			WallNormal,
+			FVector::ZeroVector,
+			FVector::ZeroVector,
+			Params.WallParams,
+			ResolvedSide,
+			InitialWallDir));
+	TestEqual(TEXT("斜向 -X 撞墙判定 RightWall"), ResolvedSide, EPairedWallState::RightWall);
+	TestTrue(TEXT("RightWall 初始沿墙方向为 -X"), InitialWallDir.Equals(-FVector::ForwardVector, 1e-3));
+
+	// 3. 正面垂直撞墙（沿 -Y）：按玩家移动输入优先裁决；无输入时默认 LeftWall。
+	TestTrue(TEXT("正面直撞且输入偏向 -X 时解析为 RightWall"),
+		PairedMovementMath::ResolveWallImpact(
+			FVector(0.0, -1.0, 0.0),
+			WallNormal,
+			FVector(-1.0, 0.0, 0.0),
+			FVector::ZeroVector,
+			Params.WallParams,
+			ResolvedSide,
+			InitialWallDir));
+	TestEqual(TEXT("正面直撞输入 -X 判定 RightWall"), ResolvedSide, EPairedWallState::RightWall);
+
+	TestTrue(TEXT("正面直撞无输入无朝向回退默认 LeftWall"),
+		PairedMovementMath::ResolveWallImpact(
+			FVector(0.0, -1.0, 0.0),
+			WallNormal,
+			FVector::ZeroVector,
+			FVector::ZeroVector,
+			Params.WallParams,
+			ResolvedSide,
+			InitialWallDir));
+	TestEqual(TEXT("正面直撞无输入默认 LeftWall"), ResolvedSide, EPairedWallState::LeftWall);
+
+	// 4. 背离墙面推进不得触发贴墙。
+	TestFalse(TEXT("远离墙面运动拒绝进入贴墙"),
+		PairedMovementMath::ResolveWallImpact(
+			FVector(0.0, 1.0, 0.0),
+			WallNormal,
+			FVector::ZeroVector,
+			FVector::ZeroVector,
+			Params.WallParams,
+			ResolvedSide,
+			InitialWallDir));
+
+	// 5. 墙面受控偏转：平地左右输入（A/D）映射为墙面内上下偏转（左墙 A 上 / D 下；右墙 D 上 / A 下）。
+	const float Dt = 0.05f;
+	FVector NextDir = FVector::ZeroVector;
+	FVector WallVel = FVector::ZeroVector;
+	float NextWallSpeed = 0.0f;
+
+	// 5a. 左墙（前进 +X，N = +Y，ControlRight = +Y）：零输入保持水平 +X。
+	PairedMovementMath::ComputeWallControlledStep(
+		FVector::ForwardVector, 1200.0f, WallNormal, EPairedWallState::LeftWall,
+		FVector::ZeroVector, FVector::RightVector, Params, Dt, NextDir, WallVel, NextWallSpeed);
+	TestTrue(TEXT("左墙零输入保持水平沿墙前进"), NextDir.Equals(FVector::ForwardVector, 1e-4));
+	TestTrue(TEXT("左墙零输入保持速率 1200"), FMath::IsNearlyEqual(WallVel.Size(), 1200.0, 1e-1));
+
+	// 5b. 左墙按 A（向墙侧 -Y）应向上偏转（Z > 0），按 D（离墙侧 +Y）应向下偏转（Z < 0）。
+	PairedMovementMath::ComputeWallControlledStep(
+		FVector::ForwardVector, 1200.0f, WallNormal, EPairedWallState::LeftWall,
+		-FVector::RightVector, FVector::RightVector, Params, Dt, NextDir, WallVel, NextWallSpeed);
+	TestTrue(TEXT("左墙按 A 向上偏转且紧贴墙面"), NextDir.Z > 0.01 && NextDir.X > 0.0 && FMath::IsNearlyZero(NextDir.Y, 1e-4));
+	TestTrue(TEXT("左墙偏转后维持总速率"), FMath::IsNearlyEqual(WallVel.Size(), 1200.0, 1e-1));
+
+	PairedMovementMath::ComputeWallControlledStep(
+		FVector::ForwardVector, 1200.0f, WallNormal, EPairedWallState::LeftWall,
+		FVector::RightVector, FVector::RightVector, Params, Dt, NextDir, WallVel, NextWallSpeed);
+	TestTrue(TEXT("左墙按 D 向下偏转且紧贴墙面"), NextDir.Z < -0.01 && NextDir.X > 0.0 && FMath::IsNearlyZero(NextDir.Y, 1e-4));
+
+	// 5c. 右墙（前进 -X，N = +Y，ControlRight = -Y）：按 D（向墙侧 -Y）应向上偏转，按 A（离墙侧 +Y）应向下偏转。
+	PairedMovementMath::ComputeWallControlledStep(
+		-FVector::ForwardVector, 1200.0f, WallNormal, EPairedWallState::RightWall,
+		-FVector::RightVector, -FVector::RightVector, Params, Dt, NextDir, WallVel, NextWallSpeed);
+	TestTrue(TEXT("右墙按 D 向上偏转且紧贴墙面"), NextDir.Z > 0.01 && NextDir.X < 0.0 && FMath::IsNearlyZero(NextDir.Y, 1e-4));
+
+	PairedMovementMath::ComputeWallControlledStep(
+		-FVector::ForwardVector, 1200.0f, WallNormal, EPairedWallState::RightWall,
+		FVector::RightVector, -FVector::RightVector, Params, Dt, NextDir, WallVel, NextWallSpeed);
+	TestTrue(TEXT("右墙按 A 向下偏转且紧贴墙面"), NextDir.Z < -0.01 && NextDir.X < 0.0 && FMath::IsNearlyZero(NextDir.Y, 1e-4));
+
+	// 5d. 反转开关生效。
+	FPairedMovementMotionParams InvertedParams = Params;
+	InvertedParams.WallParams.bInvertWallVerticalSteer = true;
+	PairedMovementMath::ComputeWallControlledStep(
+		FVector::ForwardVector, 1200.0f, WallNormal, EPairedWallState::LeftWall,
+		-FVector::RightVector, FVector::RightVector, InvertedParams, Dt, NextDir, WallVel, NextWallSpeed);
+	TestTrue(TEXT("开启反转开关后左墙按 A 向下偏转"), NextDir.Z < -0.01);
+
+	// 5e. 持续按上必须被 MaxWallPitchDegrees（40 度）严格钳制，绝不垂直翻头。
+	FVector PitchedDir = FVector::ForwardVector;
+	for (int32 Step = 0; Step < 60; ++Step)
+	{
+		PairedMovementMath::ComputeWallControlledStep(
+			PitchedDir, 1200.0f, WallNormal, EPairedWallState::LeftWall,
+			-FVector::RightVector, FVector::RightVector, Params, 0.05f, PitchedDir, WallVel, NextWallSpeed);
+	}
+	const double ExpectedMaxSin = FMath::Sin(FMath::DegreesToRadians(40.0));
+	TestTrue(TEXT("持续向上偏转受 MaxWallPitchDegrees 上限钳制"), PitchedDir.Z <= ExpectedMaxSin + 1e-3 && PitchedDir.Z >= ExpectedMaxSin - 0.02);
+	TestTrue(TEXT("钳制后仍沿正方向前进不掉头"), PitchedDir.X > 0.5);
+
+	// 5f. 弧面墙法线旋转 20 度后，推进方向自动贴合新墙切平面并保持正交。
+	const FVector CurvedWallNormal = FRotator(0.0, 20.0, 0.0).RotateVector(WallNormal).GetSafeNormal();
+	PairedMovementMath::ComputeWallControlledStep(
+		PitchedDir, 1200.0f, CurvedWallNormal, EPairedWallState::LeftWall,
+		FVector::ZeroVector, FVector::ZeroVector, Params, Dt, NextDir, WallVel, NextWallSpeed);
+	TestTrue(TEXT("弧面墙旋转后速度严格垂直于新墙法线"), FMath::Abs(FVector::DotProduct(NextDir, CurvedWallNormal)) < 1e-3);
+
+	// 5g. 墙面独立渐进加速：从 WallMinSpeed 按 WallAcceleration 递增至 WallMaxSpeed 后钳制。
+	FPairedMovementMotionParams WallRampParams = Params;
+	WallRampParams.WallParams.WallMinSpeed = 700.0f;
+	WallRampParams.WallParams.WallMaxSpeed = 1800.0f;
+	WallRampParams.WallParams.WallAcceleration = 900.0f;
+	float WallRampSpeed = WallRampParams.WallParams.WallMinSpeed;
+	FVector WallRampDir = FVector::ForwardVector;
+	PairedMovementMath::ComputeWallControlledStep(
+		WallRampDir, WallRampSpeed, WallNormal, EPairedWallState::LeftWall,
+		FVector::ZeroVector, FVector::RightVector, WallRampParams, 0.5f, WallRampDir, WallVel, WallRampSpeed);
+	TestTrue(TEXT("墙面推进 0.5s 后从 700 加速至 1150"), FMath::IsNearlyEqual(WallRampSpeed, 1150.0f, 1e-2f) && FMath::IsNearlyEqual(WallVel.Size(), 1150.0, 1e-1));
+	PairedMovementMath::ComputeWallControlledStep(
+		WallRampDir, WallRampSpeed, WallNormal, EPairedWallState::LeftWall,
+		FVector::ZeroVector, FVector::RightVector, WallRampParams, 2.0f, WallRampDir, WallVel, WallRampSpeed);
+	TestTrue(TEXT("墙面持续加速严格钳制在 WallMaxSpeed=1800"), FMath::IsNearlyEqual(WallRampSpeed, 1800.0f, 1e-2f) && FMath::IsNearlyEqual(WallVel.Size(), 1800.0, 1e-1));
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FPairedMovementWallFormationSyncAndTransitionsTest,
+	"YanGame.ShinjukuShowdown.PairedMovement.WallFormationSyncAndTransitions",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FPairedMovementWallFormationSyncAndTransitionsTest::RunTest(const FString& Parameters)
+{
+	// 1. 验证由 CAS_WallDrag_DragEnd_Left / Right 首帧 MeshToScene 自动推导局部偏移与偏角。
+	const FTransform MeshToRoot(FRotator(0.0, -90.0, 0.0), FVector(0.0, 0.0, -90.0));
+	const FTransform LeaderTrackRoot(FRotator::ZeroRotator, FVector::ZeroVector);
+	const FTransform LeftVictimTrackRoot(FRotator::ZeroRotator, FVector(41.4, -3.2, 0.0));
+	const FTransform RightVictimTrackRoot(FRotator::ZeroRotator, FVector(-41.4, -3.2, 0.0));
+
+	FVector LeftOffset = FVector::ZeroVector;
+	float LeftRelYaw = 999.0f;
+	TestTrue(TEXT("推导左墙 CAS 偏移成功"),
+		UPairedSceneActorComponent::ComputeRelativeOffsetFromSceneTransforms(
+			MeshToRoot.Inverse() * LeaderTrackRoot,
+			MeshToRoot.Inverse() * LeftVictimTrackRoot,
+			LeftOffset,
+			LeftRelYaw));
+	TestTrue(TEXT("左墙偏移匹配 (-3.2, -41.4, 0)"), LeftOffset.Equals(FVector(-3.2, -41.4, 0.0), 0.1));
+	TestTrue(TEXT("左墙偏角匹配 0 度"), FMath::IsNearlyZero(LeftRelYaw, 0.1f));
+
+	FVector RightOffset = FVector::ZeroVector;
+	float RightRelYaw = 999.0f;
+	TestTrue(TEXT("推导右墙 CAS 偏移成功"),
+		UPairedSceneActorComponent::ComputeRelativeOffsetFromSceneTransforms(
+			MeshToRoot.Inverse() * LeaderTrackRoot,
+			MeshToRoot.Inverse() * RightVictimTrackRoot,
+			RightOffset,
+			RightRelYaw));
+	TestTrue(TEXT("右墙偏移匹配 (-3.2, +41.4, 0)"), RightOffset.Equals(FVector(-3.2, 41.4, 0.0), 0.1));
+	TestTrue(TEXT("右墙偏角匹配 0 度"), FMath::IsNearlyZero(RightRelYaw, 0.1f));
+
+	// 2. 验证 Leader Stand-off 距离与 Follower 三态锚点（确保 B 紧贴墙面不穿墙、A 居外侧不重叠）。
+	FPairedMovementMotionParams Params;
+	Params.GroundMinSpeed = 600.0f;
+	Params.GroundMaxSpeed = 1500.0f;
+	Params.GroundAcceleration = 600.0f;
+	Params.WallParams.bEnableWallDrag = true;
+	Params.WallParams.WallMinSpeed = 750.0f;
+	Params.WallParams.WallMaxSpeed = 1800.0f;
+	Params.WallParams.WallAcceleration = 900.0f;
+	Params.WallParams.WallStandOffClearanceCm = 4.0f;
+	Params.WallParams.LeftWallFollowerOffset = LeftOffset;
+	Params.WallParams.LeftWallFollowerYawDegrees = LeftRelYaw;
+	Params.WallParams.RightWallFollowerOffset = RightOffset;
+	Params.WallParams.RightWallFollowerYawDegrees = RightRelYaw;
+
+	const float StandOffLeft = PairedMovementMath::ComputeLeaderWallStandOffDistance(34.0f, EPairedWallState::LeftWall, Params.WallParams);
+	TestTrue(TEXT("主导方 Stand-off = R + Clearance + |Offset.Y| ≈ 79.4cm"), FMath::IsNearlyEqual(StandOffLeft, 79.4f, 0.1f));
+
+	// 左墙在 Y=0，法线 +Y，A 位于 Y=79.4 沿 (+X, +Z) 斜上推进，B 应落在 Y=38.0 且同步抬高 Z。
+	const FVector LeaderLoc(100.0, StandOffLeft, 200.0);
+	const FVector LeaderDir3D = FVector(0.866, 0.0, 0.5).GetSafeNormal();
+	const FVector LeaderVel3D = LeaderDir3D * 1200.0;
+	FVector UnusedEnd = FVector::ZeroVector;
+	FVector WallFollowerAnchor = FVector::ZeroVector;
+	float WallFollowerYaw = 999.0f;
+	PairedMovementMath::ComputeFollowerAnchor(
+		LeaderLoc, LeaderVel3D, LeaderDir3D, /*bLeaderAlreadyTickedThisFrame=*/true,
+		EPairedWallState::LeftWall, Params, 1.0f / 60.0f,
+		UnusedEnd, WallFollowerAnchor, WallFollowerYaw);
+	TestTrue(TEXT("左墙 Follower Y 紧贴墙面 38cm"), FMath::IsNearlyEqual(WallFollowerAnchor.Y, 38.0, 0.2));
+	// 沿 +30° 墙面俯仰切向刚性旋转 Offset (-3.2, -41.4, 0)：X = 100 - 3.2*cos30° ≈ 97.23，Z = 200 - 3.2*sin30° = 198.4。
+	TestTrue(TEXT("左墙 Follower X 按 3D 俯仰切向刚性对齐"), FMath::IsNearlyEqual(WallFollowerAnchor.X, 100.0 - 3.2 * LeaderDir3D.X, 0.2));
+	TestTrue(TEXT("左墙 Follower Z 按 3D 俯仰切向刚性对齐"), FMath::IsNearlyEqual(WallFollowerAnchor.Z, 200.0 - 3.2 * LeaderDir3D.Z, 0.2));
+	TestTrue(TEXT("左墙 Follower 朝向与 Leader 一致（0 度）"), FMath::IsNearlyZero(WallFollowerYaw, 0.1f));
+
+	// 3. 验证 FPairedMovementWallStateEffect 与 FPairedMovementSyncState 网络序列化/回滚对齐。
+	FMoverTimeStep TimeStep;
+	TimeStep.ServerFrame = 200;
+	TimeStep.BaseSimTimeMs = 2000.0;
+	TimeStep.StepMs = 16.666f;
+	FApplyMovementEffectParams_Async AsyncParams{};
+	AsyncParams.TimeStep = &TimeStep;
+
+	FMoverSyncState Sync;
+	FPairedMovementControlEffect StartEffect;
+	StartEffect.SessionId = 88;
+	StartEffect.Role = EPairedMovementRole::Leader;
+	StartEffect.GroundModeName = UChaosPairedMoveGroundMode::ModeName;
+	StartEffect.AirModeName = UChaosPairedMoveAirMode::ModeName;
+	StartEffect.WallModeName = UChaosPairedMoveWallMode::ModeName;
+	StartEffect.InitialDirection = FVector::ForwardVector;
+	StartEffect.Params = Params;
+	TestTrue(TEXT("启动带 WallModeName 的会话"), StartEffect.ApplyMovementEffect_Async(AsyncParams, Sync));
+	FPairedMovementSyncState* PreWallSync = Sync.SyncStateCollection.FindMutableDataByType<FPairedMovementSyncState>();
+	TestNotNull(TEXT("启动后同步状态有效"), PreWallSync);
+	if (PreWallSync)
+	{
+		TestTrue(TEXT("平地初始速度等于 GroundMinSpeed=600"), FMath::IsNearlyEqual(PreWallSync->CurrentSpeed, 600.0f, 1e-2f));
+		// 模拟平地已加速至上限 1500，随后撞墙必须重置为墙面下限 750。
+		PreWallSync->CurrentSpeed = 1500.0f;
+	}
+
+	FPairedMovementWallStateEffect EnterWallEffect;
+	EnterWallEffect.SessionId = 88;
+	EnterWallEffect.NewWallState = EPairedWallState::RightWall;
+	EnterWallEffect.WallNormal = FVector(0.0, 1.0, 0.0);
+	EnterWallEffect.TravelDirection = FVector(-0.866, 0.0, 0.5).GetSafeNormal();
+	TestTrue(TEXT("FPairedMovementWallStateEffect 写入右墙状态"), EnterWallEffect.ApplyMovementEffect_Async(AsyncParams, Sync));
+
+	FPairedMovementSyncState* WallSync = Sync.SyncStateCollection.FindMutableDataByType<FPairedMovementSyncState>();
+	TestNotNull(TEXT("同步状态存在"), WallSync);
+	if (!WallSync)
+	{
+		return false;
+	}
+	TestEqual(TEXT("WallState 已切换为 RightWall"), WallSync->WallState, EPairedWallState::RightWall);
+	TestEqual(TEXT("WallModeName 正确记录"), WallSync->WallModeName, UChaosPairedMoveWallMode::ModeName);
+	TestTrue(TEXT("平地转入墙面后速度重置为 WallMinSpeed=750"), FMath::IsNearlyEqual(WallSync->CurrentSpeed, 750.0f, 1e-2f));
+	TestTrue(TEXT("WallNormal 正确写入"), WallSync->WallNormal.Equals(FVector(0.0, 1.0, 0.0), 1e-3));
+	TestTrue(TEXT("TravelDirection 保留 3D Z 分量"), WallSync->TravelDirection.Z > 0.4);
+
+	// 序列化往返与 ShouldReconcile 检查（含 CurrentSpeed 回滚校验）。
+	TArray<uint8> Bytes;
+	FMemoryWriter Writer(Bytes);
+	bool bSaveOk = false;
+	FPairedMovementSyncState CopyState = *WallSync;
+	CopyState.NetSerialize(Writer, nullptr, bSaveOk);
+	TestTrue(TEXT("贴墙 SyncState 序列化成功"), bSaveOk);
+
+	FMemoryReader Reader(Bytes);
+	bool bLoadOk = false;
+	FPairedMovementSyncState LoadedState;
+	LoadedState.NetSerialize(Reader, nullptr, bLoadOk);
+	TestTrue(TEXT("贴墙 SyncState 反序列化成功"), bLoadOk);
+	TestFalse(TEXT("反序列化贴墙态完全一致无需回滚"), CopyState.ShouldReconcile(LoadedState));
+
+	LoadedState.CurrentSpeed = 1200.0f;
+	TestTrue(TEXT("CurrentSpeed 偏差超阈必须触发回滚"), CopyState.ShouldReconcile(LoadedState));
+	LoadedState.CurrentSpeed = CopyState.CurrentSpeed;
+
+	LoadedState.WallState = EPairedWallState::LeftWall;
+	TestTrue(TEXT("WallState 差异必须触发回滚"), CopyState.ShouldReconcile(LoadedState));
+
+	// 模拟墙面已加速至 1800，随后离墙切回平地必须重置为平地下限 600。
+	WallSync->CurrentSpeed = 1800.0f;
+
+	// 离墙清除效果。
+	FPairedMovementWallStateEffect LeaveWallEffect;
+	LeaveWallEffect.SessionId = 88;
+	LeaveWallEffect.NewWallState = EPairedWallState::None;
+	LeaveWallEffect.TravelDirection = FVector(-1.0, 0.0, 0.0);
+	LeaveWallEffect.WallReenterCooldownFrames = 8;
+	TestTrue(TEXT("FPairedMovementWallStateEffect 离墙清除成功"), LeaveWallEffect.ApplyMovementEffect_Async(AsyncParams, Sync));
+	TestEqual(TEXT("离墙后 WallState 归 None"), WallSync->WallState, EPairedWallState::None);
+	TestTrue(TEXT("墙面转回平地后速度重置为 GroundMinSpeed=600"), FMath::IsNearlyEqual(WallSync->CurrentSpeed, 600.0f, 1e-2f));
+	TestEqual(TEXT("离墙后写入防抖重入冷却帧数"), WallSync->WallReenterCooldownFrames, 8);
+	TestTrue(TEXT("离墙后 TravelDirection 恢复水平"), FMath::IsNearlyZero(WallSync->TravelDirection.Z, 1e-4));
+	TestTrue(TEXT("ResolveMaxPossibleSpeed 取平地与墙面最高上限 1800"), FMath::IsNearlyEqual(PairedMovementMath::ResolveMaxPossibleSpeed(Params), 1800.0f, 1e-2f));
+
+	// 4. EnterCheck / ToWallCheck / WallToFreeCheck 与 UChaosPairedMoveWallMode 标签约束。
+	FPairedMovementSyncState ModeCheckState = CopyState;
+	TestEqual(TEXT("已在 PairedMoveWall 时全局 EnterCheck 不重复切出"),
+		UChaosPairedMovementEnterCheck::ResolveTargetModeName(ModeCheckState, UChaosPairedMoveWallMode::ModeName, /*bIsGrounded=*/true),
+		NAME_None);
+	TestEqual(TEXT("带活跃贴墙态且尚未处于 WallMode 时 EnterCheck 直接路由到 PairedMoveWall"),
+		UChaosPairedMovementEnterCheck::ResolveTargetModeName(ModeCheckState, DefaultModeNames::Walking, /*bIsGrounded=*/true),
+		UChaosPairedMoveWallMode::ModeName);
+
+	TestFalse(TEXT("失墙 1 帧仍在 3 帧宽限内不离墙"),
+		UChaosPairedWallToFreeCheck::ShouldLeaveWall(/*bHasWallContact=*/false, /*bBlockedBySharpCorner=*/false, /*CurrentLoseContactFrames=*/1, /*GraceFrames=*/3));
+	TestTrue(TEXT("连续失墙达到 3 帧宽限触发离墙"),
+		UChaosPairedWallToFreeCheck::ShouldLeaveWall(/*bHasWallContact=*/false, /*bBlockedBySharpCorner=*/false, /*CurrentLoseContactFrames=*/2, /*GraceFrames=*/3));
+	TestTrue(TEXT("遇锐角死角内凹墙立即触发离墙"),
+		UChaosPairedWallToFreeCheck::ShouldLeaveWall(/*bHasWallContact=*/true, /*bBlockedBySharpCorner=*/true, /*CurrentLoseContactFrames=*/0, /*GraceFrames=*/3));
+
+	const UChaosPairedMoveWallMode* WallModeCDO = GetDefault<UChaosPairedMoveWallMode>();
+	TestNotNull(TEXT("获取 UChaosPairedMoveWallMode CDO"), WallModeCDO);
+	if (WallModeCDO)
+	{
+		TestFalse(TEXT("WallMode 不携带 Mover_IsInAir 标签防 ABP 误切 Falling"), WallModeCDO->HasGameplayTag(Mover_IsInAir, true));
+		TestFalse(TEXT("WallMode 不携带 Mover_IsFlying 标签"), WallModeCDO->HasGameplayTag(Mover_IsFlying, true));
+		TestTrue(TEXT("WallMode 携带 PairedMovement.Wall 标签"), WallModeCDO->HasGameplayTag(PairedMovementTags::Mover_ShinjukuShowdown_PairedMovement_Wall, true));
+	}
+
+	// 5. 物理线程历史快照保存并读回 WallState 与 WallNormal。
+	UPairedMovementSimulation* LeaderSim = NewObject<UPairedMovementSimulation>(GetTransientPackage());
+	TestNotNull(TEXT("构造 LeaderSim"), LeaderSim);
+	if (LeaderSim)
+	{
+		LeaderSim->RecordLeaderFrameSnapshot(88, 200, LeaderLoc, LeaderVel3D, LeaderDir3D, EPairedWallState::LeftWall, FVector(0.0, 1.0, 0.0));
+		Chaos::FFrozenGameThreadContextScope FrozenGTScope;
+		Chaos::FPhysicsThreadContextScope PTScope(/*bIsInPhysicsThread=*/true);
+		FVector OutLoc, OutVel, OutDir, OutWallNormal;
+		EPairedWallState OutWallState = EPairedWallState::None;
+		TestTrue(TEXT("PT 精确读回含墙态的 Leader 快照"),
+			LeaderSim->TryReadRecordedLeaderSnapshot(88, 200, OutLoc, OutVel, OutDir, OutWallState, OutWallNormal));
+		TestEqual(TEXT("快照 WallState 匹配 LeftWall"), OutWallState, EPairedWallState::LeftWall);
+		TestTrue(TEXT("快照 WallNormal 匹配 +Y"), OutWallNormal.Equals(FVector(0.0, 1.0, 0.0), 1e-3));
+	}
+
+	// 6. 验证三态贴墙 CAS 解析与单侧缺失回退规则（供服务端与客户端本地零延迟热切共用）。
+	UContextualAnimSceneAsset* BaseScene = NewObject<UContextualAnimSceneAsset>(GetTransientPackage());
+	UContextualAnimSceneAsset* LeftWallScene = NewObject<UContextualAnimSceneAsset>(GetTransientPackage());
+	UContextualAnimSceneAsset* RightWallScene = NewObject<UContextualAnimSceneAsset>(GetTransientPackage());
+	TestEqual(TEXT("None 态解析为常规 BaseScene"),
+		UPairedSceneActorComponent::ResolvePairedSceneAssetForWallState(EPairedWallState::None, BaseScene, LeftWallScene, RightWallScene),
+		BaseScene);
+	TestEqual(TEXT("LeftWall 态解析为 LeftWallScene"),
+		UPairedSceneActorComponent::ResolvePairedSceneAssetForWallState(EPairedWallState::LeftWall, BaseScene, LeftWallScene, RightWallScene),
+		LeftWallScene);
+	TestEqual(TEXT("RightWall 态解析为 RightWallScene"),
+		UPairedSceneActorComponent::ResolvePairedSceneAssetForWallState(EPairedWallState::RightWall, BaseScene, LeftWallScene, RightWallScene),
+		RightWallScene);
+	TestEqual(TEXT("缺省左墙资产时回退右墙资产"),
+		UPairedSceneActorComponent::ResolvePairedSceneAssetForWallState(EPairedWallState::LeftWall, BaseScene, nullptr, RightWallScene),
+		RightWallScene);
+	TestEqual(TEXT("左右墙资产均未配置时回退常规 BaseScene"),
+		UPairedSceneActorComponent::ResolvePairedSceneAssetForWallState(EPairedWallState::RightWall, BaseScene, nullptr, nullptr),
+		BaseScene);
+
+	// 7. 验证协同移动 CAS 期间关闭腿部 IK 曲线配置与覆写行为。
+	const UPairedSceneActorComponent* PairedSceneCDO = GetDefault<UPairedSceneActorComponent>();
+	TestNotNull(TEXT("获取 UPairedSceneActorComponent CDO"), PairedSceneCDO);
+	if (PairedSceneCDO)
+	{
+		TestEqual(TEXT("默认 DisableLegIKCurveName 匹配 ABP 规范"), PairedSceneCDO->DisableLegIKCurveName, FName(TEXT("DisableLegIK")));
+	}
+
+	USkeletalMeshComponent* TestMesh = NewObject<USkeletalMeshComponent>(GetTransientPackage());
+	UAnimInstance* TestAnimInstance = TestMesh ? NewObject<UAnimInstance>(TestMesh) : nullptr;
+	TestNotNull(TEXT("构造测试用 UAnimInstance"), TestAnimInstance);
+	if (TestAnimInstance)
+	{
+		TestTrue(TEXT("初始未覆写 DisableLegIK 曲线为 0"), FMath::IsNearlyZero(TestAnimInstance->GetCurveValue(TEXT("DisableLegIK")), 1e-4f));
+		UPairedSceneActorComponent::OverrideAnimCurveOnMesh(TestMesh, TestAnimInstance, NAME_None, 1.0f);
+		TestTrue(TEXT("曲线名为 None 时不写入覆写值"), FMath::IsNearlyZero(TestAnimInstance->GetCurveValue(TEXT("DisableLegIK")), 1e-4f));
+		UPairedSceneActorComponent::OverrideAnimCurveOnMesh(TestMesh, TestAnimInstance, TEXT("DisableLegIK"), 1.0f);
+		TestTrue(TEXT("OverrideAnimCurveOnMesh 立即将 DisableLegIK 置 1"), FMath::IsNearlyEqual(TestAnimInstance->GetCurveValue(TEXT("DisableLegIK")), 1.0f, 1e-4f));
+	}
+
+	// 8. 验证指数阻尼平滑转向与双人 3D 视觉倾角刚性对齐（含贴墙上下偏转、倾斜墙面与平地对向斜坡）。
+	const float SmoothRateLarge = PairedMovementMath::ComputeYawRateDegrees(0.0f, 60.0f, 540.0f, 1.0f / 60.0f, 0.05f, 10.0f);
+	const float SmoothRateSmall = PairedMovementMath::ComputeYawRateDegrees(0.0f, 10.0f, 540.0f, 1.0f / 60.0f, 0.05f, 10.0f);
+	TestTrue(TEXT("大角差受最大角速度钳制"), FMath::IsNearlyEqual(SmoothRateLarge, 540.0f, 1e-2f));
+	TestTrue(TEXT("小角差按指数阻尼平滑减速无硬停"), FMath::IsNearlyEqual(SmoothRateSmall, 100.0f, 1e-2f));
+	const float NoOvershootRate = PairedMovementMath::ComputeYawRateDegrees(0.0f, 5.0f, 540.0f, 0.2f, 0.05f, 10.0f);
+	TestTrue(TEXT("大步长下平滑角速度永不超调目标角度"), NoOvershootRate * 0.2f <= 5.0f + 1e-3f);
+
+	const FVector WallUpDir = FVector(FMath::Cos(FMath::DegreesToRadians(30.0)), 0.0, FMath::Sin(FMath::DegreesToRadians(30.0))).GetSafeNormal();
+	const FQuat LeaderWallTilt = PairedMovementMath::ComputeVisualMeshTiltQuat(WallUpDir, EPairedWallState::LeftWall, FVector(0.0, 1.0, 0.0), 0.0f, 40.0f);
+	const FQuat FollowerWallTilt = PairedMovementMath::ComputeVisualMeshTiltQuat(WallUpDir, EPairedWallState::LeftWall, FVector(0.0, 1.0, 0.0), 0.0f, 40.0f);
+	TestTrue(TEXT("左墙 +30° 上行时主导方网格体前向精确抬升 30°"), LeaderWallTilt.RotateVector(FVector::ForwardVector).Equals(WallUpDir, 1e-3));
+	TestTrue(TEXT("左墙同向跟随方与主导方视觉倾角完全一致"), LeaderWallTilt.Equals(FollowerWallTilt, 1e-4));
+
+	// 验证绕胶囊中心刚性旋转后，主导方手部与跟随方受击点在世界空间零相对位移。
+	const FVector BaseMeshLoc(0.0, 0.0, -90.0);
+	const FQuat BaseMeshRot = FRotator(0.0, -90.0, 0.0).Quaternion();
+	const FVector HandInMeshA(41.4, 15.0, 130.0);
+	const FVector FaceInMeshB(0.0, 18.2, 130.0); // 对应平推未倾角时与 A 手部重合：A=(15,-41.4,40), B_off=(-3.2,-41.4,0)+B_local=(18.2,0,40)=(15,-41.4,40)
+	const FVector HandWorldA = LeaderLoc + LeaderWallTilt.RotateVector(BaseMeshLoc) + (LeaderWallTilt * BaseMeshRot).RotateVector(HandInMeshA);
+	const FVector FaceWorldB = WallFollowerAnchor + FollowerWallTilt.RotateVector(BaseMeshLoc) + (FollowerWallTilt * BaseMeshRot).RotateVector(FaceInMeshB);
+	TestTrue(TEXT("贴墙 +30° 倾斜时主导方手部与跟随方面部世界位置严格重合"), HandWorldA.Equals(FaceWorldB, 0.05));
+
+	// 平地 +20° 上坡时，180° 对向跟随方局部空间应自动取反为 -20° 俯仰，保持两人贴合坡面。
+	const FVector SlopeUpDir = FVector(FMath::Cos(FMath::DegreesToRadians(20.0)), 0.0, FMath::Sin(FMath::DegreesToRadians(20.0))).GetSafeNormal();
+	const FQuat LeaderSlopeTilt = PairedMovementMath::ComputeVisualMeshTiltQuat(SlopeUpDir, EPairedWallState::None, FVector::ZeroVector, 0.0f, 25.0f);
+	const FQuat FollowerSlopeTilt = PairedMovementMath::ComputeVisualMeshTiltQuat(SlopeUpDir, EPairedWallState::None, FVector::ZeroVector, 180.0f, 25.0f);
+	TestTrue(TEXT("平地 +20° 上坡主导方前向抬升 20°"), FMath::IsNearlyEqual(LeaderSlopeTilt.Rotator().Pitch, 20.0, 0.1));
+	TestTrue(TEXT("平地 +20° 上坡 180° 对向跟随方局部俯仰精确取反为 -20°"), FMath::IsNearlyEqual(FollowerSlopeTilt.Rotator().Pitch, -20.0, 0.1));
+
+	// 9. 验证跟随方（B）技能结束 / 离墙脱离飞出速度、Falling 路由、主导方（A）不受影响及离手后 A/B 碰撞宽限窗。
+	FPairedFollowerLaunchParams LaunchParams;
+	LaunchParams.bEnableFollowerExitLaunch = true;
+	LaunchParams.ExtraLaunchSpeed = 350.0f;
+	LaunchParams.LaunchUpwardBoost = 320.0f;
+	LaunchParams.WallOutwardBoost = 220.0f;
+	LaunchParams.MaxLaunchSpeed = 3000.0f;
+
+	const FVector GroundLaunchVel = PairedMovementMath::ComputeFollowerExitLaunchVelocity(
+		FVector(1200.0, 0.0, 0.0), FVector::ForwardVector, 1200.0f, EPairedWallState::None, FVector::ZeroVector, LaunchParams);
+	TestTrue(TEXT("平地释放 B 沿前向继承末速度并叠加 ExtraLaunchSpeed=1550"), FMath::IsNearlyEqual(GroundLaunchVel.X, 1550.0, 1e-1));
+	TestTrue(TEXT("平地释放 B 不施加离墙侧向分量"), FMath::IsNearlyZero(GroundLaunchVel.Y, 1e-2));
+	TestTrue(TEXT("平地释放 B 附加向上抬升 320 避免首帧蹭地截停"), FMath::IsNearlyEqual(GroundLaunchVel.Z, 320.0, 1e-1));
+
+	const FVector WallLaunchVel = PairedMovementMath::ComputeFollowerExitLaunchVelocity(
+		FVector(1400.0, 0.0, 0.0), FVector::ForwardVector, 1400.0f, EPairedWallState::LeftWall, FVector(0.0, 1.0, 0.0), LaunchParams);
+	TestTrue(TEXT("离墙释放 B 沿墙前向继承并加速至 1750"), FMath::IsNearlyEqual(WallLaunchVel.X, 1750.0, 1e-1));
+	TestTrue(TEXT("离墙释放 B 叠加沿墙外法线离墙速度 +220"), FMath::IsNearlyEqual(WallLaunchVel.Y, 220.0, 1e-1));
+	TestTrue(TEXT("离墙释放 B 叠加向上抬升 +320"), FMath::IsNearlyEqual(WallLaunchVel.Z, 320.0, 1e-1));
+
+	// 验证 EndEffect 对 A（停稳不飞）与 B（继承末速飞出并路由 Falling）的差异行为。
+	FMoverSyncState FollowerEndSync;
+	FPairedMovementControlEffect FollowerStart = StartEffect;
+	FollowerStart.Role = EPairedMovementRole::Follower;
+	FollowerStart.Params.FollowerLaunchParams = LaunchParams;
+	TestTrue(TEXT("初始化跟随方会话态成功"), FollowerStart.ApplyMovementEffect_Async(AsyncParams, FollowerEndSync));
+	if (FPairedMovementSyncState* FollowerPairedMut = FollowerEndSync.SyncStateCollection.FindMutableDataByType<FPairedMovementSyncState>())
+	{
+		FollowerPairedMut->WallState = EPairedWallState::LeftWall;
+		FollowerPairedMut->WallNormal = FVector(0.0, 1.0, 0.0);
+		FollowerPairedMut->TravelDirection = FVector::ForwardVector;
+		FollowerPairedMut->CurrentSpeed = 1400.0f;
+	}
+	FMoverDefaultSyncState& FollowerDefaultSync = FollowerEndSync.SyncStateCollection.FindOrAddMutableDataByType<FMoverDefaultSyncState>();
+	FollowerDefaultSync.SetTransforms_WorldSpace(FVector::ZeroVector, FRotator::ZeroRotator, FVector(1400.0, 0.0, 0.0), FVector::ZeroVector);
+
+	FPairedMovementControlEffect FollowerEndEffect;
+	FollowerEndEffect.SessionId = 88;
+	FollowerEndEffect.bEndSession = true;
+	TestTrue(TEXT("跟随方结束控制效果成功应用"), FollowerEndEffect.ApplyMovementEffect_Async(AsyncParams, FollowerEndSync));
+	const FPairedMovementSyncState* FollowerAfterEnd = FollowerEndSync.SyncStateCollection.FindDataByType<FPairedMovementSyncState>();
+	TestNotNull(TEXT("结束后保留跟随方状态槽位"), FollowerAfterEnd);
+	if (FollowerAfterEnd)
+	{
+		TestTrue(TEXT("跟随方结束标记 bLastExitLaunched=true"), FollowerAfterEnd->bLastExitLaunched);
+		TestEqual(TEXT("跟随方即使在有地面的情况下也强制退出至 Falling 飞出"),
+			UChaosPairedMovementExitCheck::ResolveExitModeName(FollowerAfterEnd, /*bHasWalkableFloor=*/true),
+			DefaultModeNames::Falling);
+	}
+	TestTrue(TEXT("跟随方结束初速度匹配离墙飞出矢量"), FollowerDefaultSync.GetVelocity_WorldSpace().Equals(WallLaunchVel, 1.0));
+
+	// 同会话主导方（A）按 LeaderExitVelocityScale（默认 0.1）继承缩放后的飞出速度；平地小倍率仍走 Walking 避免闪烁 Falling。
+	FMoverSyncState LeaderEndSync;
+	FPairedMovementControlEffect LeaderStart = StartEffect;
+	LeaderStart.Role = EPairedMovementRole::Leader;
+	LeaderStart.Params.FollowerLaunchParams = LaunchParams;
+	TestTrue(TEXT("初始化主导方会话态成功"), LeaderStart.ApplyMovementEffect_Async(AsyncParams, LeaderEndSync));
+	if (FPairedMovementSyncState* LeaderPairedMut = LeaderEndSync.SyncStateCollection.FindMutableDataByType<FPairedMovementSyncState>())
+	{
+		LeaderPairedMut->WallState = EPairedWallState::LeftWall;
+		LeaderPairedMut->WallNormal = FVector(0.0, 1.0, 0.0);
+		LeaderPairedMut->TravelDirection = FVector::ForwardVector;
+		LeaderPairedMut->CurrentSpeed = 1400.0f;
+	}
+	FMoverDefaultSyncState& LeaderDefaultSync = LeaderEndSync.SyncStateCollection.FindOrAddMutableDataByType<FMoverDefaultSyncState>();
+	LeaderDefaultSync.SetTransforms_WorldSpace(FVector::ZeroVector, FRotator::ZeroRotator, FVector(1400.0, 0.0, 0.0), FVector::ZeroVector);
+
+	FPairedMovementControlEffect LeaderEndEffect;
+	LeaderEndEffect.SessionId = 88;
+	LeaderEndEffect.bEndSession = true;
+	TestTrue(TEXT("主导方结束控制效果成功应用"), LeaderEndEffect.ApplyMovementEffect_Async(AsyncParams, LeaderEndSync));
+	const FPairedMovementSyncState* LeaderAfterEnd = LeaderEndSync.SyncStateCollection.FindDataByType<FPairedMovementSyncState>();
+	TestNotNull(TEXT("结束后保留主导方状态槽位"), LeaderAfterEnd);
+	if (LeaderAfterEnd)
+	{
+		TestFalse(TEXT("主导方默认 0.1 倍率不强切 Falling"), LeaderAfterEnd->bLastExitLaunched);
+		TestEqual(TEXT("主导方在有地面时以小倍率平滑退回 Walking"),
+			UChaosPairedMovementExitCheck::ResolveExitModeName(LeaderAfterEnd, /*bHasWalkableFloor=*/true),
+			DefaultModeNames::Walking);
+		TestEqual(TEXT("主导方悬空离墙时进入 Falling 继承 0.1 倍飞出速度"),
+			UChaosPairedMovementExitCheck::ResolveExitModeName(LeaderAfterEnd, /*bHasWalkableFloor=*/false),
+			DefaultModeNames::Falling);
+	}
+	const FVector ExpectedLeaderWallVel = WallLaunchVel * 0.1;
+	TestTrue(TEXT("主导方结束速度精确等于 B 离墙飞出速度的 0.1 倍"), LeaderDefaultSync.GetVelocity_WorldSpace().Equals(ExpectedLeaderWallVel, 1.0));
+	TestTrue(TEXT("ComputeLeaderExitLaunchVelocity 与 0.1 倍缩放一致"),
+		PairedMovementMath::ComputeLeaderExitLaunchVelocity(
+			FVector(1400.0, 0.0, 0.0), FVector::ForwardVector, 1400.0f, EPairedWallState::LeftWall, FVector(0.0, 1.0, 0.0), LaunchParams)
+			.Equals(ExpectedLeaderWallVel, 0.1));
+
+	// 验证默认开启离墙直接结束配置，以及离手后 12 帧 A/B 碰撞宽限窗判定。
+	TestTrue(TEXT("默认开启 bEndSessionOnWallExit"), Params.WallParams.bEndSessionOnWallExit);
+	UPairedMovementSimulation::FConfirmedSessionRecord LeaderRec;
+	LeaderRec.SessionId = 88;
+	LeaderRec.EndedServerFrame = 300;
+	LeaderRec.LastActiveState.Role = EPairedMovementRole::Leader;
+	UPairedMovementSimulation::FConfirmedSessionRecord FollowerRec;
+	FollowerRec.SessionId = 88;
+	FollowerRec.EndedServerFrame = 301;
+	FollowerRec.LastActiveState.Role = EPairedMovementRole::Follower;
+	TestTrue(TEXT("离手后第 0 帧处于 A/B 防卡碰宽限窗内"),
+		UPairedMovementSimulation::IsInPostExitPartnerGraceWindow(LeaderRec, FollowerRec, 300, 12));
+	TestTrue(TEXT("离手后第 12 帧仍处于防卡碰宽限窗内"),
+		UPairedMovementSimulation::IsInPostExitPartnerGraceWindow(LeaderRec, FollowerRec, 312, 12));
+	TestFalse(TEXT("超过 12 帧宽限窗后恢复正常 A/B 碰撞"),
+		UPairedMovementSimulation::IsInPostExitPartnerGraceWindow(LeaderRec, FollowerRec, 313, 12));
+	TestFalse(TEXT("相同角色不触发防卡碰宽限窗"),
+		UPairedMovementSimulation::IsInPostExitPartnerGraceWindow(LeaderRec, LeaderRec, 305, 12));
 
 	return true;
 }

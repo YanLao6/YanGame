@@ -91,14 +91,25 @@ public:
 	UE_API virtual void EndAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo, bool bReplicateEndAbility, bool bWasCancelled) override;
 	//~End UGameplayAbility Interface
 
+	/** 按当前贴墙侧方位解析应播放的 CAS 资产（左/右墙任一留空时回退另一侧，均留空时回退常规 SceneAsset）。 */
+	UE_API UContextualAnimSceneAsset* ResolveSceneAssetForWallState(EPairedWallState WallState) const;
+
 protected:
 	//~Begin UGameplayAbility Interface
 	UE_API virtual bool CanActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayTagContainer* SourceTags = nullptr, const FGameplayTagContainer* TargetTags = nullptr, FGameplayTagContainer* OptionalRelevantTags = nullptr) const override;
 	//~End UGameplayAbility Interface
 
-	/** 双人同步播放的 CAS 资产（Primary = 玩家 A，Secondary = 玩家 B）。 */
+	/** 双人同步播放的常规 CAS 资产（Primary = 玩家 A，Secondary = 玩家 B）。 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Yan|PairedMovement")
 	TObjectPtr<UContextualAnimSceneAsset> SceneAsset;
+
+	/** 左墙贴墙推进时切换播放的 CAS 资产（墙在 A 左侧，左手推 B 摁墙）。 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Yan|PairedMovement|Wall")
+	TObjectPtr<UContextualAnimSceneAsset> LeftWallSceneAsset;
+
+	/** 右墙贴墙推进时切换播放的 CAS 资产（墙在 A 右侧，右手推 B 摁墙）。 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Yan|PairedMovement|Wall")
+	TObjectPtr<UContextualAnimSceneAsset> RightWallSceneAsset;
 
 	/** 选取玩家 B 的 TargetingPreset 资产。 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Yan|PairedMovement")
@@ -111,6 +122,10 @@ protected:
 	/** 主导方（A）悬空时使用的 MovementMode 名称。 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Yan|PairedMovement|Modes")
 	FName LeaderAirModeName = UChaosPairedMoveAirMode::ModeName;
+
+	/** 主导方（A）推到墙面贴墙推进时使用的 MovementMode 名称。 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Yan|PairedMovement|Modes")
+	FName LeaderWallModeName = UChaosPairedMoveWallMode::ModeName;
 
 	/** 跟随方（B）使用的 MovementMode 名称。 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Yan|PairedMovement|Modes")
@@ -161,6 +176,7 @@ private:
 	void ExecutePairedTargeting(uint32 RequestSerial);
 	void OnTargetingCompleted(FTargetingRequestHandle RequestHandle, uint32 RequestSerial);
 	bool TryStartPairedSession(APawn& Leader, APawn& Follower);
+	void TrySwitchActiveSceneForWallState(EPairedWallState NewWallState);
 	void RequestGracefulSessionStop(const TCHAR* Reason);
 	void OnGracefulStopFallbackTimeout();
 	void OnMaxDurationExpired();
@@ -181,6 +197,7 @@ private:
 	TWeakObjectPtr<UPairedSceneActorComponent> ActiveFollowerSceneComp;
 	TWeakObjectPtr<UYanHealthComponent> BoundLeaderHealth;
 	TWeakObjectPtr<UYanHealthComponent> BoundFollowerHealth;
+	TWeakObjectPtr<UContextualAnimSceneAsset> ActiveSceneAsset;
 
 	FTimerHandle TargetDataWaitTimer;
 	FTimerHandle FrameWaitTimer;
@@ -189,6 +206,7 @@ private:
 
 	FString PendingStopReason;
 	uint64 ActiveSessionId = 0;
+	EPairedWallState ActiveCasWallState = EPairedWallState::None;
 	int32 PendingTargetServerFrame = INDEX_NONE;
 	int32 PendingStopServerFrame = INDEX_NONE;
 	uint32 PendingTargetingRequestSerial = 0;

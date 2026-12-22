@@ -60,6 +60,28 @@ public:
 };
 
 /**
+ * 双人协同移动——主导方（A）贴墙拖行模式：
+ * 继承 UChaosFlyingMode（移除 Mover_IsInAir / Mover_IsFlying 标签防 ABP 误切 Falling），
+ * 每帧实时探测墙面法线以贴合弧面与平缓折角墙，维护主导方外法线 Stand-off 距离（使被推方贴墙不穿透且双方不重叠），
+ * 并将主导方平地左右输入映射为墙面切平面内的斜向上/斜向下受控偏转。
+ */
+UCLASS(MinimalAPI, Blueprintable, BlueprintType, EditInlineNew, DefaultToInstanced)
+class UChaosPairedMoveWallMode : public UChaosFlyingMode
+{
+	GENERATED_BODY()
+
+public:
+	static UE_API const FName ModeName;
+
+	UE_API explicit UChaosPairedMoveWallMode(const FObjectInitializer& ObjectInitializer);
+
+	//~Begin UBaseMovementMode Interface
+	UE_API virtual void GenerateMove_Implementation(const FMoverSimContext& SimContext, const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const override;
+	UE_API virtual void SimulationTick_Implementation(const FSimulationTickParams& Params, FMoverTickEndData& OutputState) override;
+	//~End UBaseMovementMode Interface
+};
+
+/**
  * 双人协同移动——跟随方（B）物理耦合跟随模式：
  * 继承 UChaosFlyingMode，实时读取同 Solver 中主导方（A）的环形历史位姿并按 CAS 相对偏移与朝向平滑收敛，
  * 具备短距离防穿墙锚点钳制，完整保留与世界墙体和地面的物理碰撞。
@@ -147,6 +169,52 @@ public:
 
 	//~Begin UBaseMovementModeTransition Interface
 	UE_API virtual FTransitionEvalResult Evaluate_Implementation(const FSimulationTickParams& Params) const override;
+	//~End UBaseMovementModeTransition Interface
+};
+
+/**
+ * 主导方自由推进转贴墙转换：挂于 PairedMoveGround 与 PairedMoveAir，
+ * 前向球扫探测到竖直/陡墙且满足入射条件时，裁决左/右墙方位并同帧切入 SyncState.WallModeName。
+ */
+UCLASS(MinimalAPI, Blueprintable, BlueprintType, EditInlineNew, DefaultToInstanced)
+class UChaosPairedToWallCheck : public UChaosMovementModeTransition
+{
+	GENERATED_BODY()
+
+public:
+	UE_API explicit UChaosPairedToWallCheck(const FObjectInitializer& ObjectInitializer);
+
+	/** 纯函数：校验当前同步状态是否允许执行撞墙吸附探测。 */
+	static UE_API bool CanStartWallCheck(const FPairedMovementSyncState& PairedState);
+
+	//~Begin UBaseMovementModeTransition Interface
+	UE_API virtual FTransitionEvalResult Evaluate_Implementation(const FSimulationTickParams& Params) const override;
+	UE_API virtual void Trigger_Implementation(const FSimulationTickParams& Params) override;
+	//~End UBaseMovementModeTransition Interface
+};
+
+/**
+ * 主导方贴墙转自由推进转换：挂于 PairedMoveWall，
+ * 遇到锐角死角内凹墙或连续失墙超过宽限帧时，同帧清除墙面状态（并写入防抖重入冷却）且按脚下接地状态切回 Ground 或 Air 模式。
+ */
+UCLASS(MinimalAPI, Blueprintable, BlueprintType, EditInlineNew, DefaultToInstanced)
+class UChaosPairedWallToFreeCheck : public UChaosMovementModeTransition
+{
+	GENERATED_BODY()
+
+public:
+	UE_API explicit UChaosPairedWallToFreeCheck(const FObjectInitializer& ObjectInitializer);
+
+	/** 离墙时判定脚下可站立地面回落 GroundMode 的距离容差（cm）。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan|PairedMovement|Wall", meta = (ClampMin = "0", ForceUnits = "cm"))
+	float LandingDistanceTolerance = 12.0f;
+
+	/** 纯函数：根据当前帧贴墙探测结果与连续失墙计数判定是否应离墙切回常规模式。 */
+	static UE_API bool ShouldLeaveWall(bool bHasWallContact, bool bBlockedBySharpCorner, int32 CurrentLoseContactFrames, int32 GraceFrames);
+
+	//~Begin UBaseMovementModeTransition Interface
+	UE_API virtual FTransitionEvalResult Evaluate_Implementation(const FSimulationTickParams& Params) const override;
+	UE_API virtual void Trigger_Implementation(const FSimulationTickParams& Params) override;
 	//~End UBaseMovementModeTransition Interface
 };
 

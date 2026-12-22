@@ -443,6 +443,8 @@ static void MyStartFlyingJump(UMoverComponent& MoverComp)
 
 **UE 5.8 `bAllowRewindToClosestState` 在多角色回滚落到 `StartFrame + 1` 时可能将缺帧 Actor 错退回启动前 `Walking` 态，并导致客户端 CAS 误退场：** 默认开启的 `bAllowRewindToClosestState` 允许 `bIsFirstResimFrame` 缺少精确服务端快照的 Actor 退回到更早一帧（如启动前的 `StartFrame` 帧初 `Walking` 态），而因为当前帧已是 `StartFrame + 1`，`ApplyActionsForFrame` 不会重放 `StartFrame` 的 `START` Action，造成该 Actor 凭空掉出自定义模式 1 帧（若另一侧客户端 `OnMoverPostFinalize` 不加辨别直接 `LeaveScene()`，就会永久杀死 CAS 动画而物理位移随后被服务端恢复，表现为“播放行走/Falling 动画但位移正常”）。同时，继承 `UChaosFlyingMode` 的自定义模式会带入 `Mover_IsInAir` 导致 ABP 底层状态机误进 `Falling`。对策：① 在 `UChaosMoverSimulation::OnSimulationRollback` 维护权威会话确认窗（`(StartServerFrame, ExpirationServerFrame)` + `EndedServerFrame`）修补 closest-state 错帧；② 在持久同步态增加不参与 `ShouldReconcile` 的 `LastEndedSessionId` 标记，客户端 `OnMoverPostFinalize` 仅在收到 `LastEndedSessionId` 或到达 `ExpirationServerFrame` 时同帧退出 CAS；③ `TryPlayReplicatedPairedScene` 与 `ConfigureActiveMontageForPairedMovement` 从主导方同步门控元数据给 Follower，避免跨 Actor 通道乱序；④ 非坠落态的跟随模式移除 `Mover_IsInAir` / `Mover_IsFlying`。
 
+**给已有 `UBaseMovementMode` 子类在 C++ 构造函数新增 `Transitions` 子对象不会自动同步到已序列化的 `MoverSet_*.uasset`：** `UMoverMovementModeSet`（以及 `UMoverComponent`）中的 `MovementModes` 是 `Instanced` 子对象，资产保存时会把每个模式实例的 `Transitions` 数组（如 `ChaosPairedMoveGroundMode_0.Transitions`）一并序列化进 `.uasset`。后续在 C++ 构造函数里再通过 `CreateDefaultSubobject<UBaseMovementModeTransition>` 往 `Transitions` 里 `Add` 新转换时，CDO 虽然包含新项，但已存在的 `MoverSet_*.uasset` 反序列化后会沿用旧数组覆盖掉新增转换（且编辑器不会报错）。每当给已有模式新增默认 Transition，务必在编辑器中读取并显式更新对应模式子对象的 `Transitions` 数组、核对顺序并保存资产。
+
 <a id="related-skills"></a>
 ## 相关技能
 

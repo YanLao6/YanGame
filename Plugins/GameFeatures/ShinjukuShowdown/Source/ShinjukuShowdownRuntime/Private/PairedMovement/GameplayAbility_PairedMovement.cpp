@@ -169,6 +169,12 @@ UGameplayAbility_PairedMovement::UGameplayAbility_PairedMovement(const FObjectIn
 	SetAssetTags(FGameplayTagContainer(PairedMovementTags::Ability_ShinjukuShowdown_PairedMovement));
 }
 
+UContextualAnimSceneAsset* UGameplayAbility_PairedMovement::ResolveSceneAssetForWallState(const EPairedWallState WallState) const
+{
+	return UPairedSceneActorComponent::ResolvePairedSceneAssetForWallState(
+		WallState, SceneAsset, LeftWallSceneAsset, RightWallSceneAsset);
+}
+
 bool UGameplayAbility_PairedMovement::CanActivateAbility(
 	const FGameplayAbilitySpecHandle Handle,
 	const FGameplayAbilityActorInfo* ActorInfo,
@@ -323,6 +329,12 @@ void UGameplayAbility_PairedMovement::OnInputReleased(const float TimeHeld)
 void UGameplayAbility_PairedMovement::OnLeaderLeftScene(UContextualAnimSceneActorComponent* SceneActorComponent)
 {
 	if (!IsActive() || !bSessionRunning || SceneActorComponent != ActiveLeaderSceneComp.Get())
+	{
+		return;
+	}
+
+	if (const UPairedSceneActorComponent* LeaderSceneComp = ActiveLeaderSceneComp.Get();
+		IsValid(LeaderSceneComp) && LeaderSceneComp->IsSwitchingPairedScene())
 	{
 		return;
 	}
@@ -633,7 +645,7 @@ bool UGameplayAbility_PairedMovement::TryStartPairedSession(APawn& Leader, APawn
 	}
 
 	FPairedMovementMotionParams EffectiveParams = MotionParams;
-	EffectiveParams.FollowerMaxTrackingSpeed    = FMath::Max(EffectiveParams.FollowerMaxTrackingSpeed, EffectiveParams.ForwardSpeed * 1.6f);
+	EffectiveParams.FollowerMaxTrackingSpeed    = FMath::Max(EffectiveParams.FollowerMaxTrackingSpeed, PairedMovementMath::ResolveMaxPossibleSpeed(EffectiveParams) * 1.6f);
 
 	if (bUseSceneAuthoredRelativeOffset)
 	{
@@ -650,6 +662,28 @@ bool UGameplayAbility_PairedMovement::TryStartPairedSession(APawn& Leader, APawn
 			        Warning,
 			        "UGameplayAbility_PairedMovement::TryStartPairedSession failed to derive relative offset from CAS; using configured defaults.");
 		}
+
+		if (IsValid(LeftWallSceneAsset))
+		{
+			FVector LeftDerivedOffset = FVector::ZeroVector;
+			float   LeftDerivedYaw    = 0.0f;
+			if (UPairedSceneActorComponent::ComputeRelativeOffsetFromSceneAsset(*LeftWallSceneAsset, Leader, Follower, LeftDerivedOffset, LeftDerivedYaw))
+			{
+				EffectiveParams.WallParams.LeftWallFollowerOffset     = LeftDerivedOffset;
+				EffectiveParams.WallParams.LeftWallFollowerYawDegrees = LeftDerivedYaw;
+			}
+		}
+
+		if (IsValid(RightWallSceneAsset))
+		{
+			FVector RightDerivedOffset = FVector::ZeroVector;
+			float   RightDerivedYaw    = 0.0f;
+			if (UPairedSceneActorComponent::ComputeRelativeOffsetFromSceneAsset(*RightWallSceneAsset, Leader, Follower, RightDerivedOffset, RightDerivedYaw))
+			{
+				EffectiveParams.WallParams.RightWallFollowerOffset     = RightDerivedOffset;
+				EffectiveParams.WallParams.RightWallFollowerYawDegrees = RightDerivedYaw;
+			}
+		}
 	}
 
 	const uint64 SessionId = UE::PairedMovement::AllocateSessionId();
@@ -657,8 +691,13 @@ bool UGameplayAbility_PairedMovement::TryStartPairedSession(APawn& Leader, APawn
 	double       StepMs    = 0.0;
 	UE::PairedMovement::ComputeSynchronizedStartFrame(World, &Leader, &Follower, SyncFrame, StepMs);
 
+	float InitialGroundMinSpeed = 0.0f;
+	float UnusedGroundMaxSpeed  = 0.0f;
+	float UnusedGroundAccel     = 0.0f;
+	PairedMovementMath::ResolveSpeedProfile(EPairedWallState::None, EffectiveParams, InitialGroundMinSpeed, UnusedGroundMaxSpeed, UnusedGroundAccel);
+
 	const FVector InitialForward  = PairedMovementAbilityInternal::GetPairedPawnHorizontalForward(Leader);
-	const FVector InitialVelocity = InitialForward * static_cast<double>(EffectiveParams.ForwardSpeed);
+	const FVector InitialVelocity = InitialForward * static_cast<double>(InitialGroundMinSpeed);
 
 	FVector UnusedLeaderEnd       = FVector::ZeroVector;
 	FVector InitialAnchorLocation = FVector::ZeroVector;
@@ -684,6 +723,7 @@ bool UGameplayAbility_PairedMovement::TryStartPairedSession(APawn& Leader, APawn
 	LeaderEffect.Role             = EPairedMovementRole::Leader;
 	LeaderEffect.GroundModeName   = LeaderGroundModeName;
 	LeaderEffect.AirModeName      = LeaderAirModeName;
+	LeaderEffect.WallModeName     = LeaderWallModeName;
 	LeaderEffect.ExitModeName     = ExitModeName;
 	LeaderEffect.InitialDirection = InitialForward;
 	LeaderEffect.Params           = SimParams;
@@ -693,6 +733,7 @@ bool UGameplayAbility_PairedMovement::TryStartPairedSession(APawn& Leader, APawn
 	FollowerEffect.Role                  = EPairedMovementRole::Follower;
 	FollowerEffect.GroundModeName        = FollowerModeName;
 	FollowerEffect.AirModeName           = FollowerModeName;
+	FollowerEffect.WallModeName          = FollowerModeName;
 	FollowerEffect.ExitModeName          = ExitModeName;
 	FollowerEffect.InitialDirection      = InitialForward;
 	FollowerEffect.InitialAnchorLocation = InitialAnchorLocation;
@@ -717,7 +758,7 @@ bool UGameplayAbility_PairedMovement::TryStartPairedSession(APawn& Leader, APawn
 		return false;
 	}
 
-	if (!LeaderSceneComp->StartPairedContextualAnimScene(SceneBindings, SessionId, bLoopSceneAnimation))
+	if (!LeaderSceneComp->StartPairedContextualAnimScene(SceneBindings, SessionId, bLoopSceneAnimation, LeftWallSceneAsset, RightWallSceneAsset))
 	{
 		FPairedMovementControlEffect RollbackEnd;
 		RollbackEnd.SessionId   = SessionId;
@@ -728,6 +769,8 @@ bool UGameplayAbility_PairedMovement::TryStartPairedSession(APawn& Leader, APawn
 	}
 
 	ActiveSessionId            = SessionId;
+	ActiveCasWallState         = EPairedWallState::None;
+	ActiveSceneAsset           = SceneAsset;
 	bSessionRunning            = true;
 	bObservedLeaderMoverActive = false;
 	bGracefulStopPending       = false;
@@ -764,7 +807,7 @@ bool UGameplayAbility_PairedMovement::TryStartPairedSession(APawn& Leader, APawn
 
 	UE_LOGF(LogPairedMovementAbility,
 	        Log,
-	        "UGameplayAbility_PairedMovement::TryStartPairedSession started. SessionId=%llu Leader=%ls Follower=%ls SyncFrame=%d Offset=(%.1f,%.1f,%.1f) RelYaw=%.1f Speed=%.1f Ctrl=%.2f MaxDur=%.2f",
+	        "UGameplayAbility_PairedMovement::TryStartPairedSession started. SessionId=%llu Leader=%ls Follower=%ls SyncFrame=%d Offset=(%.1f,%.1f,%.1f) RelYaw=%.1f GroundSpeed=[%.1f..%.1f @%.1f] WallSpeed=[%.1f..%.1f @%.1f] Ctrl=%.2f MaxDur=%.2f WallDrag=%d LeftWallOffset=(%.1f,%.1f,%.1f) RightWallOffset=(%.1f,%.1f,%.1f)",
 	        SessionId,
 	        *GetNameSafe(&Leader),
 	        *GetNameSafe(&Follower),
@@ -773,11 +816,84 @@ bool UGameplayAbility_PairedMovement::TryStartPairedSession(APawn& Leader, APawn
 	        EffectiveParams.FollowerRelativeOffset.Y,
 	        EffectiveParams.FollowerRelativeOffset.Z,
 	        EffectiveParams.FollowerRelativeYawDegrees,
-	        EffectiveParams.ForwardSpeed,
+	        EffectiveParams.GroundMinSpeed,
+	        EffectiveParams.GroundMaxSpeed,
+	        EffectiveParams.GroundAcceleration,
+	        EffectiveParams.WallParams.WallMinSpeed,
+	        EffectiveParams.WallParams.WallMaxSpeed,
+	        EffectiveParams.WallParams.WallAcceleration,
 	        EffectiveParams.PlayerControlRatio,
-	        MaxDuration);
+	        MaxDuration,
+	        EffectiveParams.WallParams.bEnableWallDrag ? 1 : 0,
+	        EffectiveParams.WallParams.LeftWallFollowerOffset.X,
+	        EffectiveParams.WallParams.LeftWallFollowerOffset.Y,
+	        EffectiveParams.WallParams.LeftWallFollowerOffset.Z,
+	        EffectiveParams.WallParams.RightWallFollowerOffset.X,
+	        EffectiveParams.WallParams.RightWallFollowerOffset.Y,
+	        EffectiveParams.WallParams.RightWallFollowerOffset.Z);
 
 	return true;
+}
+
+void UGameplayAbility_PairedMovement::TrySwitchActiveSceneForWallState(const EPairedWallState NewWallState)
+{
+	if (!IsActive() || !bSessionRunning || bGracefulStopPending || ActiveSessionId == 0)
+	{
+		return;
+	}
+
+	APawn*                      Leader          = ActiveLeaderPawn.Get();
+	APawn*                      Follower        = ActiveFollowerPawn.Get();
+	UPairedSceneActorComponent* LeaderSceneComp = ActiveLeaderSceneComp.Get();
+	if (!IsValid(Leader) || !IsValid(Follower) || !IsValid(LeaderSceneComp) || !Leader->HasAuthority())
+	{
+		return;
+	}
+
+	const EPairedWallState     PrevWallState    = ActiveCasWallState;
+	UContextualAnimSceneAsset* TargetSceneAsset = ResolveSceneAssetForWallState(NewWallState);
+	if (!IsValid(TargetSceneAsset))
+	{
+		ActiveCasWallState = NewWallState;
+		return;
+	}
+
+	if (TargetSceneAsset == ActiveSceneAsset.Get())
+	{
+		ActiveCasWallState = NewWallState;
+		return;
+	}
+
+	FContextualAnimSceneBindings NewBindings;
+	if (!UContextualAnimUtilities::BP_CreateContextualAnimSceneBindingsForTwoActors(
+		    TargetSceneAsset,
+		    FContextualAnimSceneBindingContext(Leader),
+		    FContextualAnimSceneBindingContext(Follower),
+		    NewBindings)
+	    || !NewBindings.IsValid() || NewBindings.Num() != 2)
+	{
+		UE_LOGF(LogPairedMovementAbility,
+		        Warning,
+		        "UGameplayAbility_PairedMovement::TrySwitchActiveSceneForWallState failed to build CAS bindings. SessionId=%llu WallState=%u->%u Asset=%ls",
+		        ActiveSessionId,
+		        static_cast<uint32>(PrevWallState),
+		        static_cast<uint32>(NewWallState),
+		        *GetNameSafe(TargetSceneAsset));
+		return;
+	}
+
+	if (LeaderSceneComp->SwitchPairedContextualAnimScene(NewBindings, ActiveSessionId, bLoopSceneAnimation))
+	{
+		ActiveCasWallState = NewWallState;
+		ActiveSceneAsset   = TargetSceneAsset;
+		UE_LOGF(LogPairedMovementAbility,
+		        Log,
+		        "UGameplayAbility_PairedMovement::TrySwitchActiveSceneForWallState switched CAS. SessionId=%llu WallState=%u->%u Asset=%ls",
+		        ActiveSessionId,
+		        static_cast<uint32>(PrevWallState),
+		        static_cast<uint32>(NewWallState),
+		        *GetNameSafe(TargetSceneAsset));
+	}
 }
 
 void UGameplayAbility_PairedMovement::RequestGracefulSessionStop(const TCHAR* Reason)
@@ -881,12 +997,17 @@ void UGameplayAbility_PairedMovement::OnActiveLeaderMoverPostFinalize(const FMov
 	if (bMoverStillActive)
 	{
 		bObservedLeaderMoverActive = true;
+		if (!bGracefulStopPending && PairedState->WallState != ActiveCasWallState)
+		{
+			TrySwitchActiveSceneForWallState(PairedState->WallState);
+		}
 		return;
 	}
 
+	const bool bConfirmedLocalExit = (PairedState != nullptr && PairedState->LastEndedSessionId == ActiveSessionId);
 	const bool bReachedScheduledStop = bGracefulStopPending
-	                                   && (bObservedLeaderMoverActive || (PendingStopServerFrame != INDEX_NONE && CurrentFrame >= PendingStopServerFrame));
-	const bool bNaturalExit = !bGracefulStopPending && bObservedLeaderMoverActive;
+	                                   && (bObservedLeaderMoverActive || bConfirmedLocalExit || (PendingStopServerFrame != INDEX_NONE && CurrentFrame >= PendingStopServerFrame));
+	const bool bNaturalExit = !bGracefulStopPending && (bObservedLeaderMoverActive || bConfirmedLocalExit);
 
 	if (!bReachedScheduledStop && !bNaturalExit)
 	{
@@ -960,7 +1081,9 @@ void UGameplayAbility_PairedMovement::StopActivePairedSession(const TCHAR* Reaso
 	bGracefulStopPending       = false;
 	PendingStopServerFrame     = INDEX_NONE;
 	PendingStopReason.Reset();
-	ActiveSessionId = 0;
+	ActiveSessionId    = 0;
+	ActiveCasWallState = EPairedWallState::None;
+	ActiveSceneAsset.Reset();
 	ActiveLeaderPawn.Reset();
 	ActiveFollowerPawn.Reset();
 	ActiveLeaderMover.Reset();

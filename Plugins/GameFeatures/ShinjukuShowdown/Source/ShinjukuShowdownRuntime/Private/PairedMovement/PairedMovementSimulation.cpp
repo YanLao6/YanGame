@@ -369,6 +369,39 @@ bool UPairedMovementSimulation::ShouldClearEndedPairedStateOnRollback(
 	return CurrentPaired != nullptr && CurrentPaired->SessionId == Record.SessionId;
 }
 
+bool UPairedMovementSimulation::IsInPostExitPartnerGraceWindow(
+	const FConfirmedSessionRecord& SelfRecord,
+	const FConfirmedSessionRecord& OtherRecord,
+	const int32 CurrentServerFrame,
+	const int32 GraceFrames)
+{
+	if (CurrentServerFrame == INDEX_NONE || GraceFrames <= 0)
+	{
+		return false;
+	}
+	if (SelfRecord.SessionId == 0 || SelfRecord.SessionId != OtherRecord.SessionId)
+	{
+		return false;
+	}
+	if (SelfRecord.LastActiveState.Role == EPairedMovementRole::None
+		|| OtherRecord.LastActiveState.Role == EPairedMovementRole::None
+		|| SelfRecord.LastActiveState.Role == OtherRecord.LastActiveState.Role)
+	{
+		return false;
+	}
+
+	const int32 RefEndFrame = (SelfRecord.EndedServerFrame != INDEX_NONE)
+		? SelfRecord.EndedServerFrame
+		: OtherRecord.EndedServerFrame;
+	if (RefEndFrame == INDEX_NONE)
+	{
+		return false;
+	}
+
+	const int32 FramesSinceEnd = CurrentServerFrame - RefEndFrame;
+	return FramesSinceEnd >= 0 && FramesSinceEnd <= GraceFrames;
+}
+
 void UPairedMovementSimulation::ApplyAction_Internal(const TInstancedStruct<FNetworkPhysicsActionPayload>& ActionInstance)
 {
 	if (const FChaosMoverInstantMovementEffectAction* Action = ActionInstance.GetPtr<FChaosMoverInstantMovementEffectAction>())
@@ -400,6 +433,12 @@ void UPairedMovementSimulation::OnSimulationRollback(const FMoverTimeStep& NewTi
 {
 	if (NewTimeStep.ServerFrame != INDEX_NONE && ConfirmedSession.SessionId != 0)
 	{
+		if (ConfirmedSession.EndedServerFrame != INDEX_NONE && NewTimeStep.ServerFrame < ConfirmedSession.EndedServerFrame)
+		{
+			// 回滚落点早于先前本地预测的离墙/退出帧时，清除过期结束帧号，由重模拟重新确定。
+			ConfirmedSession.EndedServerFrame = INDEX_NONE;
+		}
+
 		const FPairedMovementSyncState* CurrentPaired = CurrentState.SyncState.SyncStateCollection.FindDataByType<FPairedMovementSyncState>();
 		if (CurrentPaired && CurrentPaired->LastEndedSessionId == ConfirmedSession.SessionId)
 		{
@@ -418,6 +457,11 @@ void UPairedMovementSimulation::OnSimulationRollback(const FMoverTimeStep& NewTi
 				PrevPaired && PrevPaired->SessionId == ConfirmedSession.SessionId)
 			{
 				Restored.TravelDirection = PrevPaired->TravelDirection;
+				Restored.CurrentSpeed = PrevPaired->CurrentSpeed;
+				Restored.WallState = PrevPaired->WallState;
+				Restored.WallNormal = PrevPaired->WallNormal;
+				Restored.WallLoseContactFrames = PrevPaired->WallLoseContactFrames;
+				Restored.WallReenterCooldownFrames = PrevPaired->WallReenterCooldownFrames;
 			}
 			if (ConfirmedSession.LastActiveModeName != NAME_None && HasMovementMode(ConfirmedSession.LastActiveModeName))
 			{
@@ -450,7 +494,11 @@ void UPairedMovementSimulation::RecordLeaderFrameSnapshot(
 	const int32 ServerFrame,
 	const FVector& Location,
 	const FVector& Velocity,
-	const FVector& Direction)
+	const FVector& Direction,
+	const EPairedWallState WallState,
+	const FVector& WallNormal,
+	const float Speed,
+	const bool bSessionEnded)
 {
 	if (ServerFrame == INDEX_NONE || SessionId == 0)
 	{
@@ -465,6 +513,10 @@ void UPairedMovementSimulation::RecordLeaderFrameSnapshot(
 	Snap.Location = Location;
 	Snap.Velocity = Velocity;
 	Snap.Direction = Direction;
+	Snap.WallState = WallState;
+	Snap.WallNormal = WallNormal;
+	Snap.Speed = Speed;
+	Snap.bSessionEnded = bSessionEnded;
 }
 
 void UPairedMovementSimulation::ClearLeaderFrameSnapshot(const int32 ServerFrame)
@@ -480,6 +532,10 @@ void UPairedMovementSimulation::ClearLeaderFrameSnapshot(const int32 ServerFrame
 	{
 		LeaderHistory[Slot].SessionId = 0;
 		LeaderHistory[Slot].ServerFrame = INDEX_NONE;
+		LeaderHistory[Slot].WallState = EPairedWallState::None;
+		LeaderHistory[Slot].WallNormal = FVector::ZeroVector;
+		LeaderHistory[Slot].Speed = 0.0f;
+		LeaderHistory[Slot].bSessionEnded = false;
 	}
 }
 
@@ -489,6 +545,20 @@ bool UPairedMovementSimulation::TryReadRecordedLeaderSnapshot(
 	FVector& OutLocation,
 	FVector& OutVelocity,
 	FVector& OutDirection) const
+{
+	EPairedWallState UnusedWallState = EPairedWallState::None;
+	FVector UnusedWallNormal = FVector::ZeroVector;
+	return TryReadRecordedLeaderSnapshot(SessionId, TargetServerFrame, OutLocation, OutVelocity, OutDirection, UnusedWallState, UnusedWallNormal);
+}
+
+bool UPairedMovementSimulation::TryReadRecordedLeaderSnapshot(
+	const uint64 SessionId,
+	const int32 TargetServerFrame,
+	FVector& OutLocation,
+	FVector& OutVelocity,
+	FVector& OutDirection,
+	EPairedWallState& OutWallState,
+	FVector& OutWallNormal) const
 {
 	if (SessionId == 0 || TargetServerFrame == INDEX_NONE)
 	{
@@ -503,6 +573,8 @@ bool UPairedMovementSimulation::TryReadRecordedLeaderSnapshot(
 		OutLocation = Snap.Location;
 		OutVelocity = Snap.Velocity;
 		OutDirection = Snap.Direction;
+		OutWallState = Snap.WallState;
+		OutWallNormal = Snap.WallNormal;
 		return true;
 	}
 	return false;
@@ -515,6 +587,22 @@ bool UPairedMovementSimulation::TryGetLeaderState_PhysicsThread(
 	FVector& OutVelocity,
 	FVector& OutDirection,
 	bool& bOutAlreadyTickedThisFrame) const
+{
+	EPairedWallState UnusedWallState = EPairedWallState::None;
+	FVector UnusedWallNormal = FVector::ZeroVector;
+	return TryGetLeaderState_PhysicsThread(SessionId, CurrentServerFrame, OutLocation, OutVelocity, OutDirection, UnusedWallState, UnusedWallNormal, bOutAlreadyTickedThisFrame);
+}
+
+bool UPairedMovementSimulation::TryGetLeaderState_PhysicsThread(
+	const uint64 SessionId,
+	const int32 CurrentServerFrame,
+	FVector& OutLocation,
+	FVector& OutVelocity,
+	FVector& OutDirection,
+	EPairedWallState& OutWallState,
+	FVector& OutWallNormal,
+	bool& bOutAlreadyTickedThisFrame,
+	float* OutSpeed) const
 {
 	if (SessionId == 0 || !Solver || CurrentServerFrame == INDEX_NONE)
 	{
@@ -551,7 +639,61 @@ bool UPairedMovementSimulation::TryGetLeaderState_PhysicsThread(
 			OutLocation = PrevSnap.Location;
 			OutVelocity = PrevSnap.Velocity;
 			OutDirection = PrevSnap.Direction;
+			OutWallState = PrevSnap.WallState;
+			OutWallNormal = PrevSnap.WallNormal;
+			if (OutSpeed)
+			{
+				*OutSpeed = PrevSnap.Speed;
+			}
 			bOutAlreadyTickedThisFrame = false;
+			return true;
+		}
+	}
+
+	return false;
+}
+
+bool UPairedMovementSimulation::TryGetLeaderSessionEnded_PhysicsThread(
+	const uint64 SessionId,
+	const int32 CurrentServerFrame,
+	FVector& OutDirection,
+	float& OutSpeed,
+	EPairedWallState& OutWallState,
+	FVector& OutWallNormal) const
+{
+	if (SessionId == 0 || !Solver || CurrentServerFrame == INDEX_NONE)
+	{
+		return false;
+	}
+
+	FScopeLock Lock(&GPairedSimulationsLock);
+	const TArray<UPairedMovementSimulation*>* SolverList = GPairedSolverSimulations.Find(Solver);
+	if (!SolverList)
+	{
+		return false;
+	}
+
+	const int32 PrevFrame = CurrentServerFrame - 1;
+	if (PrevFrame < 0)
+	{
+		return false;
+	}
+	const int32 PrevSlot = PrevFrame & (LeaderHistoryCapacity - 1);
+
+	for (const UPairedMovementSimulation* OtherSim : *SolverList)
+	{
+		if (!OtherSim || OtherSim == this)
+		{
+			continue;
+		}
+
+		const FLeaderFrameSnapshot& PrevSnap = OtherSim->LeaderHistory[PrevSlot];
+		if (PrevSnap.SessionId == SessionId && PrevSnap.ServerFrame == PrevFrame && PrevSnap.bSessionEnded)
+		{
+			OutDirection = PrevSnap.Direction;
+			OutSpeed = PrevSnap.Speed;
+			OutWallState = PrevSnap.WallState;
+			OutWallNormal = PrevSnap.WallNormal;
 			return true;
 		}
 	}
@@ -561,6 +703,28 @@ bool UPairedMovementSimulation::TryGetLeaderState_PhysicsThread(
 
 void UPairedMovementSimulation::DoSimulationTick(const FMoverTimeStep& TimeStep, FMoverTickStartData& StartData, FMoverTickEndData& EndData)
 {
+	bool bWasActiveLeader = false;
+	uint64 StartLeaderSessionId = 0;
+	FVector StartLeaderVel = FVector::ZeroVector;
+	FVector StartLeaderDir = FVector::ForwardVector;
+	EPairedWallState StartLeaderWallState = EPairedWallState::None;
+	FVector StartLeaderWallNormal = FVector::ZeroVector;
+	float StartLeaderSpeed = 0.0f;
+	if (const FPairedMovementSyncState* StartPaired = StartData.SyncState.SyncStateCollection.FindDataByType<FPairedMovementSyncState>();
+		StartPaired && StartPaired->Role == EPairedMovementRole::Leader && StartPaired->IsActive(TimeStep))
+	{
+		bWasActiveLeader = true;
+		StartLeaderSessionId = StartPaired->SessionId;
+		StartLeaderDir = StartPaired->TravelDirection;
+		StartLeaderWallState = StartPaired->WallState;
+		StartLeaderWallNormal = StartPaired->WallNormal;
+		StartLeaderSpeed = StartPaired->CurrentSpeed;
+		if (const FMoverDefaultSyncState* StartDefault = StartData.SyncState.SyncStateCollection.FindDataByType<FMoverDefaultSyncState>())
+		{
+			StartLeaderVel = StartDefault->GetVelocity_WorldSpace();
+		}
+	}
+
 	Super::DoSimulationTick(TimeStep, StartData, EndData);
 
 	if (TimeStep.ServerFrame == INDEX_NONE)
@@ -579,7 +743,9 @@ void UPairedMovementSimulation::DoSimulationTick(const FMoverTimeStep& TimeStep,
 			ConfirmedSession.ExpirationServerFrame = EndPaired->ExpirationServerFrame;
 		}
 		ConfirmedSession.LastActiveState = *EndPaired;
-		if (EndData.SyncState.MovementMode == EndPaired->GroundModeName || EndData.SyncState.MovementMode == EndPaired->AirModeName)
+		if (EndData.SyncState.MovementMode == EndPaired->GroundModeName
+			|| EndData.SyncState.MovementMode == EndPaired->AirModeName
+			|| (!EndPaired->WallModeName.IsNone() && EndData.SyncState.MovementMode == EndPaired->WallModeName))
 		{
 			ConfirmedSession.LastActiveModeName = EndData.SyncState.MovementMode;
 		}
@@ -601,9 +767,31 @@ void UPairedMovementSimulation::DoSimulationTick(const FMoverTimeStep& TimeStep,
 				TimeStep.ServerFrame,
 				EndDefault->GetLocation_WorldSpace(),
 				EndDefault->GetVelocity_WorldSpace(),
-				EndPaired->TravelDirection);
+				EndPaired->TravelDirection,
+				EndPaired->WallState,
+				EndPaired->WallNormal,
+				EndPaired->CurrentSpeed,
+				/*bSessionEnded=*/false);
 			return;
 		}
+	}
+	else if (bWasActiveLeader && EndPaired && EndPaired->LastEndedSessionId == StartLeaderSessionId)
+	{
+		// 主导方刚在本物理帧结束会话（例如离墙脱离触发退出），记录带 bSessionEnded=true 的末帧快照，
+		// 供同 Solver 跟随方在下一确定性物理帧立刻同步离场并按离开前最后速度/墙法线飞出。
+		const FMoverDefaultSyncState* EndDefault = EndData.SyncState.SyncStateCollection.FindDataByType<FMoverDefaultSyncState>();
+		const FVector EndLoc = EndDefault ? EndDefault->GetLocation_WorldSpace() : FVector::ZeroVector;
+		RecordLeaderFrameSnapshot(
+			StartLeaderSessionId,
+			TimeStep.ServerFrame,
+			EndLoc,
+			StartLeaderVel,
+			StartLeaderDir,
+			StartLeaderWallState,
+			StartLeaderWallNormal,
+			StartLeaderSpeed,
+			/*bSessionEnded=*/true);
+		return;
 	}
 
 	ClearLeaderFrameSnapshot(TimeStep.ServerFrame);
@@ -622,7 +810,15 @@ void UPairedMovementSimulation::CollectPairedPartners_PhysicsThread(
 	}
 
 	const FPairedMovementSyncState* SelfPaired = CurrentState.SyncState.SyncStateCollection.FindDataByType<FPairedMovementSyncState>();
-	if (!SelfPaired || !SelfPaired->IsActive(TimeStep))
+	const bool bSelfActive = (SelfPaired != nullptr && SelfPaired->IsActive(TimeStep));
+	constexpr int32 PostExitPartnerCollisionIgnoreFrames = 12;
+	const bool bSelfInPostExitGrace = !bSelfActive
+		&& ConfirmedSession.SessionId != 0
+		&& ConfirmedSession.EndedServerFrame != INDEX_NONE
+		&& TimeStep.ServerFrame != INDEX_NONE
+		&& TimeStep.ServerFrame >= ConfirmedSession.EndedServerFrame
+		&& (TimeStep.ServerFrame - ConfirmedSession.EndedServerFrame) <= PostExitPartnerCollisionIgnoreFrames;
+	if (!bSelfActive && !bSelfInPostExitGrace)
 	{
 		return;
 	}
@@ -640,8 +836,18 @@ void UPairedMovementSimulation::CollectPairedPartners_PhysicsThread(
 		{
 			continue;
 		}
-		if (const FPairedMovementSyncState* OtherPaired = OtherSim->CurrentState.SyncState.SyncStateCollection.FindDataByType<FPairedMovementSyncState>();
-			OtherPaired && FPairedMovementSyncState::IsComplementaryPair(*SelfPaired, *OtherPaired, TimeStep))
+		if (bSelfActive)
+		{
+			if (const FPairedMovementSyncState* OtherPaired = OtherSim->CurrentState.SyncState.SyncStateCollection.FindDataByType<FPairedMovementSyncState>();
+				OtherPaired && FPairedMovementSyncState::IsComplementaryPair(*SelfPaired, *OtherPaired, TimeStep))
+			{
+				OutPartners.Add(OtherSim);
+				continue;
+			}
+		}
+
+		// 会话刚结束后的短暂宽限窗内继续屏蔽原搭档 A/B 胶囊碰撞，防止 B 从墙面或平地甩飞瞬间刮蹭 A 胶囊卡住。
+		if (IsInPostExitPartnerGraceWindow(ConfirmedSession, OtherSim->ConfirmedSession, TimeStep.ServerFrame, PostExitPartnerCollisionIgnoreFrames))
 		{
 			OutPartners.Add(OtherSim);
 		}

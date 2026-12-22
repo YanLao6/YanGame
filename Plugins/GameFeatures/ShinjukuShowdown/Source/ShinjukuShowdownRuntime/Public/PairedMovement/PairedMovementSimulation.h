@@ -102,8 +102,24 @@ public:
 		int32 NewServerFrame,
 		const FMoverSyncState& CurrentSyncState);
 
-	/** 记录指定 ServerFrame 的主导方帧末位姿快照（供 DoSimulationTick 与单元测试调用）。 */
-	UE_API void RecordLeaderFrameSnapshot(uint64 SessionId, int32 ServerFrame, const FVector& Location, const FVector& Velocity, const FVector& Direction);
+	/** 纯函数：判定两名同会话互补角色是否仍处于会话刚结束后的短时胶囊防卡碰宽限窗口内（避免 B 离墙飞出瞬间撞上 A 胶囊）。 */
+	static UE_API bool IsInPostExitPartnerGraceWindow(
+		const FConfirmedSessionRecord& SelfRecord,
+		const FConfirmedSessionRecord& OtherRecord,
+		int32 CurrentServerFrame,
+		int32 GraceFrames = 12);
+
+	/** 记录指定 ServerFrame 的主导方帧末位姿与贴墙状态快照（供 DoSimulationTick 与单元测试调用）。 */
+	UE_API void RecordLeaderFrameSnapshot(
+		uint64 SessionId,
+		int32 ServerFrame,
+		const FVector& Location,
+		const FVector& Velocity,
+		const FVector& Direction,
+		EPairedWallState WallState = EPairedWallState::None,
+		const FVector& WallNormal = FVector::ZeroVector,
+		float Speed = 0.0f,
+		bool bSessionEnded = false);
 
 	/** 清除指定 ServerFrame 的主导方快照，避免回滚后残留陈旧帧数据。 */
 	UE_API void ClearLeaderFrameSnapshot(int32 ServerFrame);
@@ -116,6 +132,16 @@ public:
 		FVector& OutVelocity,
 		FVector& OutDirection) const;
 
+	/** 从当前仿真实例自身环形历史缓冲读取完整快照（含贴墙状态与墙面外法线）。 */
+	UE_API bool TryReadRecordedLeaderSnapshot(
+		uint64 SessionId,
+		int32 TargetServerFrame,
+		FVector& OutLocation,
+		FVector& OutVelocity,
+		FVector& OutDirection,
+		EPairedWallState& OutWallState,
+		FVector& OutWallNormal) const;
+
 	/**
 	 * 在物理线程按 SessionId 与 ServerFrame 查询同一 Solver 下主导方（Leader）上一完整物理帧（CurrentServerFrame - 1）的位姿。
 	 * 严禁读取 CurrentServerFrame，避免 Chaos::PhysicsParallelFor 多核调度先后次序差异在客户端与服务端之间引入非确定性分叉。
@@ -127,6 +153,27 @@ public:
 		FVector& OutVelocity,
 		FVector& OutDirection,
 		bool& bOutAlreadyTickedThisFrame) const;
+
+	/** 在物理线程查询同一 Solver 下主导方上一完整物理帧的位姿及贴墙状态。 */
+	UE_API bool TryGetLeaderState_PhysicsThread(
+		uint64 SessionId,
+		int32 CurrentServerFrame,
+		FVector& OutLocation,
+		FVector& OutVelocity,
+		FVector& OutDirection,
+		EPairedWallState& OutWallState,
+		FVector& OutWallNormal,
+		bool& bOutAlreadyTickedThisFrame,
+		float* OutSpeed = nullptr) const;
+
+	/** 在物理线程查询主导方是否已在上一完整物理帧（CurrentServerFrame - 1）结束本次配对会话，并返回离开前的末运动状态供跟随方同步飞出。 */
+	UE_API bool TryGetLeaderSessionEnded_PhysicsThread(
+		uint64 SessionId,
+		int32 CurrentServerFrame,
+		FVector& OutDirection,
+		float& OutSpeed,
+		EPairedWallState& OutWallState,
+		FVector& OutWallNormal) const;
 
 protected:
 	//~Begin UChaosMoverSimulation Interface
@@ -146,6 +193,10 @@ private:
 		FVector Location = FVector::ZeroVector;
 		FVector Velocity = FVector::ZeroVector;
 		FVector Direction = FVector::ForwardVector;
+		EPairedWallState WallState = EPairedWallState::None;
+		FVector WallNormal = FVector::ZeroVector;
+		float Speed = 0.0f;
+		bool bSessionEnded = false;
 	};
 
 	static constexpr int32 LeaderHistoryCapacity = 64;
