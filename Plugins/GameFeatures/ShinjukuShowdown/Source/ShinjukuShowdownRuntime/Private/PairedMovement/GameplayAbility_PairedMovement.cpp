@@ -663,18 +663,17 @@ bool UGameplayAbility_PairedMovement::TryStartPairedSession(APawn& Leader, APawn
 	FVector UnusedLeaderEnd       = FVector::ZeroVector;
 	FVector InitialAnchorLocation = FVector::ZeroVector;
 	float   InitialFollowerYaw    = 0.0f;
-	PairedMovementMath::ComputeFollowerAnchor(
-		Leader.GetActorLocation(),
-		InitialVelocity,
-		InitialForward,
-		/*bLeaderAlreadyTickedThisFrame=*/
-		true,
-		EffectiveParams,
-		/*DeltaSeconds=*/
-		0.0f,
-		UnusedLeaderEnd,
-		InitialAnchorLocation,
-		InitialFollowerYaw);
+	PairedMovementMath::ComputeFollowerAnchor(Leader.GetActorLocation(),
+	                                          InitialVelocity,
+	                                          InitialForward,
+	                                          /*bLeaderAlreadyTickedThisFrame=*/
+	                                          true,
+	                                          EffectiveParams,
+	                                          /*DeltaSeconds=*/
+	                                          0.0f,
+	                                          UnusedLeaderEnd,
+	                                          InitialAnchorLocation,
+	                                          InitialFollowerYaw);
 
 	// 仿真层与权威端使用完全一致的 MaxDurationSeconds，使双端与服务端在自然超时时于同一确定性物理帧退出，零额外网络包零回滚。
 	FPairedMovementMotionParams SimParams = EffectiveParams;
@@ -834,12 +833,11 @@ void UGameplayAbility_PairedMovement::RequestGracefulSessionStop(const TCHAR* Re
 	        bFollowerSubmitted ? 1 : 0,
 	        EstimatedDelaySeconds);
 
-	World->GetTimerManager().SetTimer(
-		GracefulStopFallbackTimer,
-		this,
-		&ThisClass::OnGracefulStopFallbackTimeout,
-		EstimatedDelaySeconds + PairedMovementAbilityInternal::PairedGracefulStopFallbackExtraSeconds,
-		false);
+	World->GetTimerManager().SetTimer(GracefulStopFallbackTimer,
+	                                  this,
+	                                  &ThisClass::OnGracefulStopFallbackTimeout,
+	                                  EstimatedDelaySeconds + PairedMovementAbilityInternal::PairedGracefulStopFallbackExtraSeconds,
+	                                  false);
 }
 
 void UGameplayAbility_PairedMovement::OnGracefulStopFallbackTimeout()
