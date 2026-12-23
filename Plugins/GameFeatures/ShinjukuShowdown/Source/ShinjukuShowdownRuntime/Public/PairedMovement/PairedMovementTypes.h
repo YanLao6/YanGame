@@ -23,7 +23,16 @@ namespace PairedMovementTags
 	UE_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Mover_ShinjukuShowdown_PairedMovement_Leader);
 	UE_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Mover_ShinjukuShowdown_PairedMovement_Follower);
 	UE_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Mover_ShinjukuShowdown_PairedMovement_Wall);
+	UE_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Camera_Shot_ShinjukuShowdown_PairedMovement_WallFinish);
 }
+
+/** 双人协同移动所处演出阶段。 */
+UENUM(BlueprintType)
+enum class EPairedMovementPhase : uint8
+{
+	Active,
+	WallFinish
+};
 
 /** 双人协同移动参与方角色。 */
 UENUM(BlueprintType)
@@ -122,6 +131,14 @@ struct FPairedWallDragParams
 	/** 从墙面脱离（墙尽头/失墙/死角）时是否直接结束配对移动并甩飞跟随方（B）；关闭则切回平地/空中继续推人并重置为平地下限速度。 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan|PairedMovement|Wall")
 	bool bEndSessionOnWallExit = true;
+
+	/** 仍在墙面接触时结束技能（松开按键或达到最大时长）是否先原地贴墙悬停播放终结 CAS 与特写镜头，播完后再甩出跟随方（B）。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan|PairedMovement|Wall")
+	bool bEnableWallFinish = true;
+
+	/** 贴墙终结悬停演出持续时长（秒；技能可自动由终结 CAS 有效播完时长覆写）。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan|PairedMovement|Wall", meta = (ClampMin = "0.05", ForceUnits = "s"))
+	float WallFinishDurationSeconds = 0.5f;
 
 	/** 是否反转墙面上下偏转映射（默认 false：向墙侧输入向上偏转、离墙侧输入向下偏转）。 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan|PairedMovement|Wall")
@@ -306,6 +323,14 @@ struct FPairedMovementSyncState : public FMoverDataStructBase
 	UPROPERTY(BlueprintReadOnly, Category = "Yan|PairedMovement")
 	EPairedWallState WallState = EPairedWallState::None;
 
+	/** 当前双人协同移动所处阶段（常规推进 vs 贴墙终结悬停锁位演出）。 */
+	UPROPERTY(BlueprintReadOnly, Category = "Yan|PairedMovement")
+	EPairedMovementPhase Phase = EPairedMovementPhase::Active;
+
+	/** 贴墙终结悬停演出的起始服务器物理帧号（用于回滚恢复与帧精确门控）。 */
+	UPROPERTY(BlueprintReadOnly, Category = "Yan|PairedMovement")
+	int32 WallFinishStartServerFrame = INDEX_NONE;
+
 	/** 当前贴附墙面的单位外法线（指向空气侧）；未贴墙时为零向量。 */
 	UPROPERTY(BlueprintReadOnly, Category = "Yan|PairedMovement")
 	FVector WallNormal = FVector::ZeroVector;
@@ -366,6 +391,12 @@ struct FPairedMovementSyncState : public FMoverDataStructBase
 	/** 当前是否处于贴墙拖行状态。 */
 	bool IsOnWall() const { return WallState != EPairedWallState::None; }
 
+	/** 当前是否处于贴墙终结悬停锁位演出阶段。 */
+	bool IsInWallFinish() const { return Phase == EPairedMovementPhase::WallFinish; }
+
+	/** 确定性晋升至贴墙终结悬停阶段，冻结当前贴墙末态并延长到期物理帧与本地到期时刻。 */
+	UE_API bool TryPromoteToWallFinish(int32 InStartServerFrame, double InStartSimTimeMs, float StepMs, float FinishDurationSeconds);
+
 	/** 判断两个同步状态是否属于同一活跃配对会话的互补角色（Leader 与 Follower）。 */
 	static UE_API bool IsComplementaryPair(
 		const FPairedMovementSyncState& First,
@@ -415,6 +446,14 @@ struct FPairedMovementControlEffect : public FInstantMovementEffect
 
 	UPROPERTY()
 	bool bEndSession = false;
+
+	/** 是否请求进入贴墙终结悬停演出阶段；若到达目标物理帧时已不在墙面则退化为常规结束。 */
+	UPROPERTY()
+	bool bEnterWallFinish = false;
+
+	/** 请求进入贴墙终结悬停时的有效持续时长（秒，<=0 时回退同步态参数）。 */
+	UPROPERTY()
+	float WallFinishDurationSeconds = 0.0f;
 
 	/** 结束会话时是否使用下方显式覆写的最后运动态计算跟随方（B）飞出速度（用于墙面脱离联动退出）。 */
 	UPROPERTY()
@@ -616,6 +655,9 @@ namespace PairedMovementMath
 	/** 计算贴墙期间主导方胶囊中心相对墙面的期望外法线 Stand-off 距离（使被推方紧贴墙面且双方不重叠）。 */
 	UE_API float ComputeLeaderWallStandOffDistance(float CapsuleRadius, EPairedWallState WallState, const FPairedWallDragParams& WallParams);
 
+	/** 将贴墙侧方位映射为导演特写镜头的侧向镜像符号（LeftWall=-1，RightWall=+1，None=0）。 */
+	UE_API float GetCameraWallSideSign(EPairedWallState WallState);
+
 	/** 按当前贴墙侧方位解析跟随方相对主导方的局部偏移与朝向偏角。 */
 	UE_API void ResolveFollowerRelativePose(
 		EPairedWallState WallState,
@@ -625,6 +667,7 @@ namespace PairedMovementMath
 
 	/**
 	 * 按主导方（A）实时位姿、是否已在本帧完成 Tick 的补偿及贴墙状态，计算跟随方（B）本帧期望锚点与朝向 Yaw。
+	 * 当 bLeaderStationary 为 true（如贴墙终结悬停锁位期）时，不按默认速度向前外推，严格对齐主导方原地坐标。
 	 */
 	UE_API void ComputeFollowerAnchor(
 		const FVector& LeaderLocation,
@@ -636,7 +679,8 @@ namespace PairedMovementMath
 		float DeltaSeconds,
 		FVector& OutLeaderEndLocation,
 		FVector& OutAnchorLocation,
-		float& OutTargetFacingYaw);
+		float& OutTargetFacingYaw,
+		bool bLeaderStationary = false);
 
 	/**
 	 * 按主导方（A）实时位姿与是否已在本帧完成 Tick 的补偿，计算跟随方（B）本帧期望锚点与朝向 Yaw（常规非贴墙便捷重载）。

@@ -1,8 +1,10 @@
 #pragma once
 
+#include "Camera/GameplayCameraTypes.h"
 #include "ContextualAnimSceneActorComponent.h"
 #include "CoreMinimal.h"
 #include "Engine/TimerHandle.h"
+#include "GameplayTagContainer.h"
 #include "MoverSimulationTypes.h"
 
 #include "PairedSceneActorComponent.generated.h"
@@ -12,9 +14,11 @@
 class AActor;
 class APawn;
 class UAnimInstance;
+class UCameraStateComponent;
 class UContextualAnimSceneAsset;
 class UMoverComponent;
 class USkinnedMeshComponent;
+enum class EPairedMovementPhase : uint8;
 enum class EPairedWallState : uint8;
 struct FStreamableHandle;
 
@@ -61,6 +65,19 @@ public:
 		UContextualAnimSceneAsset* LeftWallAsset,
 		UContextualAnimSceneAsset* RightWallAsset);
 
+	/** 按贴墙侧方位与演出阶段解析应播放的 CAS 资产（终结阶段优先左/右墙终结资产，缺失时回退另一侧或常规贴墙资产）。 */
+	static UE_API UContextualAnimSceneAsset* ResolvePairedSceneAssetForState(
+		EPairedWallState WallState,
+		EPairedMovementPhase Phase,
+		UContextualAnimSceneAsset* BaseAsset,
+		UContextualAnimSceneAsset* LeftWallAsset,
+		UContextualAnimSceneAsset* RightWallAsset,
+		UContextualAnimSceneAsset* LeftWallFinishAsset,
+		UContextualAnimSceneAsset* RightWallFinishAsset);
+
+	/** 计算双人 CAS 资产各轨道蒙太奇的最大有效播放时长（PlayLength / RateScale，秒）；无效资产返回 0。 */
+	static UE_API float ComputeSceneEffectiveDurationSeconds(const UContextualAnimSceneAsset* SceneAsset);
+
 	/** 向主动画实例及其全部 LinkedAnimInstances 写入指定动画曲线覆写值，用于协同移动期间零帧延迟关闭腿部 IK。 */
 	static UE_API void OverrideAnimCurveOnMesh(
 		USkinnedMeshComponent* SkinnedMeshComponent,
@@ -90,16 +107,37 @@ public:
 	/** 查询当前 Actor 的 ChaosMover 同步状态是否已激活指定的双人协同移动会话。 */
 	UE_API bool IsPairedMovementActiveForSession(uint32 SessionIdLow32) const;
 
-	/** 权威端启动双人协同 CAS，记录复制门控与贴墙 CAS 资产映射，并在全员同步起播。 */
+	/** 权威端启动双人协同 CAS，记录复制门控、贴墙/终结 CAS 资产表及特写镜头配置，并在全员同步起播。 */
 	UE_API bool StartPairedContextualAnimScene(
 		const FContextualAnimSceneBindings& InBindings,
 		uint64 PairedSessionId,
 		bool bLoopAnimation,
 		UContextualAnimSceneAsset* InLeftWallSceneAsset = nullptr,
-		UContextualAnimSceneAsset* InRightWallSceneAsset = nullptr);
+		UContextualAnimSceneAsset* InRightWallSceneAsset = nullptr,
+		UContextualAnimSceneAsset* InLeftWallFinishSceneAsset = nullptr,
+		UContextualAnimSceneAsset* InRightWallFinishSceneAsset = nullptr,
+		FGameplayTag InWallFinishCameraShotTag = FGameplayTag(),
+		int32 InWallFinishCameraShotPriority = 110,
+		bool bInApplyWallFinishCameraToFollower = true);
 
-	/** 权威端在同一配对会话内热切为新 CAS（如推墙切换左右手 CAS 或离墙恢复常规 CAS），不中断会话且保留时间窗与复制门控。 */
-	UE_API bool SwitchPairedContextualAnimScene(const FContextualAnimSceneBindings& InBindings, uint64 PairedSessionId, bool bLoopAnimation);
+	/** 权威端在同一配对会话内热切为新 CAS（如推墙切换循环 CAS 或进入贴墙终结 CAS），不中断会话且保留时间窗与复制门控。 */
+	UE_API bool SwitchPairedContextualAnimScene(
+		const FContextualAnimSceneBindings& InBindings,
+		uint64 PairedSessionId,
+		bool bLoopAnimation,
+		bool bIsWallFinish = false);
+
+	/** 配置贴墙终结特写镜头参数（供会话启动同步与单元测试调用）。 */
+	UE_API void ConfigureWallFinishCameraShotParams(FGameplayTag ShotTag, int32 PriorityOverride, bool bApplyToFollower);
+
+	/** 按当前是否处于贴墙终结阶段，对称推入或回收本 Actor 上的本地特写镜头。 */
+	UE_API void SyncWallFinishCameraShot(bool bShouldBeActive, EPairedWallState WallState, AActor* LeaderActor, AActor* FollowerActor);
+
+	/** 立即回收本组件当前持有的贴墙终结特写镜头句柄。 */
+	UE_API void PopWallFinishCameraShot();
+
+	/** 返回本组件当前是否持有活跃的贴墙终结特写镜头句柄。 */
+	bool HasActiveWallFinishCameraShot() const { return ActiveWallFinishCameraHandle.IsValid(); }
 
 	/** 返回当前是否正处于会话内 CAS 热切过程中（供技能监听 OnLeftSceneDelegate 忽略旧场景离场回调）。 */
 	bool IsSwitchingPairedScene() const { return bIsSwitchingPairedScene; }
@@ -132,10 +170,10 @@ private:
 	uint32 ResolveActiveMoverSessionIdLow32() const;
 	void CacheMoverTimelineFrames(uint32 SessionIdLow32);
 	void TryPlayReplicatedPairedScene();
-	bool TrySwitchLocalPairedSceneOnClient(UContextualAnimSceneAsset& TargetSceneAsset, EPairedWallState TargetWallState, int32 TriggerFrame);
+	bool TrySwitchLocalPairedSceneOnClient(UContextualAnimSceneAsset& TargetSceneAsset, EPairedWallState TargetWallState, EPairedMovementPhase TargetPhase, int32 TriggerFrame);
 	void LeavePairedSceneLocallyForAllParticipants();
 	AActor* ResolvePairedPartnerActor() const;
-	UContextualAnimSceneAsset* ResolveSessionSceneAssetForWallState(EPairedWallState WallState) const;
+	UContextualAnimSceneAsset* ResolveSessionSceneAssetForState(EPairedWallState WallState, EPairedMovementPhase Phase) const;
 	bool HasWallSceneMapping() const;
 	void PreloadWallSceneAnimations();
 	void ReleasePreloadedWallSceneAnimations();
@@ -160,6 +198,10 @@ private:
 	UPROPERTY(Transient, Replicated)
 	bool bReplicatedLoopAnimation = true;
 
+	/** 当前复制的场景是否属于贴墙终结单次播放阶段。 */
+	UPROPERTY(Transient, Replicated)
+	bool bReplicatedIsWallFinish = false;
+
 	/** 本会话常规（非贴墙）CAS 资产，供客户端在离墙时随本地 Mover 零延迟恢复常规动作。 */
 	UPROPERTY(Transient, Replicated)
 	TObjectPtr<UContextualAnimSceneAsset> ReplicatedBaseSceneAsset;
@@ -172,12 +214,37 @@ private:
 	UPROPERTY(Transient, Replicated)
 	TObjectPtr<UContextualAnimSceneAsset> ReplicatedRightWallSceneAsset;
 
+	/** 本会话左墙贴墙终结 CAS 资产，供客户端在左墙进入终结阶段时零延迟热切。 */
+	UPROPERTY(Transient, Replicated)
+	TObjectPtr<UContextualAnimSceneAsset> ReplicatedLeftWallFinishSceneAsset;
+
+	/** 本会话右墙贴墙终结 CAS 资产，供客户端在右墙进入终结阶段时零延迟热切。 */
+	UPROPERTY(Transient, Replicated)
+	TObjectPtr<UContextualAnimSceneAsset> ReplicatedRightWallFinishSceneAsset;
+
+	/** 本会话贴墙终结期间切入的导演特写镜头标签。 */
+	UPROPERTY(Transient, Replicated)
+	FGameplayTag ReplicatedWallFinishCameraShotTag;
+
+	/** 本会话贴墙终结特写镜头优先级覆写。 */
+	UPROPERTY(Transient, Replicated)
+	int32 ReplicatedWallFinishCameraShotPriority = 110;
+
+	/** 本会话贴墙终结特写镜头是否同步作用于跟随方（B）。 */
+	UPROPERTY(Transient, Replicated)
+	bool bReplicatedApplyWallFinishCameraToFollower = true;
+
 	TWeakObjectPtr<UMoverComponent> CachedMover;
 	TWeakObjectPtr<AActor> ActivePartnerActor;
 	TWeakObjectPtr<USkeletalMeshComponent> TiltedMeshComponent;
 	TWeakObjectPtr<UContextualAnimSceneAsset> ActiveBaseSceneAsset;
 	TWeakObjectPtr<UContextualAnimSceneAsset> ActiveLeftWallSceneAsset;
 	TWeakObjectPtr<UContextualAnimSceneAsset> ActiveRightWallSceneAsset;
+	TWeakObjectPtr<UContextualAnimSceneAsset> ActiveLeftWallFinishSceneAsset;
+	TWeakObjectPtr<UContextualAnimSceneAsset> ActiveRightWallFinishSceneAsset;
+	TWeakObjectPtr<UCameraStateComponent> ActiveWallFinishCameraComp;
+	FGameplayTag ActiveWallFinishCameraShotTag;
+	FCameraShotHandle ActiveWallFinishCameraHandle;
 	TSharedPtr<FStreamableHandle> WallScenePreloadHandle;
 	FTimerHandle ReplicatedSceneWaitTimer;
 	double ReplicatedSceneDeadline = 0.0;
@@ -185,13 +252,17 @@ private:
 	FQuat BaseMeshRelativeQuat = FQuat::Identity;
 	FQuat CurrentVisualTiltQuat = FQuat::Identity;
 	uint32 ActivePairedSessionId = 0;
+	int32 ActiveWallFinishCameraShotPriority = 110;
 	int32 ObservedSessionStartFrame = INDEX_NONE;
 	int32 ObservedSessionExpirationFrame = INDEX_NONE;
 	int32 ConsecutiveInactiveFinalizeFrames = 0;
+	EPairedWallState ActiveWallFinishCameraWallState = EPairedWallState::None;
+	bool bActiveApplyWallFinishCameraToFollower = true;
 	bool bHasObservedMoverActiveForSession = false;
 	bool bHasCapturedBaseMeshTransform = false;
 	bool bPairedSceneActive = false;
 	bool bActiveSceneLoops = true;
+	bool bActiveSceneIsWallFinish = false;
 	bool bIsSwitchingPairedScene = false;
 };
 

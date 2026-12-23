@@ -2,13 +2,15 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-#include "Components/CapsuleComponent.h"
 #include "Animation/AnimInstance.h"
+#include "Camera/CameraStateComponent.h"
+#include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "ContextualAnimSceneAsset.h"
 #include "Engine/World.h"
 #include "Framework/Threading.h"
 #include "GameFramework/Pawn.h"
+#include "Hero/HeroCamera.h"
 #include "Hero/YanHealthComponent.h"
 #include "Misc/ScopeExit.h"
 #include "MoverComponent.h"
@@ -1137,6 +1139,269 @@ bool FPairedMovementWallFormationSyncAndTransitionsTest::RunTest(const FString& 
 		UPairedMovementSimulation::IsInPostExitPartnerGraceWindow(LeaderRec, FollowerRec, 313, 12));
 	TestFalse(TEXT("相同角色不触发防卡碰宽限窗"),
 		UPairedMovementSimulation::IsInPostExitPartnerGraceWindow(LeaderRec, LeaderRec, 305, 12));
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FPairedMovementWallFinishCloseupAndLaunchTest,
+	"YanGame.ShinjukuShowdown.PairedMovement.WallFinishCloseupAndLaunch",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FPairedMovementWallFinishCloseupAndLaunchTest::RunTest(const FString& Parameters)
+{
+	// 1. 验证贴墙终结镜头原生标签及侧向符号映射（LeftWall=-1, RightWall=+1）。
+	TestTrue(TEXT("贴墙终结镜头原生标签有效"), PairedMovementTags::Camera_Shot_ShinjukuShowdown_PairedMovement_WallFinish.GetTag().IsValid());
+	TestEqual(TEXT("LeftWall 镜头侧向符号为 -1"), PairedMovementMath::GetCameraWallSideSign(EPairedWallState::LeftWall), -1.0f);
+	TestEqual(TEXT("RightWall 镜头侧向符号为 +1"), PairedMovementMath::GetCameraWallSideSign(EPairedWallState::RightWall), 1.0f);
+	TestEqual(TEXT("None 态镜头侧向符号为 0"), PairedMovementMath::GetCameraWallSideSign(EPairedWallState::None), 0.0f);
+
+	// 2. 验证 FPairedMovementControlEffect(bEnterWallFinish) 在贴墙 Active 态进入悬停终结、冻结末态、清零实时速度并延长 ExpirationServerFrame，
+	//    随后在终结期满退出时才按冻结的贴墙末速度将 B 甩出。
+	FMoverTimeStep TimeStep;
+	TimeStep.ServerFrame = 400;
+	TimeStep.BaseSimTimeMs = 4000.0;
+	TimeStep.StepMs = 16.666f;
+	FApplyMovementEffectParams_Async AsyncParams{};
+	AsyncParams.TimeStep = &TimeStep;
+
+	FPairedMovementMotionParams Params;
+	Params.GroundMinSpeed = 900.0f;
+	Params.GroundMaxSpeed = 1500.0f;
+	Params.WallParams.bEnableWallDrag = true;
+	Params.WallParams.bEnableWallFinish = true;
+	Params.WallParams.WallFinishDurationSeconds = 0.5f;
+	Params.WallParams.WallMinSpeed = 900.0f;
+	Params.WallParams.WallMaxSpeed = 1800.0f;
+	Params.WallParams.LeftWallFollowerOffset = FVector(-3.2, -41.4, 0.0);
+	Params.WallParams.RightWallFollowerOffset = FVector(-3.2, 41.4, 0.0);
+	Params.FollowerLaunchParams.bEnableFollowerExitLaunch = true;
+	Params.FollowerLaunchParams.ExtraLaunchSpeed = 300.0f;
+	Params.FollowerLaunchParams.LaunchUpwardBoost = 250.0f;
+	Params.FollowerLaunchParams.WallOutwardBoost = 200.0f;
+	Params.FollowerLaunchParams.LeaderExitVelocityScale = 0.2f;
+
+	FMoverSyncState FollowerSync;
+	FPairedMovementControlEffect StartFollower;
+	StartFollower.SessionId = 99;
+	StartFollower.Role = EPairedMovementRole::Follower;
+	StartFollower.GroundModeName = UChaosPairedFollowMode::ModeName;
+	StartFollower.AirModeName = UChaosPairedFollowMode::ModeName;
+	StartFollower.WallModeName = UChaosPairedFollowMode::ModeName;
+	StartFollower.InitialDirection = FVector::ForwardVector;
+	StartFollower.Params = Params;
+	TestTrue(TEXT("初始化贴墙跟随方会话成功"), StartFollower.ApplyMovementEffect_Async(AsyncParams, FollowerSync));
+
+	FPairedMovementSyncState* FollowerPaired = FollowerSync.SyncStateCollection.FindMutableDataByType<FPairedMovementSyncState>();
+	TestNotNull(TEXT("跟随方同步状态有效"), FollowerPaired);
+	if (!FollowerPaired)
+	{
+		return false;
+	}
+	FollowerPaired->WallState = EPairedWallState::RightWall;
+	FollowerPaired->WallNormal = FVector(0.0, -1.0, 0.0);
+	FollowerPaired->TravelDirection = FVector(0.866, 0.0, 0.5).GetSafeNormal();
+	FollowerPaired->CurrentSpeed = 1450.0f;
+
+	FMoverDefaultSyncState& FollowerDefault = FollowerSync.SyncStateCollection.FindOrAddMutableDataByType<FMoverDefaultSyncState>();
+	FollowerDefault.SetTransforms_WorldSpace(FVector(100.0, 41.4, 300.0), FRotator::ZeroRotator, FollowerPaired->TravelDirection * 1450.0, FVector::ZeroVector);
+
+	const int32 ExpectedFinishFrames = FMath::Max(1, FMath::CeilToInt32(0.5 / (TimeStep.StepMs * 0.001)));
+	FPairedMovementControlEffect EnterFinishEffect;
+	EnterFinishEffect.SessionId = 99;
+	EnterFinishEffect.bEnterWallFinish = true;
+	EnterFinishEffect.WallFinishDurationSeconds = 0.5f;
+	TestTrue(TEXT("贴墙 Active 态应用 bEnterWallFinish 成功进入 WallFinish"), EnterFinishEffect.ApplyMovementEffect_Async(AsyncParams, FollowerSync));
+
+	TestEqual(TEXT("进入 WallFinish 后 Phase 正确"), FollowerPaired->Phase, EPairedMovementPhase::WallFinish);
+	TestTrue(TEXT("IsInWallFinish 返回 true"), FollowerPaired->IsInWallFinish());
+	TestEqual(TEXT("WallFinishStartServerFrame 记录为当前帧"), FollowerPaired->WallFinishStartServerFrame, 400);
+	TestEqual(TEXT("ExpirationServerFrame 延长至终结 CAS 播完帧"), FollowerPaired->ExpirationServerFrame, 400 + ExpectedFinishFrames);
+	TestTrue(TEXT("进入终结悬停期间实时速度归零不移动不掉落"), FollowerDefault.GetVelocity_WorldSpace().IsNearlyZero(1e-2));
+	TestEqual(TEXT("进入终结悬停期冻结保留贴墙侧向"), FollowerPaired->WallState, EPairedWallState::RightWall);
+	TestTrue(TEXT("进入终结悬停期冻结保留贴墙末速度 1450"), FMath::IsNearlyEqual(FollowerPaired->CurrentSpeed, 1450.0f, 1e-2f));
+	TestTrue(TEXT("进入终结悬停期冻结保留 3D 推进方向"), FollowerPaired->TravelDirection.Equals(FVector(0.866, 0.0, 0.5).GetSafeNormal(), 1e-3));
+	TestFalse(TEXT("已在 WallFinish 时重复下发 bEnterWallFinish 幂等忽略"), EnterFinishEffect.ApplyMovementEffect_Async(AsyncParams, FollowerSync));
+
+	// 验证 Phase 与 WallFinishStartServerFrame 序列化与回滚对账。
+	TArray<uint8> FinishBytes;
+	FMemoryWriter FinishWriter(FinishBytes);
+	bool bFinishSaveOk = false;
+	FPairedMovementSyncState FinishCopy = *FollowerPaired;
+	FinishCopy.NetSerialize(FinishWriter, nullptr, bFinishSaveOk);
+	TestTrue(TEXT("WallFinish SyncState 序列化成功"), bFinishSaveOk);
+
+	FMemoryReader FinishReader(FinishBytes);
+	bool bFinishLoadOk = false;
+	FPairedMovementSyncState FinishLoaded;
+	FinishLoaded.NetSerialize(FinishReader, nullptr, bFinishLoadOk);
+	TestTrue(TEXT("WallFinish SyncState 反序列化成功"), bFinishLoadOk);
+	TestFalse(TEXT("WallFinish 反序列化一致无需回滚"), FinishCopy.ShouldReconcile(FinishLoaded));
+	FinishLoaded.Phase = EPairedMovementPhase::Active;
+	TestTrue(TEXT("Phase 不一致必须触发回滚对账"), FinishCopy.ShouldReconcile(FinishLoaded));
+
+	// 验证终结期满触发退出时，B 按冻结的贴墙末速度 1450（而非悬停零速）与右墙法线被甩出。
+	FMoverTimeStep FinishEndStep = TimeStep;
+	FinishEndStep.ServerFrame = 400 + ExpectedFinishFrames;
+	FinishEndStep.BaseSimTimeMs = 4500.0;
+	TestFalse(TEXT("到达终结期满帧后会话不再活跃"), FollowerPaired->IsActive(FinishEndStep));
+
+	FApplyMovementEffectParams_Async EndAsyncParams{};
+	EndAsyncParams.TimeStep = &FinishEndStep;
+	FPairedMovementControlEffect FinalEndEffect;
+	FinalEndEffect.SessionId = 99;
+	FinalEndEffect.bEndSession = true;
+	TestTrue(TEXT("终结期满后结束效果成功应用"), FinalEndEffect.ApplyMovementEffect_Async(EndAsyncParams, FollowerSync));
+
+	const FVector ExpectedDeferredLaunch = PairedMovementMath::ComputeFollowerExitLaunchVelocity(
+		FVector::ZeroVector,
+		FVector(0.866, 0.0, 0.5).GetSafeNormal(),
+		1450.0f,
+		EPairedWallState::RightWall,
+		FVector(0.0, -1.0, 0.0),
+		Params.FollowerLaunchParams);
+	TestTrue(TEXT("终结 CAS 播完后 B 按冻结的贴墙末速度与外法线正确甩出"),
+		FollowerDefault.GetVelocity_WorldSpace().Equals(ExpectedDeferredLaunch, 1.0));
+	TestTrue(TEXT("延迟甩出后标记 bLastExitLaunched 以路由 Falling"), FollowerPaired->bLastExitLaunched);
+
+	// 3. 验证非贴墙（平地/空中）收到 bEnterWallFinish 时退化为常规立即结束，不进入 WallFinish。
+	FMoverSyncState GroundSync;
+	FPairedMovementControlEffect StartGround = StartFollower;
+	StartGround.SessionId = 100;
+	TestTrue(TEXT("初始化平地会话成功"), StartGround.ApplyMovementEffect_Async(AsyncParams, GroundSync));
+	FPairedMovementControlEffect GroundFinishReq;
+	GroundFinishReq.SessionId = 100;
+	GroundFinishReq.bEnterWallFinish = true;
+	GroundFinishReq.WallFinishDurationSeconds = 0.5f;
+	TestTrue(TEXT("平地收到 bEnterWallFinish 退化为常规结束"), GroundFinishReq.ApplyMovementEffect_Async(AsyncParams, GroundSync));
+	const FPairedMovementSyncState* GroundAfter = GroundSync.SyncStateCollection.FindDataByType<FPairedMovementSyncState>();
+	TestNotNull(TEXT("平地退化结束后保留同步状态槽位"), GroundAfter);
+	if (GroundAfter)
+	{
+		TestEqual(TEXT("平地退化结束 SessionId 归零"), GroundAfter->SessionId, static_cast<uint64>(0));
+		TestEqual(TEXT("平地退化结束记录 LastEndedSessionId"), GroundAfter->LastEndedSessionId, static_cast<uint64>(100));
+		TestFalse(TEXT("平地退化结束不处于 WallFinish"), GroundAfter->IsInWallFinish());
+	}
+
+	// 4. 验证悬停期 ComputeFollowerAnchor(bLeaderStationary=true) 不按 FallbackSpeed 向前外推，B 严格锚定在 A 侧。
+	const FVector HoverLeaderLoc(500.0, 80.0, 400.0);
+	FVector OutLeaderEnd = FVector::ZeroVector;
+	FVector OutHoverAnchor = FVector::ZeroVector;
+	float OutHoverYaw = 0.0f;
+	PairedMovementMath::ComputeFollowerAnchor(
+		HoverLeaderLoc, FVector::ZeroVector, FVector::ForwardVector,
+		/*bLeaderAlreadyTickedThisFrame=*/false,
+		EPairedWallState::RightWall, Params, 1.0f / 60.0f,
+		OutLeaderEnd, OutHoverAnchor, OutHoverYaw,
+		/*bLeaderStationary=*/true);
+	TestTrue(TEXT("悬停期 LeaderEnd 保持原地不外推"), OutLeaderEnd.Equals(HoverLeaderLoc, 1e-3));
+	TestTrue(TEXT("悬停期 B 严格贴合右墙偏移 (-3.2, +41.4, 0)"),
+		OutHoverAnchor.Equals(HoverLeaderLoc + FVector(-3.2, 41.4, 0.0), 1e-2));
+
+	// 5. 验证 (WallState, Phase) 三态 + 终结态 CAS 解析与缺失回退。
+	UContextualAnimSceneAsset* BaseScene = NewObject<UContextualAnimSceneAsset>(GetTransientPackage());
+	UContextualAnimSceneAsset* LeftLoop = NewObject<UContextualAnimSceneAsset>(GetTransientPackage());
+	UContextualAnimSceneAsset* RightLoop = NewObject<UContextualAnimSceneAsset>(GetTransientPackage());
+	UContextualAnimSceneAsset* LeftFinish = NewObject<UContextualAnimSceneAsset>(GetTransientPackage());
+	UContextualAnimSceneAsset* RightFinish = NewObject<UContextualAnimSceneAsset>(GetTransientPackage());
+	TestEqual(TEXT("Active 左墙解析为 LeftLoop"),
+		UPairedSceneActorComponent::ResolvePairedSceneAssetForState(EPairedWallState::LeftWall, EPairedMovementPhase::Active, BaseScene, LeftLoop, RightLoop, LeftFinish, RightFinish),
+		LeftLoop);
+	TestEqual(TEXT("Active 右墙解析为 RightLoop"),
+		UPairedSceneActorComponent::ResolvePairedSceneAssetForState(EPairedWallState::RightWall, EPairedMovementPhase::Active, BaseScene, LeftLoop, RightLoop, LeftFinish, RightFinish),
+		RightLoop);
+	TestEqual(TEXT("WallFinish 左墙解析为 LeftFinish"),
+		UPairedSceneActorComponent::ResolvePairedSceneAssetForState(EPairedWallState::LeftWall, EPairedMovementPhase::WallFinish, BaseScene, LeftLoop, RightLoop, LeftFinish, RightFinish),
+		LeftFinish);
+	TestEqual(TEXT("WallFinish 右墙解析为 RightFinish"),
+		UPairedSceneActorComponent::ResolvePairedSceneAssetForState(EPairedWallState::RightWall, EPairedMovementPhase::WallFinish, BaseScene, LeftLoop, RightLoop, LeftFinish, RightFinish),
+		RightFinish);
+	TestEqual(TEXT("WallFinish 左墙资产缺失时自动回退右墙终结资产"),
+		UPairedSceneActorComponent::ResolvePairedSceneAssetForState(EPairedWallState::LeftWall, EPairedMovementPhase::WallFinish, BaseScene, LeftLoop, RightLoop, nullptr, RightFinish),
+		RightFinish);
+
+	// 6. 验证漫画参考构图机位数学：LeftWall(Scalar=-1) 位于开放侧 +Y 且输出 -12° Roll（世界顶梁右斜下沉），RightWall 对称镜像。
+	const FVector AnchorLoc(0.0, 0.0, 100.0);
+	const FVector AnchorFwd(1.0, 0.0, 0.0);
+	const FVector LeftVictim(-3.2, -41.4, 100.0);
+	const FVector RightVictim(-3.2, 41.4, 100.0);
+	const FVector MangaCamOffset(175.0, -62.0, 22.0);
+	const FVector MangaLookAtOffset(18.0, -6.0, 30.0);
+
+	FVector LeftCamLoc, LeftLookAt;
+	FRotator LeftCamRot;
+	UDirectedShotCameraNode::ComputeDirectedPose(
+		AnchorLoc, AnchorFwd, &LeftVictim, PairedMovementMath::GetCameraWallSideSign(EPairedWallState::LeftWall),
+		MangaCamOffset, MangaLookAtOffset, 0.45f, 12.0f, true,
+		LeftCamLoc, LeftCamRot, LeftLookAt);
+
+	FVector RightCamLoc, RightLookAt;
+	FRotator RightCamRot;
+	UDirectedShotCameraNode::ComputeDirectedPose(
+		AnchorLoc, AnchorFwd, &RightVictim, PairedMovementMath::GetCameraWallSideSign(EPairedWallState::RightWall),
+		MangaCamOffset, MangaLookAtOffset, 0.45f, 12.0f, true,
+		RightCamLoc, RightCamRot, RightLookAt);
+
+	TestTrue(TEXT("LeftWall 特写机位位于开放侧 +Y"), LeftCamLoc.Y > 55.0);
+	TestTrue(TEXT("RightWall 特写机位位于开放侧 -Y"), RightCamLoc.Y < -55.0);
+	TestTrue(TEXT("LeftWall 漫画荷兰角为 -12°（右倾下沉）"), FMath::IsNearlyEqual(LeftCamRot.Roll, -12.0, 1e-2));
+	TestTrue(TEXT("RightWall 镜像荷兰角为 +12°"), FMath::IsNearlyEqual(RightCamRot.Roll, 12.0, 1e-2));
+
+	// 7. 验证 UPairedSceneActorComponent 对称推入/回收双方特写镜头句柄无残留。
+	UWorld* TestWorld = CreatePairedMovementTestWorld();
+	TestNotNull(TEXT("创建特写镜头测试世界"), TestWorld);
+	if (!TestWorld)
+	{
+		return false;
+	}
+	ON_SCOPE_EXIT
+	{
+		DestroyPairedMovementTestWorld(TestWorld);
+	};
+
+	APawn* LeaderPawn = SpawnPairedMovementTestPawn(*TestWorld, FVector(0.0, 0.0, 100.0), FRotator::ZeroRotator);
+	APawn* FollowerPawn = SpawnPairedMovementTestPawn(*TestWorld, FVector(-3.2, 41.4, 100.0), FRotator::ZeroRotator);
+	if (!LeaderPawn || !FollowerPawn)
+	{
+		AddError(TEXT("生成测试 Pawn 失败"));
+		return false;
+	}
+
+	UCameraStateComponent* LeaderCam = NewObject<UCameraStateComponent>(LeaderPawn, TEXT("TestLeaderCam"));
+	LeaderCam->RegisterComponent();
+	UCameraStateComponent* FollowerCam = NewObject<UCameraStateComponent>(FollowerPawn, TEXT("TestFollowerCam"));
+	FollowerCam->RegisterComponent();
+
+	UPairedSceneActorComponent* LeaderSceneComp = LeaderPawn->FindComponentByClass<UPairedSceneActorComponent>();
+	UPairedSceneActorComponent* FollowerSceneComp = FollowerPawn->FindComponentByClass<UPairedSceneActorComponent>();
+	TestNotNull(TEXT("获取 LeaderSceneComp"), LeaderSceneComp);
+	TestNotNull(TEXT("获取 FollowerSceneComp"), FollowerSceneComp);
+	if (!LeaderSceneComp || !FollowerSceneComp)
+	{
+		return false;
+	}
+
+	const FGameplayTag ShotTag = PairedMovementTags::Camera_Shot_ShinjukuShowdown_PairedMovement_WallFinish.GetTag();
+	LeaderSceneComp->ConfigureWallFinishCameraShotParams(ShotTag, 110, /*bApplyToFollower=*/true);
+	FollowerSceneComp->ConfigureWallFinishCameraShotParams(ShotTag, 110, /*bApplyToFollower=*/true);
+
+	LeaderSceneComp->SyncWallFinishCameraShot(/*bShouldBeActive=*/true, EPairedWallState::RightWall, LeaderPawn, FollowerPawn);
+	FollowerSceneComp->SyncWallFinishCameraShot(/*bShouldBeActive=*/true, EPairedWallState::RightWall, LeaderPawn, FollowerPawn);
+
+	FCameraShotEntry LeaderShot, FollowerShot;
+	TestTrue(TEXT("Leader 成功压入贴墙终结特写镜头"), LeaderCam->GetActiveMainShot(LeaderShot) && LeaderShot.ShotTag == ShotTag);
+	TestTrue(TEXT("Follower 同步压入同一机位特写镜头"), FollowerCam->GetActiveMainShot(FollowerShot) && FollowerShot.ShotTag == ShotTag);
+	TestEqual(TEXT("Follower 镜头 AnchorActor 锚定主导方 A"), FollowerShot.AnchorActor.Get(), static_cast<AActor*>(LeaderPawn));
+	TestEqual(TEXT("Follower 镜头 FocusTarget 指向 B"), FollowerShot.FocusTarget.Get(), static_cast<AActor*>(FollowerPawn));
+	TestTrue(TEXT("RightWall 镜头侧向参数为 +1"), FMath::IsNearlyEqual(LeaderShot.ScalarParam, 1.0f, 1e-3f));
+
+	LeaderSceneComp->SyncWallFinishCameraShot(/*bShouldBeActive=*/false, EPairedWallState::RightWall, LeaderPawn, FollowerPawn);
+	FollowerSceneComp->SyncWallFinishCameraShot(/*bShouldBeActive=*/false, EPairedWallState::RightWall, LeaderPawn, FollowerPawn);
+
+	TestFalse(TEXT("CAS 播完后 Leader 特写镜头干净回收"), LeaderCam->GetActiveMainShot(LeaderShot));
+	TestFalse(TEXT("CAS 播完后 Follower 特写镜头干净回收"), FollowerCam->GetActiveMainShot(FollowerShot));
+	TestFalse(TEXT("LeaderSceneComp 无残留特写句柄"), LeaderSceneComp->HasActiveWallFinishCameraShot());
+	TestFalse(TEXT("FollowerSceneComp 无残留特写句柄"), FollowerSceneComp->HasActiveWallFinishCameraShot());
 
 	return true;
 }

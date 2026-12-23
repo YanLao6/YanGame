@@ -817,6 +817,17 @@ void UChaosPairedMoveWallMode::GenerateMove_Implementation(
 		return;
 	}
 
+	// 贴墙终结悬停演出期：保持无重力原地锁位，不改变姿态与位置，同时维持脚下地面扫描供退出路由使用。
+	if (PairedState->IsInWallFinish())
+	{
+		OutProposedMove.MixMode = EMoveMixMode::OverrideAll;
+		OutProposedMove.bHasDirIntent = false;
+		OutProposedMove.LinearVelocity = FVector::ZeroVector;
+		OutProposedMove.AngularVelocityDegrees = FVector::ZeroVector;
+		UpdateAirFloorBlackboard(Simulation, this, *StartingSyncState, *DefaultSimInputs, FVector::ZeroVector);
+		return;
+	}
+
 	const FVector CurrentLocation = StartingSyncState->GetLocation_WorldSpace();
 	const FPairedWallProbeResult WallProbe = ProbeTrackedWall_PhysicsThread(
 		Simulation, CurrentLocation, PairedState->TravelDirection, *PairedState, TimeStep.ServerFrame, DeltaSeconds);
@@ -918,6 +929,13 @@ void UChaosPairedMoveWallMode::SimulationTick_Implementation(const FSimulationTi
 		return;
 	}
 
+	if (PairedState->IsInWallFinish())
+	{
+		// 终结悬停演出期内冻结 TravelDirection / CurrentSpeed / WallState / WallNormal，留待播完后甩飞 B。
+		Super::SimulationTick_Implementation(Params, OutputState);
+		return;
+	}
+
 	const float DeltaSeconds = Params.TimeStep.StepMs * 0.001f;
 	if (DeltaSeconds > UE_SMALL_NUMBER)
 	{
@@ -988,6 +1006,45 @@ void UChaosPairedMoveWallMode::SimulationTick_Implementation(const FSimulationTi
 	}
 
 	Super::SimulationTick_Implementation(Params, OutputState);
+
+	// 贴墙期间自然达到 MaxDuration 时，在最后一物理帧末尾确定性晋升至 WallFinish 悬停演出期，零额外网络包零回滚。
+	const bool bReachedActiveEnd = (PairedState->ExpirationServerFrame != INDEX_NONE && Params.TimeStep.ServerFrame != INDEX_NONE)
+		? ((Params.TimeStep.ServerFrame + 1) >= PairedState->ExpirationServerFrame)
+		: (PairedState->ExpirationSimTimeMs > 0.0 && (Params.TimeStep.BaseSimTimeMs + Params.TimeStep.StepMs) >= PairedState->ExpirationSimTimeMs);
+	if (bReachedActiveEnd
+		&& PairedState->Params.WallParams.bEnableWallFinish
+		&& PairedState->Params.WallParams.WallFinishDurationSeconds > UE_SMALL_NUMBER)
+	{
+		const int32 FinishStartFrame = (Params.TimeStep.ServerFrame != INDEX_NONE)
+			? (Params.TimeStep.ServerFrame + 1)
+			: INDEX_NONE;
+		const double FinishStartSimMs = Params.TimeStep.BaseSimTimeMs + Params.TimeStep.StepMs;
+		if (PairedState->TryPromoteToWallFinish(
+				FinishStartFrame,
+				FinishStartSimMs,
+				Params.TimeStep.StepMs,
+				PairedState->Params.WallParams.WallFinishDurationSeconds))
+		{
+			if (FMoverDefaultSyncState* OutDefault = OutputState.SyncState.SyncStateCollection.FindMutableDataByType<FMoverDefaultSyncState>())
+			{
+				OutDefault->MoveDirectionIntent = FVector::ZeroVector;
+				OutDefault->SetTransforms_WorldSpace(
+					OutDefault->GetLocation_WorldSpace(),
+					OutDefault->GetOrientation_WorldSpace(),
+					FVector::ZeroVector,
+					FVector::ZeroVector,
+					/*MovementBase=*/nullptr,
+					NAME_None);
+			}
+			UE_LOGF(LogPairedMovementModes, Log,
+				"UChaosPairedMoveWallMode promoted to WallFinish on max duration. Frame=%d SessionId=%llu WallState=%u ExpFrame=%d FrozenSpeed=%.1f",
+				Params.TimeStep.ServerFrame,
+				PairedState->SessionId,
+				static_cast<uint32>(PairedState->WallState),
+				PairedState->ExpirationServerFrame,
+				PairedState->CurrentSpeed);
+		}
+	}
 }
 
 UChaosPairedFollowMode::UChaosPairedFollowMode(const FObjectInitializer& ObjectInitializer)
@@ -1027,8 +1084,13 @@ void UChaosPairedFollowMode::GenerateMove_Implementation(
 	const float DeltaSeconds = TimeStep.StepMs * 0.001f;
 	if (!DefaultSimInputs || !StartingSyncState || !PairedState
 		|| PairedState->Role != EPairedMovementRole::Follower
-		|| !PairedState->IsActive(TimeStep)
+		|| PairedState->SessionId == 0
 		|| DeltaSeconds <= UE_SMALL_NUMBER)
+	{
+		return;
+	}
+	const bool bSelfActive = PairedState->IsActive(TimeStep);
+	if (!bSelfActive && PairedState->IsInWallFinish())
 	{
 		return;
 	}
@@ -1050,6 +1112,7 @@ void UChaosPairedFollowMode::GenerateMove_Implementation(
 		EPairedWallState LeaderWallState = EPairedWallState::None;
 		FVector LeaderWallNormal = FVector::ZeroVector;
 		bool bLeaderTickedThisFrame = false;
+		EPairedMovementPhase LeaderPhase = EPairedMovementPhase::Active;
 		if (PairedSim->TryGetLeaderState_PhysicsThread(
 				PairedState->SessionId,
 				TimeStep.ServerFrame,
@@ -1058,8 +1121,11 @@ void UChaosPairedFollowMode::GenerateMove_Implementation(
 				LeaderDir,
 				LeaderWallState,
 				LeaderWallNormal,
-				bLeaderTickedThisFrame))
+				bLeaderTickedThisFrame,
+				/*OutSpeed=*/nullptr,
+				&LeaderPhase))
 		{
+			const bool bLeaderStationary = PairedState->IsInWallFinish() || (LeaderPhase == EPairedMovementPhase::WallFinish);
 			FVector LeaderEndLoc = LeaderLoc;
 			PairedMovementMath::ComputeFollowerAnchor(
 				LeaderLoc,
@@ -1071,7 +1137,8 @@ void UChaosPairedFollowMode::GenerateMove_Implementation(
 				DeltaSeconds,
 				LeaderEndLoc,
 				DesiredAnchor,
-				TargetFacingYaw);
+				TargetFacingYaw,
+				bLeaderStationary);
 			DesiredAnchor = ClampAnchorAgainstWorld_PhysicsThread(Simulation, LeaderEndLoc, DesiredAnchor);
 		}
 	}
@@ -1102,8 +1169,12 @@ void UChaosPairedFollowMode::GenerateMove_Implementation(
 void UChaosPairedFollowMode::SimulationTick_Implementation(const FSimulationTickParams& Params, FMoverTickEndData& OutputState)
 {
 	FPairedMovementSyncState* PairedState = OutputState.SyncState.SyncStateCollection.FindMutableDataByType<FPairedMovementSyncState>();
-	if (!PairedState || PairedState->Role != EPairedMovementRole::Follower
-		|| !PairedState->IsActive(Params.TimeStep))
+	if (!PairedState || PairedState->Role != EPairedMovementRole::Follower || PairedState->SessionId == 0)
+	{
+		return;
+	}
+	const bool bFollowerInitiallyActive = PairedState->IsActive(Params.TimeStep);
+	if (!bFollowerInitiallyActive && PairedState->IsInWallFinish())
 	{
 		return;
 	}
@@ -1119,6 +1190,8 @@ void UChaosPairedFollowMode::SimulationTick_Implementation(const FSimulationTick
 		FVector LeaderWallNormal = FVector::ZeroVector;
 		bool bLeaderTickedThisFrame = false;
 		float LeaderSpeed = 0.0f;
+		EPairedMovementPhase LeaderPhase = EPairedMovementPhase::Active;
+		int32 LeaderExpirationFrame = INDEX_NONE;
 		if (PairedSim->TryGetLeaderState_PhysicsThread(
 				PairedState->SessionId,
 				Params.TimeStep.ServerFrame,
@@ -1128,19 +1201,78 @@ void UChaosPairedFollowMode::SimulationTick_Implementation(const FSimulationTick
 				LeaderWallState,
 				LeaderWallNormal,
 				bLeaderTickedThisFrame,
-				&LeaderSpeed))
+				&LeaderSpeed,
+				&LeaderPhase,
+				&LeaderExpirationFrame))
 		{
-			PairedState->WallState = LeaderWallState;
-			PairedState->WallNormal = LeaderWallNormal;
-			if (!LeaderDir.IsNearlyZero())
+			if (!PairedState->IsInWallFinish())
 			{
-				PairedState->TravelDirection = LeaderDir;
+				PairedState->WallState = LeaderWallState;
+				PairedState->WallNormal = LeaderWallNormal;
+				if (!LeaderDir.IsNearlyZero())
+				{
+					PairedState->TravelDirection = LeaderDir;
+				}
+				PairedState->CurrentSpeed = (LeaderSpeed > UE_SMALL_NUMBER) ? LeaderSpeed : static_cast<float>(LeaderVel.Size());
 			}
-			PairedState->CurrentSpeed = (LeaderSpeed > UE_SMALL_NUMBER) ? LeaderSpeed : static_cast<float>(LeaderVel.Size());
+
+			if (LeaderPhase == EPairedMovementPhase::WallFinish && !PairedState->IsInWallFinish())
+			{
+				const int32 SyncFinishStart = Params.TimeStep.ServerFrame;
+				const float EffectiveDuration = PairedState->Params.WallParams.WallFinishDurationSeconds;
+				if (PairedState->TryPromoteToWallFinish(SyncFinishStart, Params.TimeStep.BaseSimTimeMs, Params.TimeStep.StepMs, EffectiveDuration))
+				{
+					if (LeaderExpirationFrame != INDEX_NONE)
+					{
+						PairedState->ExpirationServerFrame = LeaderExpirationFrame;
+					}
+				}
+			}
 		}
 	}
 
+	if (!PairedState->IsActive(Params.TimeStep))
+	{
+		return;
+	}
+
 	Super::SimulationTick_Implementation(Params, OutputState);
+
+	// 与主导方同帧对齐：贴墙自然超时最后一物理帧末尾同步晋升至 WallFinish，避免 B 提前 1 帧退出。
+	if (!PairedState->IsInWallFinish()
+		&& PairedState->IsOnWall()
+		&& PairedState->Params.WallParams.bEnableWallFinish
+		&& PairedState->Params.WallParams.WallFinishDurationSeconds > UE_SMALL_NUMBER)
+	{
+		const bool bReachedActiveEnd = (PairedState->ExpirationServerFrame != INDEX_NONE && Params.TimeStep.ServerFrame != INDEX_NONE)
+			? ((Params.TimeStep.ServerFrame + 1) >= PairedState->ExpirationServerFrame)
+			: (PairedState->ExpirationSimTimeMs > 0.0 && (Params.TimeStep.BaseSimTimeMs + Params.TimeStep.StepMs) >= PairedState->ExpirationSimTimeMs);
+		if (bReachedActiveEnd)
+		{
+			const int32 FinishStartFrame = (Params.TimeStep.ServerFrame != INDEX_NONE)
+				? (Params.TimeStep.ServerFrame + 1)
+				: INDEX_NONE;
+			const double FinishStartSimMs = Params.TimeStep.BaseSimTimeMs + Params.TimeStep.StepMs;
+			if (PairedState->TryPromoteToWallFinish(
+					FinishStartFrame,
+					FinishStartSimMs,
+					Params.TimeStep.StepMs,
+					PairedState->Params.WallParams.WallFinishDurationSeconds))
+			{
+				if (FMoverDefaultSyncState* OutDefault = OutputState.SyncState.SyncStateCollection.FindMutableDataByType<FMoverDefaultSyncState>())
+				{
+					OutDefault->MoveDirectionIntent = FVector::ZeroVector;
+					OutDefault->SetTransforms_WorldSpace(
+						OutDefault->GetLocation_WorldSpace(),
+						OutDefault->GetOrientation_WorldSpace(),
+						FVector::ZeroVector,
+						FVector::ZeroVector,
+						/*MovementBase=*/nullptr,
+						NAME_None);
+				}
+			}
+		}
+	}
 }
 
 UChaosPairedMovementEnterCheck::UChaosPairedMovementEnterCheck(const FObjectInitializer& ObjectInitializer)
@@ -1180,7 +1312,7 @@ FName UChaosPairedMovementEnterCheck::ResolveTargetModeName(
 FTransitionEvalResult UChaosPairedMovementEnterCheck::Evaluate_Implementation(const FSimulationTickParams& Params) const
 {
 	const FPairedMovementSyncState* PairedState = Params.StartState.SyncState.SyncStateCollection.FindDataByType<FPairedMovementSyncState>();
-	if (!PairedState || !PairedState->IsActive(Params.TimeStep))
+	if (!PairedState || !PairedState->IsActive(Params.TimeStep) || PairedState->IsInWallFinish())
 	{
 		return FTransitionEvalResult::NoTransition;
 	}
@@ -1262,7 +1394,7 @@ FTransitionEvalResult UChaosPairedGroundToAirCheck::Evaluate_Implementation(cons
 	}
 
 	const FPairedMovementSyncState* PairedState = Params.StartState.SyncState.SyncStateCollection.FindDataByType<FPairedMovementSyncState>();
-	if (!PairedState || !PairedState->IsActive(Params.TimeStep))
+	if (!PairedState || !PairedState->IsActive(Params.TimeStep) || PairedState->IsInWallFinish())
 	{
 		return FTransitionEvalResult::NoTransition;
 	}
@@ -1341,7 +1473,7 @@ FTransitionEvalResult UChaosPairedAirToGroundCheck::Evaluate_Implementation(cons
 	}
 
 	const FPairedMovementSyncState* PairedState = Params.StartState.SyncState.SyncStateCollection.FindDataByType<FPairedMovementSyncState>();
-	if (!PairedState || !PairedState->IsActive(Params.TimeStep))
+	if (!PairedState || !PairedState->IsActive(Params.TimeStep) || PairedState->IsInWallFinish())
 	{
 		return FTransitionEvalResult::NoTransition;
 	}
@@ -1523,7 +1655,7 @@ FTransitionEvalResult UChaosPairedWallToFreeCheck::Evaluate_Implementation(const
 	}
 
 	const FPairedMovementSyncState* PairedState = Params.StartState.SyncState.SyncStateCollection.FindDataByType<FPairedMovementSyncState>();
-	if (!PairedState || !PairedState->IsActive(Params.TimeStep))
+	if (!PairedState || !PairedState->IsActive(Params.TimeStep) || PairedState->IsInWallFinish())
 	{
 		return FTransitionEvalResult::NoTransition;
 	}
@@ -1693,6 +1825,38 @@ FTransitionEvalResult UChaosPairedMovementExitCheck::Evaluate_Implementation(con
 		if (!bLeaderEndedSession)
 		{
 			return FTransitionEvalResult::NoTransition;
+		}
+	}
+	else if (PairedState
+		&& PairedState->SessionId != 0
+		&& PairedState->Role == EPairedMovementRole::Follower
+		&& PairedState->Phase == EPairedMovementPhase::Active)
+	{
+		// 边界保护：若主导方在 Active 最后一帧刚晋升至 WallFinish 而跟随方落后 1 帧尚未镜像 WallState，不提前退出，交由本帧 SimulationTick 同步晋升。
+		if (const UPairedMovementSimulation* PairedSim = Cast<UPairedMovementSimulation>(Simulation))
+		{
+			FVector UnusedLoc, UnusedVel, UnusedDir, UnusedNormal;
+			EPairedWallState UnusedWallState = EPairedWallState::None;
+			bool bUnusedTicked = false;
+			EPairedMovementPhase LeaderPhase = EPairedMovementPhase::Active;
+			int32 LeaderExpFrame = INDEX_NONE;
+			if (PairedSim->TryGetLeaderState_PhysicsThread(
+					PairedState->SessionId,
+					Params.TimeStep.ServerFrame,
+					UnusedLoc,
+					UnusedVel,
+					UnusedDir,
+					UnusedWallState,
+					UnusedNormal,
+					bUnusedTicked,
+					/*OutSpeed=*/nullptr,
+					&LeaderPhase,
+					&LeaderExpFrame)
+				&& LeaderPhase == EPairedMovementPhase::WallFinish
+				&& (LeaderExpFrame == INDEX_NONE || Params.TimeStep.ServerFrame < LeaderExpFrame))
+			{
+				return FTransitionEvalResult::NoTransition;
+			}
 		}
 	}
 

@@ -119,7 +119,9 @@ public:
 		EPairedWallState WallState = EPairedWallState::None,
 		const FVector& WallNormal = FVector::ZeroVector,
 		float Speed = 0.0f,
-		bool bSessionEnded = false);
+		bool bSessionEnded = false,
+		EPairedMovementPhase Phase = EPairedMovementPhase::Active,
+		int32 ExpirationServerFrame = INDEX_NONE);
 
 	/** 清除指定 ServerFrame 的主导方快照，避免回滚后残留陈旧帧数据。 */
 	UE_API void ClearLeaderFrameSnapshot(int32 ServerFrame);
@@ -164,7 +166,9 @@ public:
 		EPairedWallState& OutWallState,
 		FVector& OutWallNormal,
 		bool& bOutAlreadyTickedThisFrame,
-		float* OutSpeed = nullptr) const;
+		float* OutSpeed = nullptr,
+		EPairedMovementPhase* OutPhase = nullptr,
+		int32* OutExpirationServerFrame = nullptr) const;
 
 	/** 在物理线程查询主导方是否已在上一完整物理帧（CurrentServerFrame - 1）结束本次配对会话，并返回离开前的末运动状态供跟随方同步飞出。 */
 	UE_API bool TryGetLeaderSessionEnded_PhysicsThread(
@@ -194,8 +198,10 @@ private:
 		FVector Velocity = FVector::ZeroVector;
 		FVector Direction = FVector::ForwardVector;
 		EPairedWallState WallState = EPairedWallState::None;
+		EPairedMovementPhase Phase = EPairedMovementPhase::Active;
 		FVector WallNormal = FVector::ZeroVector;
 		float Speed = 0.0f;
+		int32 ExpirationServerFrame = INDEX_NONE;
 		bool bSessionEnded = false;
 	};
 

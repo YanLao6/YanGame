@@ -94,6 +94,9 @@ public:
 	/** 按当前贴墙侧方位解析应播放的 CAS 资产（左/右墙任一留空时回退另一侧，均留空时回退常规 SceneAsset）。 */
 	UE_API UContextualAnimSceneAsset* ResolveSceneAssetForWallState(EPairedWallState WallState) const;
 
+	/** 按当前贴墙侧方位与演出阶段解析应播放的 CAS 资产（终结阶段优先左/右墙终结资产）。 */
+	UE_API UContextualAnimSceneAsset* ResolveSceneAssetForState(EPairedWallState WallState, EPairedMovementPhase Phase) const;
+
 protected:
 	//~Begin UGameplayAbility Interface
 	UE_API virtual bool CanActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayTagContainer* SourceTags = nullptr, const FGameplayTagContainer* TargetTags = nullptr, FGameplayTagContainer* OptionalRelevantTags = nullptr) const override;
@@ -110,6 +113,30 @@ protected:
 	/** 右墙贴墙推进时切换播放的 CAS 资产（墙在 A 右侧，右手推 B 摁墙）。 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Yan|PairedMovement|Wall")
 	TObjectPtr<UContextualAnimSceneAsset> RightWallSceneAsset;
+
+	/** 左墙贴墙结束时切换播放的单次终结 CAS 资产（左墙镜像版，留空时回退右墙终结资产）。 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Yan|PairedMovement|WallFinish")
+	TObjectPtr<UContextualAnimSceneAsset> LeftWallFinishSceneAsset;
+
+	/** 右墙贴墙结束时切换播放的单次终结 CAS 资产（留空时回退左墙终结资产）。 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Yan|PairedMovement|WallFinish")
+	TObjectPtr<UContextualAnimSceneAsset> RightWallFinishSceneAsset;
+
+	/** 是否自动从终结 CAS 蒙太奇有效时长推导 WallFinishDurationSeconds（关闭时沿用 MotionParams.WallParams 中手动配置的时长）。 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Yan|PairedMovement|WallFinish")
+	bool bUseWallFinishSceneDuration = true;
+
+	/** 贴墙终结 CAS 播放期间切入的导演特写镜头标签（播完自动恢复原视角）。 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Yan|PairedMovement|WallFinish", meta = (Categories = "Camera.Shot"))
+	FGameplayTag WallFinishCameraShotTag;
+
+	/** 贴墙终结特写镜头的运镜优先级覆写（<0 使用目录默认优先级）。 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Yan|PairedMovement|WallFinish")
+	int32 WallFinishCameraShotPriority = 110;
+
+	/** 贴墙终结特写镜头是否同步作用于跟随方（B）。 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Yan|PairedMovement|WallFinish")
+	bool bApplyWallFinishCameraToFollower = true;
 
 	/** 选取玩家 B 的 TargetingPreset 资产。 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Yan|PairedMovement")
@@ -176,8 +203,9 @@ private:
 	void ExecutePairedTargeting(uint32 RequestSerial);
 	void OnTargetingCompleted(FTargetingRequestHandle RequestHandle, uint32 RequestSerial);
 	bool TryStartPairedSession(APawn& Leader, APawn& Follower);
-	void TrySwitchActiveSceneForWallState(EPairedWallState NewWallState);
+	void TrySwitchActiveSceneForState(EPairedWallState NewWallState, EPairedMovementPhase NewPhase);
 	void RequestGracefulSessionStop(const TCHAR* Reason);
+	void RequestWallFinishStop(const TCHAR* Reason, float FinishDurationSeconds);
 	void OnGracefulStopFallbackTimeout();
 	void OnMaxDurationExpired();
 	void StopActivePairedSession(const TCHAR* Reason);
@@ -207,6 +235,7 @@ private:
 	FString PendingStopReason;
 	uint64 ActiveSessionId = 0;
 	EPairedWallState ActiveCasWallState = EPairedWallState::None;
+	EPairedMovementPhase ActiveCasPhase = EPairedMovementPhase::Active;
 	int32 PendingTargetServerFrame = INDEX_NONE;
 	int32 PendingStopServerFrame = INDEX_NONE;
 	uint32 PendingTargetingRequestSerial = 0;
@@ -215,6 +244,8 @@ private:
 	bool bSessionRunning = false;
 	bool bObservedLeaderMoverActive = false;
 	bool bGracefulStopPending = false;
+	bool bEndEffectSubmitted = false;
+	bool bWallFinishPending = false;
 };
 
 #undef UE_API

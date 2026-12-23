@@ -27,6 +27,7 @@ namespace PairedMovementTags
 	UE_DEFINE_GAMEPLAY_TAG(Mover_ShinjukuShowdown_PairedMovement_Leader, "Mover.ShinjukuShowdown.PairedMovement.Leader");
 	UE_DEFINE_GAMEPLAY_TAG(Mover_ShinjukuShowdown_PairedMovement_Follower, "Mover.ShinjukuShowdown.PairedMovement.Follower");
 	UE_DEFINE_GAMEPLAY_TAG(Mover_ShinjukuShowdown_PairedMovement_Wall, "Mover.ShinjukuShowdown.PairedMovement.Wall");
+	UE_DEFINE_GAMEPLAY_TAG(Camera_Shot_ShinjukuShowdown_PairedMovement_WallFinish, "Camera.Shot.ShinjukuShowdown.PairedMovement.WallFinish");
 }
 
 namespace
@@ -77,11 +78,12 @@ void FPairedWallDragParams::NetSerialize(FArchive& Ar)
 {
 	Ar.SerializeBits(&bEnableWallDrag, 1);
 	Ar.SerializeBits(&bEndSessionOnWallExit, 1);
+	Ar.SerializeBits(&bEnableWallFinish, 1);
 	Ar.SerializeBits(&bInvertWallVerticalSteer, 1);
 	Ar << WallDetectDistanceCm << WallProbeRadiusCm << WallMaxNormalZ << WallMaxApproachDot;
 	Ar << WallMinSpeed << WallMaxSpeed << WallAcceleration << WallControlRatio << WallControlAcceleration << MaxWallPitchDegrees;
 	Ar << WallStandOffClearanceCm << WallStandOffCorrectionSpeed << WallMaintainProbeExtraCm << MaxWallTurnDegreesPerStep;
-	Ar << WallLoseContactGraceFrames << WallReenterCooldownFrames;
+	Ar << WallLoseContactGraceFrames << WallReenterCooldownFrames << WallFinishDurationSeconds;
 	Ar << LeftWallFollowerOffset << LeftWallFollowerYawDegrees;
 	Ar << RightWallFollowerOffset << RightWallFollowerYawDegrees;
 }
@@ -90,6 +92,7 @@ bool FPairedWallDragParams::operator==(const FPairedWallDragParams& Other) const
 {
 	return bEnableWallDrag == Other.bEnableWallDrag
 		&& bEndSessionOnWallExit == Other.bEndSessionOnWallExit
+		&& bEnableWallFinish == Other.bEnableWallFinish
 		&& bInvertWallVerticalSteer == Other.bInvertWallVerticalSteer
 		&& FMath::IsNearlyEqual(WallDetectDistanceCm, Other.WallDetectDistanceCm, 1e-1f)
 		&& FMath::IsNearlyEqual(WallProbeRadiusCm, Other.WallProbeRadiusCm, 1e-1f)
@@ -107,6 +110,7 @@ bool FPairedWallDragParams::operator==(const FPairedWallDragParams& Other) const
 		&& FMath::IsNearlyEqual(MaxWallTurnDegreesPerStep, Other.MaxWallTurnDegreesPerStep, 1e-2f)
 		&& WallLoseContactGraceFrames == Other.WallLoseContactGraceFrames
 		&& WallReenterCooldownFrames == Other.WallReenterCooldownFrames
+		&& FMath::IsNearlyEqual(WallFinishDurationSeconds, Other.WallFinishDurationSeconds, 1e-3f)
 		&& LeftWallFollowerOffset.Equals(Other.LeftWallFollowerOffset, 1e-1)
 		&& FMath::IsNearlyEqual(LeftWallFollowerYawDegrees, Other.LeftWallFollowerYawDegrees, 1e-2f)
 		&& RightWallFollowerOffset.Equals(Other.RightWallFollowerOffset, 1e-1)
@@ -199,6 +203,36 @@ bool FPairedMovementSyncState::IsComplementaryPair(
 	return IsComplementaryPair(First, Second, TimeStep.ServerFrame, TimeStep.BaseSimTimeMs);
 }
 
+bool FPairedMovementSyncState::TryPromoteToWallFinish(
+	const int32 InStartServerFrame,
+	const double InStartSimTimeMs,
+	const float StepMs,
+	const float FinishDurationSeconds)
+{
+	if (SessionId == 0 || Role == EPairedMovementRole::None || Phase == EPairedMovementPhase::WallFinish || !IsOnWall())
+	{
+		return false;
+	}
+
+	const double SafeDurationSeconds = static_cast<double>(FinishDurationSeconds);
+	if (SafeDurationSeconds <= UE_SMALL_NUMBER)
+	{
+		return false;
+	}
+
+	const double SafeStepSeconds = (StepMs > UE_SMALL_NUMBER)
+		? (static_cast<double>(StepMs) * 0.001)
+		: (1.0 / 60.0);
+	const int32 DurationFrames = FMath::Max(1, FMath::CeilToInt32(SafeDurationSeconds / SafeStepSeconds));
+
+	Phase = EPairedMovementPhase::WallFinish;
+	WallFinishStartServerFrame = InStartServerFrame;
+	WallLoseContactFrames = 0;
+	ExpirationServerFrame = (InStartServerFrame != INDEX_NONE) ? (InStartServerFrame + DurationFrames) : INDEX_NONE;
+	ExpirationSimTimeMs = InStartSimTimeMs + SafeDurationSeconds * 1000.0;
+	return true;
+}
+
 void FPairedMovementSyncState::Clear()
 {
 	SessionId = 0;
@@ -208,6 +242,8 @@ void FPairedMovementSyncState::Clear()
 	WallModeName = NAME_None;
 	ExitModeName = NAME_None;
 	WallState = EPairedWallState::None;
+	Phase = EPairedMovementPhase::Active;
+	WallFinishStartServerFrame = INDEX_NONE;
 	WallNormal = FVector::ZeroVector;
 	WallLoseContactFrames = 0;
 	WallReenterCooldownFrames = 0;
@@ -238,7 +274,8 @@ bool FPairedMovementSyncState::NetSerialize(FArchive& Ar, UPackageMap* Map, bool
 	Super::NetSerialize(Ar, Map, bOutSuccess);
 	uint8 RoleValue = static_cast<uint8>(Role);
 	uint8 WallStateValue = static_cast<uint8>(WallState);
-	Ar << SessionId << RoleValue << WallStateValue << GroundModeName << AirModeName << WallModeName << ExitModeName;
+	uint8 PhaseValue = static_cast<uint8>(Phase);
+	Ar << SessionId << RoleValue << WallStateValue << PhaseValue << GroundModeName << AirModeName << WallModeName << ExitModeName;
 	if (Ar.IsLoading())
 	{
 		Role = RoleValue <= static_cast<uint8>(EPairedMovementRole::Follower)
@@ -247,8 +284,11 @@ bool FPairedMovementSyncState::NetSerialize(FArchive& Ar, UPackageMap* Map, bool
 		WallState = WallStateValue <= static_cast<uint8>(EPairedWallState::RightWall)
 			? static_cast<EPairedWallState>(WallStateValue)
 			: EPairedWallState::None;
+		Phase = PhaseValue <= static_cast<uint8>(EPairedMovementPhase::WallFinish)
+			? static_cast<EPairedMovementPhase>(PhaseValue)
+			: EPairedMovementPhase::Active;
 	}
-	Ar << WallNormal << WallLoseContactFrames << WallReenterCooldownFrames;
+	Ar << WallFinishStartServerFrame << WallNormal << WallLoseContactFrames << WallReenterCooldownFrames;
 	Ar << StartServerFrame << ExpirationServerFrame << TravelDirection << CurrentSpeed;
 	if (StartServerFrame == INDEX_NONE)
 	{
@@ -271,7 +311,9 @@ bool FPairedMovementSyncState::ShouldReconcile(const FMoverDataStructBase& Autho
 	const FPairedMovementSyncState& Other = static_cast<const FPairedMovementSyncState&>(AuthorityState);
 	const bool bUseFrameTimeline = (StartServerFrame != INDEX_NONE || Other.StartServerFrame != INDEX_NONE);
 	const bool bTimelineMismatch = bUseFrameTimeline
-		? (StartServerFrame != Other.StartServerFrame || ExpirationServerFrame != Other.ExpirationServerFrame)
+		? (StartServerFrame != Other.StartServerFrame
+			|| ExpirationServerFrame != Other.ExpirationServerFrame
+			|| WallFinishStartServerFrame != Other.WallFinishStartServerFrame)
 		: (!FMath::IsNearlyEqual(StartSimTimeMs, Other.StartSimTimeMs, 0.5)
 			|| !FMath::IsNearlyEqual(ExpirationSimTimeMs, Other.ExpirationSimTimeMs, 0.5));
 
@@ -282,6 +324,7 @@ bool FPairedMovementSyncState::ShouldReconcile(const FMoverDataStructBase& Autho
 		|| WallModeName != Other.WallModeName
 		|| ExitModeName != Other.ExitModeName
 		|| WallState != Other.WallState
+		|| Phase != Other.Phase
 		|| (WallState != EPairedWallState::None && !WallNormal.Equals(Other.WallNormal, 0.05))
 		|| WallLoseContactFrames != Other.WallLoseContactFrames
 		|| WallReenterCooldownFrames != Other.WallReenterCooldownFrames
@@ -302,13 +345,14 @@ void FPairedMovementSyncState::Interpolate(const FMoverDataStructBase& From, con
 void FPairedMovementSyncState::ToString(FAnsiStringBuilderBase& Out) const
 {
 	Super::ToString(Out);
-	Out.Appendf("SessionId: %llu | Role: %u | Ground: %s | Air: %s | Wall: %s | WallState: %u | Speed: %.1f | Dir: (%.2f, %.2f, %.2f)\n",
+	Out.Appendf("SessionId: %llu | Role: %u | Ground: %s | Air: %s | Wall: %s | WallState: %u | Phase: %u | Speed: %.1f | Dir: (%.2f, %.2f, %.2f)\n",
 		SessionId,
 		static_cast<uint32>(Role),
 		TCHAR_TO_ANSI(*GroundModeName.ToString()),
 		TCHAR_TO_ANSI(*AirModeName.ToString()),
 		TCHAR_TO_ANSI(*WallModeName.ToString()),
 		static_cast<uint32>(WallState),
+		static_cast<uint32>(Phase),
 		CurrentSpeed,
 		TravelDirection.X,
 		TravelDirection.Y,
@@ -329,7 +373,59 @@ bool FPairedMovementControlEffect::ApplyMovementEffect_Async(FApplyMovementEffec
 		return false;
 	}
 
-	if (bEndSession)
+	bool bShouldEndSession = bEndSession;
+	if (bEnterWallFinish)
+	{
+		FPairedMovementSyncState* Existing = OutputState.SyncStateCollection.FindMutableDataByType<FPairedMovementSyncState>();
+		if (!Existing || Existing->SessionId == 0 || (SessionId != 0 && Existing->SessionId != SessionId))
+		{
+			return false;
+		}
+		if (Existing->IsInWallFinish())
+		{
+			return false;
+		}
+
+		const float EffectiveFinishDuration = (WallFinishDurationSeconds > UE_SMALL_NUMBER)
+			? WallFinishDurationSeconds
+			: Existing->Params.WallParams.WallFinishDurationSeconds;
+		if (Existing->Params.WallParams.bEnableWallFinish
+			&& Existing->IsOnWall()
+			&& Existing->TryPromoteToWallFinish(
+				ApplyEffectParams.TimeStep->ServerFrame,
+				ApplyEffectParams.TimeStep->BaseSimTimeMs,
+				ApplyEffectParams.TimeStep->StepMs,
+				EffectiveFinishDuration))
+		{
+			if (FMoverDefaultSyncState* DefaultSync = OutputState.SyncStateCollection.FindMutableDataByType<FMoverDefaultSyncState>())
+			{
+				DefaultSync->MoveDirectionIntent = FVector::ZeroVector;
+				DefaultSync->SetTransforms_WorldSpace(
+					DefaultSync->GetLocation_WorldSpace(),
+					DefaultSync->GetOrientation_WorldSpace(),
+					FVector::ZeroVector,
+					FVector::ZeroVector,
+					/*MovementBase=*/nullptr,
+					NAME_None);
+			}
+
+			UE_LOGF(LogPairedMovementTypes, Log,
+				"FPairedMovementControlEffect WALL_FINISH applied. Frame=%d Resim=%d SessionId=%llu Role=%u WallState=%u ExpFrame=%d FrozenSpeed=%.1f",
+				ApplyEffectParams.TimeStep->ServerFrame,
+				ApplyEffectParams.TimeStep->bIsResimulating ? 1 : 0,
+				Existing->SessionId,
+				static_cast<uint32>(Existing->Role),
+				static_cast<uint32>(Existing->WallState),
+				Existing->ExpirationServerFrame,
+				Existing->CurrentSpeed);
+			return true;
+		}
+
+		// 到达同步物理帧时已不在墙面或未启用终结演出：直接退化为常规结束与甩飞。
+		bShouldEndSession = true;
+	}
+
+	if (bShouldEndSession)
 	{
 		if (FPairedMovementSyncState* Existing = OutputState.SyncStateCollection.FindMutableDataByType<FPairedMovementSyncState>())
 		{
@@ -462,6 +558,8 @@ bool FPairedMovementControlEffect::ApplyMovementEffect_Async(FApplyMovementEffec
 	State.WallModeName = WallModeName;
 	State.ExitModeName = ExitModeName;
 	State.WallState = EPairedWallState::None;
+	State.Phase = EPairedMovementPhase::Active;
+	State.WallFinishStartServerFrame = INDEX_NONE;
 	State.WallNormal = FVector::ZeroVector;
 	State.WallLoseContactFrames = 0;
 	State.WallReenterCooldownFrames = 0;
@@ -510,7 +608,9 @@ void FPairedMovementControlEffect::NetSerialize(FArchive& Ar)
 			: EPairedMovementRole::None;
 	}
 	Ar.SerializeBits(&bEndSession, 1);
+	Ar.SerializeBits(&bEnterWallFinish, 1);
 	Ar.SerializeBits(&bUseExitLaunchOverride, 1);
+	Ar << WallFinishDurationSeconds;
 	uint8 ExitWallStateValue = static_cast<uint8>(ExitWallState);
 	Ar << ExitWallStateValue << ExitWallNormal << ExitLaunchSpeed;
 	if (Ar.IsLoading())
@@ -531,8 +631,8 @@ UScriptStruct* FPairedMovementControlEffect::GetScriptStruct() const
 
 FString FPairedMovementControlEffect::ToSimpleString() const
 {
-	return FString::Printf(TEXT("PairedMovementControl Session=%llu Role=%u End=%d"),
-		SessionId, static_cast<uint32>(Role), bEndSession ? 1 : 0);
+	return FString::Printf(TEXT("PairedMovementControl Session=%llu Role=%u End=%d WallFinish=%d"),
+		SessionId, static_cast<uint32>(Role), bEndSession ? 1 : 0, bEnterWallFinish ? 1 : 0);
 }
 
 bool FPairedMovementWallStateEffect::ApplyMovementEffect(FApplyMovementEffectParams& ApplyEffectParams, FMoverSyncState& OutputState)
@@ -989,6 +1089,19 @@ namespace PairedMovementMath
 		return SafeRadius + SafeClearance + LateralSeparation;
 	}
 
+	float GetCameraWallSideSign(const EPairedWallState WallState)
+	{
+		if (WallState == EPairedWallState::LeftWall)
+		{
+			return -1.0f;
+		}
+		if (WallState == EPairedWallState::RightWall)
+		{
+			return 1.0f;
+		}
+		return 0.0f;
+	}
+
 	void ResolveFollowerRelativePose(
 		const EPairedWallState WallState,
 		const FPairedMovementMotionParams& Params,
@@ -1022,7 +1135,8 @@ namespace PairedMovementMath
 		const float DeltaSeconds,
 		FVector& OutLeaderEndLocation,
 		FVector& OutAnchorLocation,
-		float& OutTargetFacingYaw)
+		float& OutTargetFacingYaw,
+		const bool bLeaderStationary)
 	{
 		FVector SafeDirHoriz = LeaderDirection.GetSafeNormal2D();
 		if (SafeDirHoriz.IsNearlyZero())
@@ -1044,7 +1158,7 @@ namespace PairedMovementMath
 			? LeaderVelocity
 			: (FallbackDir3D * FallbackSpeed);
 
-		OutLeaderEndLocation = bLeaderAlreadyTickedThisFrame
+		OutLeaderEndLocation = (bLeaderAlreadyTickedThisFrame || bLeaderStationary)
 			? LeaderLocation
 			: (LeaderLocation + EffectiveVelocity * static_cast<double>(FMath::Max(DeltaSeconds, 0.0f)));
 

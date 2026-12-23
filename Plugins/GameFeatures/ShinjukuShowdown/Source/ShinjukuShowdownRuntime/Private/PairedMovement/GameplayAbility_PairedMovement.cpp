@@ -167,12 +167,21 @@ UGameplayAbility_PairedMovement::UGameplayAbility_PairedMovement(const FObjectIn
 	bAutoCommitCooldownOnEnd = false;
 
 	SetAssetTags(FGameplayTagContainer(PairedMovementTags::Ability_ShinjukuShowdown_PairedMovement));
+	WallFinishCameraShotTag = PairedMovementTags::Camera_Shot_ShinjukuShowdown_PairedMovement_WallFinish;
 }
 
 UContextualAnimSceneAsset* UGameplayAbility_PairedMovement::ResolveSceneAssetForWallState(const EPairedWallState WallState) const
 {
 	return UPairedSceneActorComponent::ResolvePairedSceneAssetForWallState(
 		WallState, SceneAsset, LeftWallSceneAsset, RightWallSceneAsset);
+}
+
+UContextualAnimSceneAsset* UGameplayAbility_PairedMovement::ResolveSceneAssetForState(
+	const EPairedWallState WallState,
+	const EPairedMovementPhase Phase) const
+{
+	return UPairedSceneActorComponent::ResolvePairedSceneAssetForState(
+		WallState, Phase, SceneAsset, LeftWallSceneAsset, RightWallSceneAsset, LeftWallFinishSceneAsset, RightWallFinishSceneAsset);
 }
 
 bool UGameplayAbility_PairedMovement::CanActivateAbility(
@@ -315,6 +324,29 @@ void UGameplayAbility_PairedMovement::OnInputReleased(const float TimeHeld)
 	{
 		if (bSessionRunning)
 		{
+			// 贴墙 Active 态松键且已配置终结演出：先切入贴墙终结悬停 CAS + 特写镜头，播完后再由同步到期帧统一甩出 B；
+			// 已处于 WallFinish 或等待终结切入时忽略重复松键，避免提前打断特写演出。
+			if (const UMoverComponent* LeaderMover = ActiveLeaderMover.Get(); IsValid(LeaderMover))
+			{
+				const FMoverTimeStep& LastTimeStep = LeaderMover->GetLastTimeStep();
+				const FPairedMovementSyncState* PairedState = LeaderMover->GetSyncState().SyncStateCollection.FindDataByType<FPairedMovementSyncState>();
+				if (PairedState && PairedState->SessionId == ActiveSessionId && PairedState->IsActive(LastTimeStep))
+				{
+					if (PairedState->IsInWallFinish() || bWallFinishPending)
+					{
+						return;
+					}
+					if (PairedState->IsOnWall()
+						&& PairedState->Params.WallParams.bEnableWallFinish
+						&& PairedState->Params.WallParams.WallFinishDurationSeconds > UE_SMALL_NUMBER
+						&& (IsValid(LeftWallFinishSceneAsset) || IsValid(RightWallFinishSceneAsset)))
+					{
+						RequestWallFinishStop(TEXT("InputReleasedOnWall"), PairedState->Params.WallParams.WallFinishDurationSeconds);
+						return;
+					}
+				}
+			}
+
 			// 优雅同步退出：计算双端统一退出物理帧并下发 EndEffect，维持 CAS 至物理帧退出后再收尾，
 			// 彻底避免 CAS 提前停止导致角色在剩余移动帧内播放行走动画或因晚到触发回滚。
 			RequestGracefulSessionStop(TEXT("InputReleased"));
@@ -647,6 +679,22 @@ bool UGameplayAbility_PairedMovement::TryStartPairedSession(APawn& Leader, APawn
 	FPairedMovementMotionParams EffectiveParams = MotionParams;
 	EffectiveParams.FollowerMaxTrackingSpeed    = FMath::Max(EffectiveParams.FollowerMaxTrackingSpeed, PairedMovementMath::ResolveMaxPossibleSpeed(EffectiveParams) * 1.6f);
 
+	const bool bHasAnyWallFinishScene = IsValid(LeftWallFinishSceneAsset) || IsValid(RightWallFinishSceneAsset);
+	if (!bHasAnyWallFinishScene)
+	{
+		EffectiveParams.WallParams.bEnableWallFinish = false;
+	}
+	else if (EffectiveParams.WallParams.bEnableWallFinish && bUseWallFinishSceneDuration)
+	{
+		const float RightDur = UPairedSceneActorComponent::ComputeSceneEffectiveDurationSeconds(RightWallFinishSceneAsset);
+		const float LeftDur  = UPairedSceneActorComponent::ComputeSceneEffectiveDurationSeconds(LeftWallFinishSceneAsset);
+		const float DerivedDuration = FMath::Max(RightDur, LeftDur);
+		if (DerivedDuration > 0.05f)
+		{
+			EffectiveParams.WallParams.WallFinishDurationSeconds = DerivedDuration;
+		}
+	}
+
 	if (bUseSceneAuthoredRelativeOffset)
 	{
 		FVector DerivedOffset      = FVector::ZeroVector;
@@ -758,7 +806,17 @@ bool UGameplayAbility_PairedMovement::TryStartPairedSession(APawn& Leader, APawn
 		return false;
 	}
 
-	if (!LeaderSceneComp->StartPairedContextualAnimScene(SceneBindings, SessionId, bLoopSceneAnimation, LeftWallSceneAsset, RightWallSceneAsset))
+	if (!LeaderSceneComp->StartPairedContextualAnimScene(
+		    SceneBindings,
+		    SessionId,
+		    bLoopSceneAnimation,
+		    LeftWallSceneAsset,
+		    RightWallSceneAsset,
+		    LeftWallFinishSceneAsset,
+		    RightWallFinishSceneAsset,
+		    WallFinishCameraShotTag,
+		    WallFinishCameraShotPriority,
+		    bApplyWallFinishCameraToFollower))
 	{
 		FPairedMovementControlEffect RollbackEnd;
 		RollbackEnd.SessionId   = SessionId;
@@ -770,10 +828,13 @@ bool UGameplayAbility_PairedMovement::TryStartPairedSession(APawn& Leader, APawn
 
 	ActiveSessionId            = SessionId;
 	ActiveCasWallState         = EPairedWallState::None;
+	ActiveCasPhase             = EPairedMovementPhase::Active;
 	ActiveSceneAsset           = SceneAsset;
 	bSessionRunning            = true;
 	bObservedLeaderMoverActive = false;
 	bGracefulStopPending       = false;
+	bEndEffectSubmitted        = false;
+	bWallFinishPending         = false;
 	PendingStopServerFrame     = INDEX_NONE;
 	PendingStopReason.Reset();
 	ActiveLeaderPawn        = &Leader;
@@ -800,9 +861,10 @@ bool UGameplayAbility_PairedMovement::TryStartPairedSession(APawn& Leader, APawn
 	}
 
 	// 自然到期由 FPairedMovementSyncState::ExpirationSimTimeMs 在物理帧确定性触发，OnActiveLeaderMoverPostFinalize 即时收尾；
-	// MaxDurationTimer 仅作异常兜底看门狗，防止 Mover 停止 Tick 时会话悬挂。
-	const float MaxDuration      = FMath::Max(0.1f, EffectiveParams.MaxDurationSeconds);
-	const float WatchdogDuration = MaxDuration + PairedMovementAbilityInternal::PairedWatchdogExtraSeconds;
+	// MaxDurationTimer 仅作异常兜底看门狗，防止 Mover 停止 Tick 时会话悬挂（计入贴墙终结演出窗口时长）。
+	const float MaxDuration         = FMath::Max(0.1f, EffectiveParams.MaxDurationSeconds);
+	const float WallFinishExtra     = EffectiveParams.WallParams.bEnableWallFinish ? FMath::Max(0.0f, EffectiveParams.WallParams.WallFinishDurationSeconds) : 0.0f;
+	const float WatchdogDuration    = MaxDuration + WallFinishExtra + PairedMovementAbilityInternal::PairedWatchdogExtraSeconds;
 	World->GetTimerManager().SetTimer(MaxDurationTimer, this, &ThisClass::OnMaxDurationExpired, WatchdogDuration, false);
 
 	UE_LOGF(LogPairedMovementAbility,
@@ -835,9 +897,15 @@ bool UGameplayAbility_PairedMovement::TryStartPairedSession(APawn& Leader, APawn
 	return true;
 }
 
-void UGameplayAbility_PairedMovement::TrySwitchActiveSceneForWallState(const EPairedWallState NewWallState)
+void UGameplayAbility_PairedMovement::TrySwitchActiveSceneForState(
+	const EPairedWallState NewWallState,
+	const EPairedMovementPhase NewPhase)
 {
-	if (!IsActive() || !bSessionRunning || bGracefulStopPending || ActiveSessionId == 0)
+	if (!IsActive() || !bSessionRunning || ActiveSessionId == 0)
+	{
+		return;
+	}
+	if (bGracefulStopPending && NewPhase != EPairedMovementPhase::WallFinish)
 	{
 		return;
 	}
@@ -851,14 +919,17 @@ void UGameplayAbility_PairedMovement::TrySwitchActiveSceneForWallState(const EPa
 	}
 
 	const EPairedWallState     PrevWallState    = ActiveCasWallState;
-	UContextualAnimSceneAsset* TargetSceneAsset = ResolveSceneAssetForWallState(NewWallState);
+	const EPairedMovementPhase PrevPhase        = ActiveCasPhase;
+	const bool                 bIsWallFinish    = (NewPhase == EPairedMovementPhase::WallFinish);
+	UContextualAnimSceneAsset* TargetSceneAsset = ResolveSceneAssetForState(NewWallState, NewPhase);
 	if (!IsValid(TargetSceneAsset))
 	{
 		ActiveCasWallState = NewWallState;
+		ActiveCasPhase     = NewPhase;
 		return;
 	}
 
-	if (TargetSceneAsset == ActiveSceneAsset.Get())
+	if (TargetSceneAsset == ActiveSceneAsset.Get() && NewPhase == PrevPhase)
 	{
 		ActiveCasWallState = NewWallState;
 		return;
@@ -874,26 +945,96 @@ void UGameplayAbility_PairedMovement::TrySwitchActiveSceneForWallState(const EPa
 	{
 		UE_LOGF(LogPairedMovementAbility,
 		        Warning,
-		        "UGameplayAbility_PairedMovement::TrySwitchActiveSceneForWallState failed to build CAS bindings. SessionId=%llu WallState=%u->%u Asset=%ls",
+		        "UGameplayAbility_PairedMovement::TrySwitchActiveSceneForState failed to build CAS bindings. SessionId=%llu WallState=%u->%u Phase=%u->%u Asset=%ls",
 		        ActiveSessionId,
 		        static_cast<uint32>(PrevWallState),
 		        static_cast<uint32>(NewWallState),
+		        static_cast<uint32>(PrevPhase),
+		        static_cast<uint32>(NewPhase),
 		        *GetNameSafe(TargetSceneAsset));
 		return;
 	}
 
-	if (LeaderSceneComp->SwitchPairedContextualAnimScene(NewBindings, ActiveSessionId, bLoopSceneAnimation))
+	if (LeaderSceneComp->SwitchPairedContextualAnimScene(NewBindings, ActiveSessionId, bIsWallFinish ? false : bLoopSceneAnimation, bIsWallFinish))
 	{
 		ActiveCasWallState = NewWallState;
+		ActiveCasPhase     = NewPhase;
 		ActiveSceneAsset   = TargetSceneAsset;
 		UE_LOGF(LogPairedMovementAbility,
 		        Log,
-		        "UGameplayAbility_PairedMovement::TrySwitchActiveSceneForWallState switched CAS. SessionId=%llu WallState=%u->%u Asset=%ls",
+		        "UGameplayAbility_PairedMovement::TrySwitchActiveSceneForState switched CAS. SessionId=%llu WallState=%u->%u Phase=%u->%u Asset=%ls",
 		        ActiveSessionId,
 		        static_cast<uint32>(PrevWallState),
 		        static_cast<uint32>(NewWallState),
+		        static_cast<uint32>(PrevPhase),
+		        static_cast<uint32>(NewPhase),
 		        *GetNameSafe(TargetSceneAsset));
 	}
+}
+
+void UGameplayAbility_PairedMovement::RequestWallFinishStop(const TCHAR* Reason, const float FinishDurationSeconds)
+{
+	if (!bSessionRunning || ActiveSessionId == 0 || bGracefulStopPending || bWallFinishPending)
+	{
+		return;
+	}
+
+	UWorld*          World         = GetWorld();
+	APawn*           Leader        = ActiveLeaderPawn.Get();
+	APawn*           Follower      = ActiveFollowerPawn.Get();
+	UMoverComponent* LeaderMover   = ActiveLeaderMover.Get();
+	UMoverComponent* FollowerMover = ActiveFollowerMover.Get();
+	if (!World || !IsValid(Leader) || !IsValid(LeaderMover))
+	{
+		RequestGracefulSessionStop(Reason);
+		return;
+	}
+
+	int32  FinishStartFrame = INDEX_NONE;
+	double StepMs           = 0.0;
+	UE::PairedMovement::ComputeSynchronizedStartFrame(World, Leader, Follower, FinishStartFrame, StepMs);
+
+	const float SafeFinishDuration = FMath::Max(0.05f, FinishDurationSeconds);
+	const double SafeStepSeconds   = (StepMs > UE_SMALL_NUMBER) ? (StepMs * 0.001) : (1.0 / 60.0);
+	const int32 FinishFrames       = FMath::Max(1, FMath::CeilToInt32(static_cast<double>(SafeFinishDuration) / SafeStepSeconds));
+
+	bGracefulStopPending   = true;
+	bWallFinishPending     = true;
+	PendingStopServerFrame = (FinishStartFrame != INDEX_NONE) ? (FinishStartFrame + FinishFrames) : INDEX_NONE;
+	PendingStopReason      = Reason ? Reason : TEXT("WallFinishStop");
+
+	FPairedMovementControlEffect FinishEffect;
+	FinishEffect.SessionId                 = ActiveSessionId;
+	FinishEffect.bEnterWallFinish          = true;
+	FinishEffect.WallFinishDurationSeconds = SafeFinishDuration;
+
+	const bool bLeaderSubmitted   = UE::PairedMovement::SubmitControlEffect(*LeaderMover, FinishEffect, FinishStartFrame);
+	const bool bFollowerSubmitted = IsValid(FollowerMover)
+		                                ? UE::PairedMovement::SubmitControlEffect(*FollowerMover, FinishEffect, FinishStartFrame)
+		                                : true;
+
+	const int32 CurrentFrame          = LeaderMover->GetLastTimeStep().ServerFrame;
+	const float EstimatedDelaySeconds = (FinishStartFrame != INDEX_NONE && CurrentFrame != INDEX_NONE && StepMs > 0.0)
+		                                    ? FMath::Max(0.0f, static_cast<float>(FinishStartFrame - CurrentFrame) * static_cast<float>(StepMs * 0.001))
+		                                    : 0.35f;
+
+	UE_LOGF(LogPairedMovementAbility,
+	        Log,
+	        "UGameplayAbility_PairedMovement::RequestWallFinishStop scheduled. SessionId=%llu Reason=%ls CurrentFrame=%d FinishStartFrame=%d ExpectedEndFrame=%d FinishDur=%.3fs LeaderSub=%d FollowerSub=%d",
+	        ActiveSessionId,
+	        *PendingStopReason,
+	        CurrentFrame,
+	        FinishStartFrame,
+	        PendingStopServerFrame,
+	        SafeFinishDuration,
+	        bLeaderSubmitted ? 1 : 0,
+	        bFollowerSubmitted ? 1 : 0);
+
+	World->GetTimerManager().SetTimer(GracefulStopFallbackTimer,
+	                                  this,
+	                                  &ThisClass::OnGracefulStopFallbackTimeout,
+	                                  EstimatedDelaySeconds + SafeFinishDuration + PairedMovementAbilityInternal::PairedGracefulStopFallbackExtraSeconds,
+	                                  false);
 }
 
 void UGameplayAbility_PairedMovement::RequestGracefulSessionStop(const TCHAR* Reason)
@@ -921,6 +1062,7 @@ void UGameplayAbility_PairedMovement::RequestGracefulSessionStop(const TCHAR* Re
 	UE::PairedMovement::ComputeSynchronizedStartFrame(World, Leader, Follower, EndServerFrame, StepMs);
 
 	bGracefulStopPending   = true;
+	bEndEffectSubmitted    = true;
 	PendingStopServerFrame = EndServerFrame;
 	PendingStopReason      = Reason ? Reason : TEXT("GracefulStop");
 
@@ -997,9 +1139,13 @@ void UGameplayAbility_PairedMovement::OnActiveLeaderMoverPostFinalize(const FMov
 	if (bMoverStillActive)
 	{
 		bObservedLeaderMoverActive = true;
-		if (!bGracefulStopPending && PairedState->WallState != ActiveCasWallState)
+		if (PairedState->IsInWallFinish())
 		{
-			TrySwitchActiveSceneForWallState(PairedState->WallState);
+			bWallFinishPending = false;
+		}
+		if (PairedState->WallState != ActiveCasWallState || PairedState->Phase != ActiveCasPhase)
+		{
+			TrySwitchActiveSceneForState(PairedState->WallState, PairedState->Phase);
 		}
 		return;
 	}
@@ -1066,7 +1212,7 @@ void UGameplayAbility_PairedMovement::StopActivePairedSession(const TCHAR* Reaso
 	}
 
 	const uint64                StoppingSessionId            = ActiveSessionId;
-	const bool                  bAlreadySubmittedGracefulEnd = bGracefulStopPending;
+	const bool                  bAlreadySubmittedGracefulEnd = bEndEffectSubmitted;
 	APawn*                      LeaderPawn                   = ActiveLeaderPawn.Get();
 	APawn*                      FollowerPawn                 = ActiveFollowerPawn.Get();
 	UMoverComponent*            LeaderMover                  = ActiveLeaderMover.Get();
@@ -1079,10 +1225,13 @@ void UGameplayAbility_PairedMovement::StopActivePairedSession(const TCHAR* Reaso
 	bSessionRunning            = false;
 	bObservedLeaderMoverActive = false;
 	bGracefulStopPending       = false;
+	bEndEffectSubmitted        = false;
+	bWallFinishPending         = false;
 	PendingStopServerFrame     = INDEX_NONE;
 	PendingStopReason.Reset();
 	ActiveSessionId    = 0;
 	ActiveCasWallState = EPairedWallState::None;
+	ActiveCasPhase     = EPairedMovementPhase::Active;
 	ActiveSceneAsset.Reset();
 	ActiveLeaderPawn.Reset();
 	ActiveFollowerPawn.Reset();
@@ -1130,13 +1279,21 @@ void UGameplayAbility_PairedMovement::StopActivePairedSession(const TCHAR* Reaso
 		}
 	}
 
-	if (IsValid(LeaderSceneComp) && LeaderSceneComp->IsInActiveScene())
+	if (IsValid(LeaderSceneComp))
 	{
-		LeaderSceneComp->StopPairedContextualAnimScene();
+		LeaderSceneComp->PopWallFinishCameraShot();
+		if (LeaderSceneComp->IsInActiveScene())
+		{
+			LeaderSceneComp->StopPairedContextualAnimScene();
+		}
 	}
-	if (IsValid(FollowerSceneComp) && FollowerSceneComp->IsInActiveScene())
+	if (IsValid(FollowerSceneComp))
 	{
-		FollowerSceneComp->StopPairedContextualAnimScene();
+		FollowerSceneComp->PopWallFinishCameraShot();
+		if (FollowerSceneComp->IsInActiveScene())
+		{
+			FollowerSceneComp->StopPairedContextualAnimScene();
+		}
 	}
 
 	UE_LOGF(LogPairedMovementAbility,

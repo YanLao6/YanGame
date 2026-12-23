@@ -462,6 +462,21 @@ void UPairedMovementSimulation::OnSimulationRollback(const FMoverTimeStep& NewTi
 				Restored.WallNormal = PrevPaired->WallNormal;
 				Restored.WallLoseContactFrames = PrevPaired->WallLoseContactFrames;
 				Restored.WallReenterCooldownFrames = PrevPaired->WallReenterCooldownFrames;
+				if (PrevPaired->IsInWallFinish()
+					&& (PrevPaired->WallFinishStartServerFrame == INDEX_NONE || NewTimeStep.ServerFrame >= PrevPaired->WallFinishStartServerFrame))
+				{
+					Restored.Phase = PrevPaired->Phase;
+					Restored.WallFinishStartServerFrame = PrevPaired->WallFinishStartServerFrame;
+					Restored.ExpirationServerFrame = PrevPaired->ExpirationServerFrame;
+					Restored.ExpirationSimTimeMs = PrevPaired->ExpirationSimTimeMs;
+				}
+				else if (Restored.IsInWallFinish()
+					&& Restored.WallFinishStartServerFrame != INDEX_NONE
+					&& NewTimeStep.ServerFrame < Restored.WallFinishStartServerFrame)
+				{
+					Restored.Phase = EPairedMovementPhase::Active;
+					Restored.WallFinishStartServerFrame = INDEX_NONE;
+				}
 			}
 			if (ConfirmedSession.LastActiveModeName != NAME_None && HasMovementMode(ConfirmedSession.LastActiveModeName))
 			{
@@ -498,7 +513,9 @@ void UPairedMovementSimulation::RecordLeaderFrameSnapshot(
 	const EPairedWallState WallState,
 	const FVector& WallNormal,
 	const float Speed,
-	const bool bSessionEnded)
+	const bool bSessionEnded,
+	const EPairedMovementPhase Phase,
+	const int32 ExpirationServerFrame)
 {
 	if (ServerFrame == INDEX_NONE || SessionId == 0)
 	{
@@ -514,8 +531,10 @@ void UPairedMovementSimulation::RecordLeaderFrameSnapshot(
 	Snap.Velocity = Velocity;
 	Snap.Direction = Direction;
 	Snap.WallState = WallState;
+	Snap.Phase = Phase;
 	Snap.WallNormal = WallNormal;
 	Snap.Speed = Speed;
+	Snap.ExpirationServerFrame = ExpirationServerFrame;
 	Snap.bSessionEnded = bSessionEnded;
 }
 
@@ -533,8 +552,10 @@ void UPairedMovementSimulation::ClearLeaderFrameSnapshot(const int32 ServerFrame
 		LeaderHistory[Slot].SessionId = 0;
 		LeaderHistory[Slot].ServerFrame = INDEX_NONE;
 		LeaderHistory[Slot].WallState = EPairedWallState::None;
+		LeaderHistory[Slot].Phase = EPairedMovementPhase::Active;
 		LeaderHistory[Slot].WallNormal = FVector::ZeroVector;
 		LeaderHistory[Slot].Speed = 0.0f;
+		LeaderHistory[Slot].ExpirationServerFrame = INDEX_NONE;
 		LeaderHistory[Slot].bSessionEnded = false;
 	}
 }
@@ -602,7 +623,9 @@ bool UPairedMovementSimulation::TryGetLeaderState_PhysicsThread(
 	EPairedWallState& OutWallState,
 	FVector& OutWallNormal,
 	bool& bOutAlreadyTickedThisFrame,
-	float* OutSpeed) const
+	float* OutSpeed,
+	EPairedMovementPhase* OutPhase,
+	int32* OutExpirationServerFrame) const
 {
 	if (SessionId == 0 || !Solver || CurrentServerFrame == INDEX_NONE)
 	{
@@ -644,6 +667,14 @@ bool UPairedMovementSimulation::TryGetLeaderState_PhysicsThread(
 			if (OutSpeed)
 			{
 				*OutSpeed = PrevSnap.Speed;
+			}
+			if (OutPhase)
+			{
+				*OutPhase = PrevSnap.Phase;
+			}
+			if (OutExpirationServerFrame)
+			{
+				*OutExpirationServerFrame = PrevSnap.ExpirationServerFrame;
 			}
 			bOutAlreadyTickedThisFrame = false;
 			return true;
@@ -740,6 +771,9 @@ void UPairedMovementSimulation::DoSimulationTick(const FMoverTimeStep& TimeStep,
 			ConfirmedSession = FConfirmedSessionRecord();
 			ConfirmedSession.SessionId = EndPaired->SessionId;
 			ConfirmedSession.StartServerFrame = EndPaired->StartServerFrame;
+		}
+		if (EndPaired->ExpirationServerFrame != INDEX_NONE)
+		{
 			ConfirmedSession.ExpirationServerFrame = EndPaired->ExpirationServerFrame;
 		}
 		ConfirmedSession.LastActiveState = *EndPaired;
@@ -771,7 +805,9 @@ void UPairedMovementSimulation::DoSimulationTick(const FMoverTimeStep& TimeStep,
 				EndPaired->WallState,
 				EndPaired->WallNormal,
 				EndPaired->CurrentSpeed,
-				/*bSessionEnded=*/false);
+				/*bSessionEnded=*/false,
+				EndPaired->Phase,
+				EndPaired->ExpirationServerFrame);
 			return;
 		}
 	}
