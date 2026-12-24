@@ -26,7 +26,9 @@ public class ShinjukuShowdownRuntime : ModuleRules
 				"GameplayTags",
 				"ModularGameplayAbilities", // UModularGameplayAbility 作为公开头中的基类
 				"EquipManager",             // UGameplayAbility_RangedWeapon 作为公开头中的基类
-				"ContextualAnimation"       // UMoverContextualAnimSceneActorComponent 的基类 UContextualAnimSceneActorComponent
+				"ContextualAnimation",      // UMoverContextualAnimSceneActorComponent 的基类 UContextualAnimSceneActorComponent
+				"GeometryCore",             // FDynamicMesh3 实时建筑切割几何结构
+				"GeometryFramework"         // UDynamicMeshComponent 与 UDynamicMesh 运行时载体
 			}
 		);
 
@@ -45,7 +47,11 @@ public class ShinjukuShowdownRuntime : ModuleRules
 				"Niagara",
 				"ModularTeams",             // 领域目标选择与友伤判断
 				"GeometryCollectionEngine", // 按墙摩擦沿面局部定向断裂应力
-				"PhysicsCore"               // 读取表面物理材质以分发差异化摩擦 GameplayCue
+				"PhysicsCore",              // 读取表面物理材质以分发差异化摩擦 GameplayCue
+				"DynamicMesh",              // FMeshPlaneCut、FPlanarHoleFiller 与 FMeshConvexHull
+				"GeometryAlgorithms",       // ConstrainedDelaunayTriangulate 切面三角化封口
+				"RenderCore",               // 运行时读取 StaticMesh RenderData 构建切割拓扑
+				"RHI"
 			}
 		);
 

@@ -35,7 +35,7 @@ protected:
 	 * 服务器打开此地图时默认使用的 Experience。
 	 * 若存在用户侧体验选择，则可覆盖此默认值。
 	 */
-	UPROPERTY(EditDefaultsOnly, Category="GameMode")
+	UPROPERTY(EditAnywhere, Category="GameMode")
 	TSoftClassPtr<UModularExperienceDefinition> DefaultGameplayExperience;
 	
 public:
@@ -44,7 +44,7 @@ public:
 	* 控制当前World是否启用GameplayExperience功能。设置为false时，
 	* GameMode不会尝试加载Experience。
 	*/
-	UPROPERTY(EditDefaultsOnly, Category=GameMode)
+	UPROPERTY(EditAnywhere, Category=GameMode)
 	bool bEnableGameplayExperience = true;
 	
 	/**
@@ -52,7 +52,7 @@ public:
 	 * 用于在地图上快速添加功能以便测试。对于正式的游戏内容制作，
 	 * 这些Action会在Experience加载时执行。
 	 */
-	UPROPERTY(EditDefaultsOnly, Instanced, Category=GameMode)
+	UPROPERTY(EditAnywhere, Instanced, Category=GameMode)
 	TArray<TObjectPtr<UGameFeatureAction>> Actions;
 
 	/**
@@ -60,7 +60,7 @@ public:
 	 * 用于在地图上快速添加功能集合以便测试。对于正式的游戏内容制作，
 	 * 这些ActionSet会在Experience加载时合并到Experience中。
 	 */
-	UPROPERTY(EditDefaultsOnly, Category=GameMode)
+	UPROPERTY(EditAnywhere, Category=GameMode)
 	TArray<TObjectPtr<UModularExperienceActionSet>> ActionSets;
 };
 

@@ -52,6 +52,10 @@
         {
             "Name": "Niagara",
             "Enabled": true
+        },
+        {
+            "Name": "GeometryProcessing",
+            "Enabled": true
         }
     ]
 }

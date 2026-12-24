@@ -28,4 +28,10 @@
 3. 创建或修改 `UGameFeatureData`、Experience、ActionSet、UserFacingExperience 时，先保存被引用资产，再保存引用方；重新加载或重开后回读资产和 PrimaryAssetId。编辑器同会话写入成功不能证明磁盘持久化。
 4. 若加载后仍缺少玩法，核对 `GameFeaturesToEnable`、ActionSet 依赖、Action 的接收 Actor 类、`DefaultPawnData`、输入资产以及实际运行时状态。分别报告静态配置、资产回读和运行验证。
 
-编辑器资产操作遵循本项目授权和 Monolith MCP 的实时 action schema；此文档不要求为修改 skill 启动编辑器或更改资产。
+## Live Unreal MCP 配置排错要点
+
+- **WorldSettings 上的 `DefaultGameplayExperience` 等关卡级属性必须为 `EditAnywhere`**：`AModularWorldSettings` 存在于每个关卡的独立实例中，若误标为 `EditDefaultsOnly`，`ObjectToolset.SetProperties` 与 UE Python `set_editor_property` 均会以 `cannot be edited on instances` 拒绝修改（仅 Slate WorldSettings 面板有特例放行）。保持其为 `EditAnywhere` 才能通过 MCP 稳定写入。
+- **UE 5.8 `UInputMappingContext` 的按键映射字段为 `DefaultKeyMappings.mappings`**（而非旧版空的 `Mappings`）。通过 `ObjectToolset.SetProperties` 替换数组且元素数发生变化时，必须先写入 `[]` 清空再写入完整新列表，否则工具会因插入点歧义拒绝写入。
+- **不要将 `AssetToolset.Duplicate` 与其他写入/保存工具并发调用**：`Duplicate` 会占用编辑器 SlowTask，并发调用会返回 `running a slow task`；应先串行完成复制，再批量执行 `SetProperties` / `SaveAsset`。
+
+编辑器资产操作遵循本项目授权和 Unreal MCP 的实时 tool schema；此文档不要求为修改 skill 启动编辑器或更改资产。
