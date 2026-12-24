@@ -16,6 +16,8 @@
 #include "MoverComponent.h"
 #include "MoverDataModelTypes.h"
 #include "MoverSimulationTypes.h"
+#include "PairedMovement/GameplayAbility_PairedActionBase.h"
+#include "PairedMovement/GameplayAbility_PairedImpact.h"
 #include "PairedMovement/GameplayAbility_PairedMovement.h"
 #include "PairedMovement/PairedMovementModes.h"
 #include "PairedMovement/PairedMovementSimulation.h"
@@ -1402,6 +1404,300 @@ bool FPairedMovementWallFinishCloseupAndLaunchTest::RunTest(const FString& Param
 	TestFalse(TEXT("CAS 播完后 Follower 特写镜头干净回收"), FollowerCam->GetActiveMainShot(FollowerShot));
 	TestFalse(TEXT("LeaderSceneComp 无残留特写句柄"), LeaderSceneComp->HasActiveWallFinishCameraShot());
 	TestFalse(TEXT("FollowerSceneComp 无残留特写句柄"), FollowerSceneComp->HasActiveWallFinishCameraShot());
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FPairedImpactStationaryClampAndCameraTest,
+	"YanGame.ShinjukuShowdown.PairedMovement.PairedImpactStationaryClampAndCamera",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FPairedImpactStationaryClampAndCameraTest::RunTest(const FString& Parameters)
+{
+	// 1. 验证 GojoRedClamp 原生标签与技能基类层次。
+	TestTrue(TEXT("GojoRedClamp 技能原生标签有效"), PairedMovementTags::Ability_ShinjukuShowdown_GojoRedClamp.GetTag().IsValid());
+	TestTrue(TEXT("GojoRedClamp 输入原生标签有效"), PairedMovementTags::InputTag_ShinjukuShowdown_GojoRedClamp.GetTag().IsValid());
+	TestTrue(TEXT("GojoRedClamp 特写镜头原生标签有效"), PairedMovementTags::Camera_Shot_ShinjukuShowdown_GojoRedClamp_Closeup.GetTag().IsValid());
+
+	TestTrue(TEXT("UGameplayAbility_PairedMovement 继承 UGameplayAbility_PairedActionBase"),
+		UGameplayAbility_PairedMovement::StaticClass()->IsChildOf(UGameplayAbility_PairedActionBase::StaticClass()));
+	TestTrue(TEXT("UGameplayAbility_PairedImpact 继承 UGameplayAbility_PairedActionBase"),
+		UGameplayAbility_PairedImpact::StaticClass()->IsChildOf(UGameplayAbility_PairedActionBase::StaticClass()));
+
+	const UGameplayAbility_PairedImpact* ImpactCDO = GetDefault<UGameplayAbility_PairedImpact>();
+	TestNotNull(TEXT("UGameplayAbility_PairedImpact CDO 有效"), ImpactCDO);
+	if (ImpactCDO)
+	{
+		TestEqual(TEXT("PairedImpact 默认主导方地面模式为 PairedHold"), ImpactCDO->GetLeaderGroundModeName(), UChaosPairedHoldMode::ModeName);
+		TestEqual(TEXT("PairedImpact 默认主导方空中模式为 PairedHold"), ImpactCDO->GetLeaderAirModeName(), UChaosPairedHoldMode::ModeName);
+		TestEqual(TEXT("PairedImpact 默认跟随方模式为 PairedFollow"), ImpactCDO->GetFollowerModeName(), UChaosPairedFollowMode::ModeName);
+		TestFalse(TEXT("PairedImpact 默认单次播放不循环"), ImpactCDO->ShouldLoopSceneAnimation());
+		TestFalse(TEXT("PairedImpact 默认不因松键中断"), ImpactCDO->ShouldEndOnInputRelease());
+	}
+
+	// 2. 验证 UChaosPairedHoldMode 标签与进入路由（地空均进 PairedHold，无坠落/飞行标签）。
+	const UChaosPairedHoldMode* HoldModeCDO = GetDefault<UChaosPairedHoldMode>();
+	TestNotNull(TEXT("UChaosPairedHoldMode CDO 有效"), HoldModeCDO);
+	if (HoldModeCDO)
+	{
+		TestTrue(TEXT("PairedHold 具备 PairedMovement 标签"),
+			HoldModeCDO->HasGameplayTag(PairedMovementTags::Mover_ShinjukuShowdown_PairedMovement, false));
+		TestTrue(TEXT("PairedHold 具备 Leader 标签"),
+			HoldModeCDO->HasGameplayTag(PairedMovementTags::Mover_ShinjukuShowdown_PairedMovement_Leader, true));
+		TestFalse(TEXT("PairedHold 移除 Mover_IsInAir 防止 ABP 切 Falling"),
+			HoldModeCDO->HasGameplayTag(Mover_IsInAir, true));
+		TestFalse(TEXT("PairedHold 移除 Mover_IsFlying"),
+			HoldModeCDO->HasGameplayTag(Mover_IsFlying, true));
+	}
+
+	// 3. 验证原地锁位（bLeaderStationary=true）启停、网络序列化、退出精准击飞 B 且 A 保持静止。
+	FMoverTimeStep StartStep;
+	StartStep.ServerFrame = 600;
+	StartStep.BaseSimTimeMs = 6000.0;
+	StartStep.StepMs = 16.666f;
+	FApplyMovementEffectParams_Async StartAsyncParams{};
+	StartAsyncParams.TimeStep = &StartStep;
+
+	FPairedMovementMotionParams ImpactParams;
+	ImpactParams.MaxDurationSeconds = 1.0f;
+	ImpactParams.FollowerRelativeOffset = FVector(58.0, 0.0, 0.0);
+	ImpactParams.FollowerRelativeYawDegrees = 180.0f;
+	ImpactParams.WallParams.bEnableWallDrag = false;
+	ImpactParams.WallParams.bEnableWallFinish = false;
+	ImpactParams.FollowerLaunchParams.bEnableFollowerExitLaunch = true;
+	ImpactParams.FollowerLaunchParams.bInheritPriorSpeed = false;
+	ImpactParams.FollowerLaunchParams.ExtraLaunchSpeed = 2400.0f;
+	ImpactParams.FollowerLaunchParams.LaunchUpwardBoost = 380.0f;
+	ImpactParams.FollowerLaunchParams.MaxLaunchSpeed = 3500.0f;
+	ImpactParams.FollowerLaunchParams.LeaderExitVelocityScale = 0.0f;
+
+	FMoverSyncState LeaderSync;
+	FMoverDefaultSyncState& LeaderDefault = LeaderSync.SyncStateCollection.FindOrAddMutableDataByType<FMoverDefaultSyncState>();
+	LeaderDefault.SetTransforms_WorldSpace(FVector(100.0, 0.0, 200.0), FRotator::ZeroRotator, FVector(500.0, 120.0, -300.0), FVector::ZeroVector);
+
+	FPairedMovementControlEffect StartLeader;
+	StartLeader.SessionId = 202;
+	StartLeader.Role = EPairedMovementRole::Leader;
+	StartLeader.bLeaderStationary = true;
+	StartLeader.GroundModeName = UChaosPairedHoldMode::ModeName;
+	StartLeader.AirModeName = UChaosPairedHoldMode::ModeName;
+	StartLeader.InitialDirection = FVector::ForwardVector;
+	StartLeader.Params = ImpactParams;
+	TestTrue(TEXT("原地锁位 Leader START 效果应用成功"), StartLeader.ApplyMovementEffect_Async(StartAsyncParams, LeaderSync));
+
+	const FPairedMovementSyncState* LeaderPaired = LeaderSync.SyncStateCollection.FindDataByType<FPairedMovementSyncState>();
+	TestNotNull(TEXT("Leader 同步态有效"), LeaderPaired);
+	if (!LeaderPaired)
+	{
+		return false;
+	}
+	TestTrue(TEXT("Leader 同步态标记 bLeaderStationary=true"), LeaderPaired->bLeaderStationary);
+	TestTrue(TEXT("原地锁位 Leader 初始推进速度为 0"), FMath::IsNearlyZero(LeaderPaired->CurrentSpeed, 1e-3f));
+	TestTrue(TEXT("原地锁位 START 立即清零既有速度"), LeaderDefault.GetVelocity_WorldSpace().IsNearlyZero(1e-2));
+	TestEqual(TEXT("原地锁位地面进入 PairedHold"),
+		UChaosPairedMovementEnterCheck::ResolveTargetModeName(*LeaderPaired, DefaultModeNames::Walking, true),
+		UChaosPairedHoldMode::ModeName);
+	TestEqual(TEXT("原地锁位空中进入 PairedHold"),
+		UChaosPairedMovementEnterCheck::ResolveTargetModeName(*LeaderPaired, DefaultModeNames::Falling, false),
+		UChaosPairedHoldMode::ModeName);
+
+	// 序列化与回滚对账覆盖 bLeaderStationary 与 bInheritPriorSpeed。
+	TArray<uint8> SyncBytes;
+	FMemoryWriter SyncWriter(SyncBytes);
+	bool bSaveOk = false;
+	FPairedMovementSyncState SyncCopy = *LeaderPaired;
+	SyncCopy.NetSerialize(SyncWriter, nullptr, bSaveOk);
+	TestTrue(TEXT("原地锁位 SyncState 序列化成功"), bSaveOk);
+
+	FMemoryReader SyncReader(SyncBytes);
+	bool bLoadOk = false;
+	FPairedMovementSyncState SyncLoaded;
+	SyncLoaded.NetSerialize(SyncReader, nullptr, bLoadOk);
+	TestTrue(TEXT("原地锁位 SyncState 反序列化成功"), bLoadOk);
+	TestTrue(TEXT("反序列化保留 bLeaderStationary=true"), SyncLoaded.bLeaderStationary);
+	TestFalse(TEXT("反序列化保留 bInheritPriorSpeed=false"), SyncLoaded.Params.FollowerLaunchParams.bInheritPriorSpeed);
+	TestFalse(TEXT("一致状态不触发回滚"), SyncCopy.ShouldReconcile(SyncLoaded));
+	SyncLoaded.bLeaderStationary = false;
+	TestTrue(TEXT("bLeaderStationary 不一致必须触发回滚"), SyncCopy.ShouldReconcile(SyncLoaded));
+
+	// 验证 Follower 启动与播完退出：B 获得精确 (2400, 0, 380) 击飞速度，不受之前收敛残留速度污染；A 保持静止。
+	FMoverSyncState FollowerSync;
+	FMoverDefaultSyncState& FollowerDefault = FollowerSync.SyncStateCollection.FindOrAddMutableDataByType<FMoverDefaultSyncState>();
+	FollowerDefault.SetTransforms_WorldSpace(FVector(158.0, 0.0, 200.0), FRotator(0.0, 180.0, 0.0), FVector(650.0, -240.0, 100.0), FVector::ZeroVector);
+
+	FPairedMovementControlEffect StartFollower = StartLeader;
+	StartFollower.Role = EPairedMovementRole::Follower;
+	StartFollower.GroundModeName = UChaosPairedFollowMode::ModeName;
+	StartFollower.AirModeName = UChaosPairedFollowMode::ModeName;
+	StartFollower.InitialAnchorLocation = FVector(158.0, 0.0, 200.0);
+	StartFollower.InitialAnchorVelocity = FVector::ZeroVector;
+	StartFollower.InitialFacingYaw = 180.0f;
+	TestTrue(TEXT("原地锁位 Follower START 效果应用成功"), StartFollower.ApplyMovementEffect_Async(StartAsyncParams, FollowerSync));
+
+	// 模拟退出前 Follower 存在残留追踪速度，验证 bInheritPriorSpeed=false 不混入该残留速度。
+	FollowerDefault.SetTransforms_WorldSpace(FVector(158.0, 0.0, 200.0), FRotator(0.0, 180.0, 0.0), FVector(320.0, -180.0, 50.0), FVector::ZeroVector);
+
+	FMoverTimeStep EndStep = StartStep;
+	EndStep.ServerFrame = LeaderPaired->ExpirationServerFrame;
+	EndStep.BaseSimTimeMs = 7000.0;
+	FApplyMovementEffectParams_Async EndAsyncParams{};
+	EndAsyncParams.TimeStep = &EndStep;
+
+	FPairedMovementControlEffect EndEffect;
+	EndEffect.SessionId = 202;
+	EndEffect.bEndSession = true;
+	TestTrue(TEXT("原地锁位 Leader END 效果应用成功"), EndEffect.ApplyMovementEffect_Async(EndAsyncParams, LeaderSync));
+	TestTrue(TEXT("原地锁位 Follower END 效果应用成功"), EndEffect.ApplyMovementEffect_Async(EndAsyncParams, FollowerSync));
+
+	TestTrue(TEXT("CAS 播完后 A 原地不动（速度为零）"), LeaderDefault.GetVelocity_WorldSpace().IsNearlyZero(1e-2));
+	const FPairedMovementSyncState* LeaderAfterEnd = LeaderSync.SyncStateCollection.FindDataByType<FPairedMovementSyncState>();
+	TestNotNull(TEXT("Leader 退出后保留同步状态槽位"), LeaderAfterEnd);
+	if (LeaderAfterEnd)
+	{
+		TestFalse(TEXT("A 退出不标记击飞"), LeaderAfterEnd->bLastExitLaunched);
+		TestEqual(TEXT("A 接地退出回落 Walking"),
+			UChaosPairedMovementExitCheck::ResolveExitModeName(LeaderAfterEnd, /*bHasWalkableFloor=*/true),
+			DefaultModeNames::Walking);
+		TestEqual(TEXT("A 空中退出回落 Falling"),
+			UChaosPairedMovementExitCheck::ResolveExitModeName(LeaderAfterEnd, /*bHasWalkableFloor=*/false),
+			DefaultModeNames::Falling);
+	}
+
+	const FVector ExpectedKnockback(2400.0, 0.0, 380.0);
+	TestTrue(TEXT("CAS 播完后 B 按 A 水平前向精确获得 (2400, 0, 380) 击飞初速度"),
+		FollowerDefault.GetVelocity_WorldSpace().Equals(ExpectedKnockback, 1.0));
+	const FPairedMovementSyncState* FollowerAfterEnd = FollowerSync.SyncStateCollection.FindDataByType<FPairedMovementSyncState>();
+	TestNotNull(TEXT("Follower 退出后保留同步状态槽位"), FollowerAfterEnd);
+	if (FollowerAfterEnd)
+	{
+		TestTrue(TEXT("B 退出标记 bLastExitLaunched=true"), FollowerAfterEnd->bLastExitLaunched);
+		TestEqual(TEXT("B 退出强制进入 Falling 防止平地首帧着陆截停"),
+			UChaosPairedMovementExitCheck::ResolveExitModeName(FollowerAfterEnd, /*bHasWalkableFloor=*/true),
+			DefaultModeNames::Falling);
+	}
+
+	// 4. 验证物理线程安全记录与读取 bStationary 快照（冻结游戏线程上下文）。
+	UPairedMovementSimulation* Sim = NewObject<UPairedMovementSimulation>(GetTransientPackage());
+	TestNotNull(TEXT("创建测试 UPairedMovementSimulation"), Sim);
+	if (Sim)
+	{
+		Chaos::FFrozenGameThreadContextScope FrozenGTScope;
+		Chaos::FPhysicsThreadContextScope PTScope(true);
+		Sim->RecordLeaderFrameSnapshot(
+			202, 605, FVector(100.0, 0.0, 200.0), FVector::ZeroVector, FVector::ForwardVector,
+			EPairedWallState::None, FVector::ZeroVector, 0.0f, /*bSessionEnded=*/false,
+			EPairedMovementPhase::Active, 660, /*bStationary=*/true);
+
+		FVector OutLoc, OutVel, OutDir;
+		EPairedWallState OutWall = EPairedWallState::None;
+		FVector OutNormal;
+		bool bOutStationary = false;
+		TestTrue(TEXT("物理线程读取带 bStationary 的快照成功"),
+			Sim->TryReadRecordedLeaderSnapshot(202, 605, OutLoc, OutVel, OutDir, OutWall, OutNormal, &bOutStationary));
+		TestTrue(TEXT("快照准确保留 bStationary=true"), bOutStationary);
+	}
+
+	// 5. 验证 CAS_GojoRedClamp 变换推导：Attacker(Yaw=+90), Victim((0,58,0), Yaw=-90) -> 相对偏移 (+58, 0, 0), Yaw=180°。
+	const FTransform LeaderInScene(FRotator(0.0, 90.0, 0.0), FVector::ZeroVector);
+	const FTransform FollowerInScene(FRotator(0.0, -90.0, 0.0), FVector(0.0, 58.0, 0.0));
+	FVector DerivedOffset = FVector::ZeroVector;
+	float DerivedYaw = 0.0f;
+	TestTrue(TEXT("推导 CAS_GojoRedClamp 相对偏移成功"),
+		UPairedSceneActorComponent::ComputeRelativeOffsetFromSceneTransforms(LeaderInScene, FollowerInScene, DerivedOffset, DerivedYaw));
+	TestTrue(TEXT("CAS_GojoRedClamp 相对偏移为 (+58, 0, 0)"), DerivedOffset.Equals(FVector(58.0, 0.0, 0.0), 1e-2));
+	TestTrue(TEXT("CAS_GojoRedClamp 相对朝向偏角为 180°"), FMath::IsNearlyEqual(FMath::Abs(DerivedYaw), 180.0f, 1e-2f));
+
+	// 6. 验证漫画特写构图投影（基于实测骨骼坐标）：左前景 Victim、中上指赫 hand_r、右上 Attacker.head、远右 hand_l。
+	const FVector AnchorLoc(0.0, 0.0, 0.0);
+	const FVector AnchorFwd(1.0, 0.0, 0.0);
+	const FVector VictimLoc(58.0, 0.0, 0.0);
+	const FVector CamOffset(135.0, -110.0, 82.0);
+	const FVector LookAtOffset(-4.0, -6.0, 36.0);
+
+	FVector CamLoc, LookAtPt;
+	FRotator CamRot;
+	UDirectedShotCameraNode::ComputeDirectedPose(
+		AnchorLoc, AnchorFwd, &VictimLoc, /*ShotScalarParam=*/0.0f,
+		CamOffset, LookAtOffset, /*TargetBlendAlpha=*/0.42f, /*DutchRollDegrees=*/-10.0f,
+		/*bMirrorLateralByShotScalar=*/false,
+		CamLoc, CamRot, LookAtPt);
+
+	const FVector CamViewDir = (LookAtPt - CamLoc).GetSafeNormal();
+	const FVector CamScreenRight = FVector::CrossProduct(FVector::UpVector, CamViewDir).GetSafeNormal();
+	const double VictimHeadScreenX = FVector::DotProduct(FVector(43.4, 1.0, 57.8) - LookAtPt, CamScreenRight);
+	const double AttackerPointHandScreenX = FVector::DotProduct(FVector(11.5, 2.0, 60.5) - LookAtPt, CamScreenRight);
+	const double AttackerHeadScreenX = FVector::DotProduct(FVector(-9.7, 10.7, 54.5) - LookAtPt, CamScreenRight);
+	const double AttackerLeftHandScreenX = FVector::DotProduct(FVector(-2.2, -55.4, 46.1) - LookAtPt, CamScreenRight);
+
+	TestTrue(TEXT("漫画特写构图：宿傩头部位于画面左侧前景"), VictimHeadScreenX < -5.0);
+	TestTrue(TEXT("漫画特写构图：五条悟指赫右手位于宿傩头与五条悟头之间"),
+		AttackerPointHandScreenX > VictimHeadScreenX && AttackerPointHandScreenX < AttackerHeadScreenX);
+	TestTrue(TEXT("漫画特写构图：五条悟头部位于画面右侧"), AttackerHeadScreenX > 5.0);
+	TestTrue(TEXT("漫画特写构图：五条悟左手位于远右侧"), AttackerLeftHandScreenX > AttackerHeadScreenX);
+	TestTrue(TEXT("漫画特写构图：镜头轻微俯拍且带 -10° 漫画倾角"),
+		CamRot.Pitch < -5.0 && FMath::IsNearlyEqual(CamRot.Roll, -10.0, 1e-2));
+
+	// 7. 验证 UPairedSceneActorComponent 统一 FPairedSceneSessionConfig 在 Active 阶段对称驱动双方特写并干净回收。
+	UWorld* TestWorld = CreatePairedMovementTestWorld();
+	TestNotNull(TEXT("创建 Active 特写镜头测试世界"), TestWorld);
+	if (!TestWorld)
+	{
+		return false;
+	}
+	ON_SCOPE_EXIT
+	{
+		DestroyPairedMovementTestWorld(TestWorld);
+	};
+
+	APawn* LeaderPawn = SpawnPairedMovementTestPawn(*TestWorld, FVector(0.0, 0.0, 100.0), FRotator::ZeroRotator);
+	APawn* FollowerPawn = SpawnPairedMovementTestPawn(*TestWorld, FVector(58.0, 0.0, 100.0), FRotator(0.0, 180.0, 0.0));
+	if (!LeaderPawn || !FollowerPawn)
+	{
+		AddError(TEXT("生成 Active 特写测试 Pawn 失败"));
+		return false;
+	}
+
+	UCameraStateComponent* LeaderCam = NewObject<UCameraStateComponent>(LeaderPawn, TEXT("ImpactLeaderCam"));
+	LeaderCam->RegisterComponent();
+	UCameraStateComponent* FollowerCam = NewObject<UCameraStateComponent>(FollowerPawn, TEXT("ImpactFollowerCam"));
+	FollowerCam->RegisterComponent();
+
+	UPairedSceneActorComponent* LeaderSceneComp = LeaderPawn->FindComponentByClass<UPairedSceneActorComponent>();
+	UPairedSceneActorComponent* FollowerSceneComp = FollowerPawn->FindComponentByClass<UPairedSceneActorComponent>();
+	if (!LeaderSceneComp || !FollowerSceneComp)
+	{
+		AddError(TEXT("缺少 UPairedSceneActorComponent"));
+		return false;
+	}
+
+	FPairedSceneSessionConfig ImpactSceneConfig;
+	ImpactSceneConfig.bLoopBaseScene = false;
+	ImpactSceneConfig.bHoldEndPoseUntilMoverExit = true;
+	ImpactSceneConfig.ActiveCameraShot.ShotTag = PairedMovementTags::Camera_Shot_ShinjukuShowdown_GojoRedClamp_Closeup.GetTag();
+	ImpactSceneConfig.ActiveCameraShot.PriorityOverride = 110;
+	ImpactSceneConfig.ActiveCameraShot.bApplyToFollower = true;
+
+	LeaderSceneComp->ConfigurePairedSessionConfig(ImpactSceneConfig);
+	FollowerSceneComp->ConfigurePairedSessionConfig(ImpactSceneConfig);
+
+	LeaderSceneComp->SyncPairedCameraShot(/*bSessionActive=*/true, EPairedMovementPhase::Active, EPairedWallState::None, LeaderPawn, FollowerPawn);
+	FollowerSceneComp->SyncPairedCameraShot(/*bSessionActive=*/true, EPairedMovementPhase::Active, EPairedWallState::None, LeaderPawn, FollowerPawn);
+
+	FCameraShotEntry LeaderShot, FollowerShot;
+	const FGameplayTag CloseupTag = PairedMovementTags::Camera_Shot_ShinjukuShowdown_GojoRedClamp_Closeup.GetTag();
+	TestTrue(TEXT("Active 阶段 Leader 切入 GojoRedClamp 特写"), LeaderCam->GetActiveMainShot(LeaderShot) && LeaderShot.ShotTag == CloseupTag);
+	TestTrue(TEXT("Active 阶段 Follower 同步切入同一机位特写"), FollowerCam->GetActiveMainShot(FollowerShot) && FollowerShot.ShotTag == CloseupTag);
+	TestEqual(TEXT("Follower 特写 AnchorActor 锚定主导方 A"), FollowerShot.AnchorActor.Get(), static_cast<AActor*>(LeaderPawn));
+	TestEqual(TEXT("Follower 特写 FocusTarget 指向 B"), FollowerShot.FocusTarget.Get(), static_cast<AActor*>(FollowerPawn));
+	TestTrue(TEXT("LeaderSceneComp 持有活跃特写句柄"), LeaderSceneComp->HasActivePairedCameraShot());
+	TestTrue(TEXT("FollowerSceneComp 持有活跃特写句柄"), FollowerSceneComp->HasActivePairedCameraShot());
+
+	LeaderSceneComp->SyncPairedCameraShot(/*bSessionActive=*/false, EPairedMovementPhase::Active, EPairedWallState::None, LeaderPawn, FollowerPawn);
+	FollowerSceneComp->SyncPairedCameraShot(/*bSessionActive=*/false, EPairedMovementPhase::Active, EPairedWallState::None, LeaderPawn, FollowerPawn);
+
+	TestFalse(TEXT("退出后 Leader 特写回收无残留"), LeaderCam->GetActiveMainShot(LeaderShot) || LeaderSceneComp->HasActivePairedCameraShot());
+	TestFalse(TEXT("退出后 Follower 特写回收无残留"), FollowerCam->GetActiveMainShot(FollowerShot) || FollowerSceneComp->HasActivePairedCameraShot());
 
 	return true;
 }

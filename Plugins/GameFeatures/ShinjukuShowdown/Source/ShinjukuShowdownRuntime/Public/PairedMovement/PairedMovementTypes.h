@@ -2,6 +2,7 @@
 
 #include "Abilities/GameplayAbilityTargetTypes.h"
 #include "CoreMinimal.h"
+#include "GameplayTagContainer.h"
 #include "InstantMovementEffect.h"
 #include "MoverTypes.h"
 #include "NativeGameplayTags.h"
@@ -11,20 +12,112 @@
 #define UE_API SHINJUKUSHOWDOWNRUNTIME_API
 
 class AActor;
+class UContextualAnimSceneAsset;
 class UMoverComponent;
 class UWorld;
 
-/** 双人协同移动系统原生 GameplayTag 集合。 */
+/** 双人协同移动与交互系统原生 GameplayTag 集合。 */
 namespace PairedMovementTags
 {
 	UE_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Ability_ShinjukuShowdown_PairedMovement);
 	UE_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(InputTag_ShinjukuShowdown_PairedMovement);
+	UE_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Ability_ShinjukuShowdown_GojoRedClamp);
+	UE_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(InputTag_ShinjukuShowdown_GojoRedClamp);
 	UE_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Mover_ShinjukuShowdown_PairedMovement);
 	UE_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Mover_ShinjukuShowdown_PairedMovement_Leader);
 	UE_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Mover_ShinjukuShowdown_PairedMovement_Follower);
 	UE_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Mover_ShinjukuShowdown_PairedMovement_Wall);
 	UE_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Camera_Shot_ShinjukuShowdown_PairedMovement_WallFinish);
+	UE_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Camera_Shot_ShinjukuShowdown_GojoRedClamp_Closeup);
 }
+
+/** 通用双人交互导演特写镜头配置，供不同技能按演出阶段驱动双方本地特写。 */
+USTRUCT(BlueprintType)
+struct FPairedCameraShotConfig
+{
+	GENERATED_BODY()
+
+	/** 导演特写镜头标签（Camera.Shot.*）；留空表示该阶段不切特写。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan|PairedMovement|Camera", meta = (Categories = "Camera.Shot"))
+	FGameplayTag ShotTag;
+
+	/** 运镜优先级覆写（<0 使用目录默认优先级）。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan|PairedMovement|Camera")
+	int32 PriorityOverride = 110;
+
+	/** 特写镜头是否同步作用于跟随方（B）。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan|PairedMovement|Camera")
+	bool bApplyToFollower = true;
+
+	/** 传给 UDirectedShotCameraNode 的默认标量参数（未启用墙侧镜像时生效）。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan|PairedMovement|Camera")
+	float ScalarParam = 0.0f;
+
+	/** 是否在贴墙状态下自动将左右墙侧向符号（Left=-1, Right=+1）作为 ScalarParam。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan|PairedMovement|Camera")
+	bool bUseWallSideAsScalar = false;
+
+	bool IsValid() const
+	{
+		return ShotTag.IsValid();
+	}
+};
+
+/** 聚合描述单次双人交互会话的 CAS 资产映射与分阶段特写镜头配置，随 UPairedSceneActorComponent 复制。 */
+USTRUCT(BlueprintType)
+struct FPairedSceneSessionConfig
+{
+	GENERATED_BODY()
+
+	/** 常规阶段播放的 CAS 资产。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan|PairedMovement|Scene")
+	TObjectPtr<UContextualAnimSceneAsset> BaseSceneAsset = nullptr;
+
+	/** 常规阶段是否循环维持 CAS 蒙太奇。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan|PairedMovement|Scene")
+	bool bLoopBaseScene = true;
+
+	/** 非循环单次 CAS 播完前是否关闭 AutoBlendOut 并保持尾帧直至同步物理帧退场。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan|PairedMovement|Scene")
+	bool bHoldEndPoseUntilMoverExit = false;
+
+	/** 常规阶段（Phase = Active）生效的导演特写镜头配置。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan|PairedMovement|Camera")
+	FPairedCameraShotConfig ActiveCameraShot;
+
+	/** 左墙贴墙推进时切换播放的 CAS 资产。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan|PairedMovement|Wall")
+	TObjectPtr<UContextualAnimSceneAsset> LeftWallSceneAsset = nullptr;
+
+	/** 右墙贴墙推进时切换播放的 CAS 资产。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan|PairedMovement|Wall")
+	TObjectPtr<UContextualAnimSceneAsset> RightWallSceneAsset = nullptr;
+
+	/** 左墙贴墙终结时切换播放的单次 CAS 资产。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan|PairedMovement|WallFinish")
+	TObjectPtr<UContextualAnimSceneAsset> LeftWallFinishSceneAsset = nullptr;
+
+	/** 右墙贴墙终结时切换播放的单次 CAS 资产。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan|PairedMovement|WallFinish")
+	TObjectPtr<UContextualAnimSceneAsset> RightWallFinishSceneAsset = nullptr;
+
+	/** 贴墙终结阶段（Phase = WallFinish）生效的导演特写镜头配置。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan|PairedMovement|WallFinish")
+	FPairedCameraShotConfig WallFinishCameraShot;
+
+	bool HasWallSceneMapping() const
+	{
+		return LeftWallSceneAsset != nullptr
+			|| RightWallSceneAsset != nullptr
+			|| LeftWallFinishSceneAsset != nullptr
+			|| RightWallFinishSceneAsset != nullptr;
+	}
+
+	void Reset()
+	{
+		*this = FPairedSceneSessionConfig();
+	}
+};
 
 /** 双人协同移动所处演出阶段。 */
 UENUM(BlueprintType)
@@ -172,9 +265,13 @@ struct FPairedFollowerLaunchParams
 {
 	GENERATED_BODY()
 
-	/** 是否在技能结束或离墙脱离时让跟随方（B）继承最后的速度并叠加额外速度飞出（A 保持原样）。 */
+	/** 是否在技能结束或离墙脱离时让跟随方（B）获得退出击飞速度（A 由 LeaderExitVelocityScale 独立控制）。 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan|PairedMovement|Launch")
 	bool bEnableFollowerExitLaunch = true;
+
+	/** 是否在飞出速度中叠加离开前的最后推进/残留速度；关闭时严格按 ExtraLaunchSpeed 与 LaunchUpwardBoost 输出定点击飞速度。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan|PairedMovement|Launch")
+	bool bInheritPriorSpeed = true;
 
 	/** 在继承离开前最后推进速度的基础上，额外叠加的沿推进方向飞出速度（cm/s）。 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan|PairedMovement|Launch", meta = (ClampMin = "0", ForceUnits = "cm/s"))
@@ -299,6 +396,10 @@ struct FPairedMovementSyncState : public FMoverDataStructBase
 	/** 最近一次会话退出是否触发了跟随方（B）飞出速度（用于退出转换器强制路由至 Falling 避免平地首帧着陆截停）。 */
 	UPROPERTY()
 	bool bLastExitLaunched = false;
+
+	/** 主导方（A）在本会话期间是否原地锁位不动（用于原地播 CAS 技能，关闭跟随前向外推并清零起播速度）。 */
+	UPROPERTY(BlueprintReadOnly, Category = "Yan|PairedMovement")
+	bool bLeaderStationary = false;
 
 	UPROPERTY(BlueprintReadOnly, Category = "Yan|PairedMovement")
 	EPairedMovementRole Role = EPairedMovementRole::None;
@@ -446,6 +547,10 @@ struct FPairedMovementControlEffect : public FInstantMovementEffect
 
 	UPROPERTY()
 	bool bEndSession = false;
+
+	/** 本次会话启动时主导方是否原地锁位不动（清零初速且 CurrentSpeed 置 0）。 */
+	UPROPERTY()
+	bool bLeaderStationary = false;
 
 	/** 是否请求进入贴墙终结悬停演出阶段；若到达目标物理帧时已不在墙面则退化为常规结束。 */
 	UPROPERTY()

@@ -15,7 +15,6 @@
 #include "MoverComponent.h"
 #include "MoverDataModelTypes.h"
 #include "Net/UnrealNetwork.h"
-#include "PairedMovement/PairedMovementTypes.h"
 #include "TimerManager.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PairedSceneActorComponent)
@@ -55,6 +54,15 @@ namespace
 			}
 			return UE::ContextualAnim::EForEachResult::Continue;
 		});
+	}
+
+	bool HasConfiguredSessionContent(const FPairedSceneSessionConfig& Config)
+	{
+		return IsValid(Config.BaseSceneAsset)
+			|| Config.HasWallSceneMapping()
+			|| Config.ActiveCameraShot.IsValid()
+			|| Config.WallFinishCameraShot.IsValid()
+			|| Config.bHoldEndPoseUntilMoverExit;
 	}
 }
 
@@ -300,7 +308,7 @@ FQuat UPairedSceneActorComponent::ComputeTargetVisualTiltQuat() const
 
 	const FMoverTimeStep& SelfTimeStep = SelfMover->GetLastTimeStep();
 	const FPairedMovementSyncState* SelfPaired = SelfMover->GetSyncState().SyncStateCollection.FindDataByType<FPairedMovementSyncState>();
-	if (!SelfPaired || !SelfPaired->IsActive(SelfTimeStep))
+	if (!SelfPaired || !SelfPaired->IsActive(SelfTimeStep) || SelfPaired->bLeaderStationary)
 	{
 		return FQuat::Identity;
 	}
@@ -324,6 +332,10 @@ FQuat UPairedSceneActorComponent::ComputeTargetVisualTiltQuat() const
 	if (!LeaderPaired || !LeaderPaired->IsActive(LeaderTimeStep))
 	{
 		LeaderPaired = SelfPaired;
+	}
+	if (LeaderPaired->bLeaderStationary)
+	{
+		return FQuat::Identity;
 	}
 
 	FVector LeaderMoveDir = FVector::ZeroVector;
@@ -386,7 +398,7 @@ void UPairedSceneActorComponent::UpdateVisualMeshTilt(const float DeltaTime)
 		CurrentVisualTiltQuat = TargetTilt;
 	}
 
-	constexpr float SettleAngleRadians = 0.00174533f; // ~0.1 度
+	constexpr float SettleAngleRadians = 0.00174533f;
 	if (!bSessionActive && CurrentVisualTiltQuat.AngularDistance(FQuat::Identity) <= SettleAngleRadians)
 	{
 		RestoreBaseMeshTransformImmediate();
@@ -433,7 +445,7 @@ void UPairedSceneActorComponent::InitializeComponent()
 
 void UPairedSceneActorComponent::UninitializeComponent()
 {
-	PopWallFinishCameraShot();
+	PopPairedCameraShot();
 	RestoreBaseMeshTransformImmediate();
 	if (UMoverComponent* Mover = CachedMover.Get())
 	{
@@ -450,7 +462,7 @@ void UPairedSceneActorComponent::EndPlay(const EEndPlayReason::Type EndPlayReaso
 		World->GetTimerManager().ClearTimer(ReplicatedSceneWaitTimer);
 	}
 
-	PopWallFinishCameraShot();
+	PopPairedCameraShot();
 	RestoreBaseMeshTransformImmediate();
 	bPairedSceneActive = false;
 	bActiveSceneIsWallFinish = false;
@@ -461,13 +473,8 @@ void UPairedSceneActorComponent::EndPlay(const EEndPlayReason::Type EndPlayReaso
 	bHasObservedMoverActiveForSession = false;
 	bIsSwitchingPairedScene = false;
 	ActivePartnerActor.Reset();
-	ActiveBaseSceneAsset.Reset();
-	ActiveLeftWallSceneAsset.Reset();
-	ActiveRightWallSceneAsset.Reset();
-	ActiveLeftWallFinishSceneAsset.Reset();
-	ActiveRightWallFinishSceneAsset.Reset();
-	ActiveWallFinishCameraShotTag = FGameplayTag();
-	ReleasePreloadedWallSceneAnimations();
+	ActiveSessionConfig.Reset();
+	ReleasePreloadedSessionSceneAnimations();
 	Super::EndPlay(EndPlayReason);
 }
 
@@ -482,16 +489,8 @@ void UPairedSceneActorComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProp
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	DOREPLIFETIME(UPairedSceneActorComponent, ReplicatedPairedSceneId);
 	DOREPLIFETIME(UPairedSceneActorComponent, ReplicatedPairedSessionId);
-	DOREPLIFETIME(UPairedSceneActorComponent, bReplicatedLoopAnimation);
 	DOREPLIFETIME(UPairedSceneActorComponent, bReplicatedIsWallFinish);
-	DOREPLIFETIME(UPairedSceneActorComponent, ReplicatedBaseSceneAsset);
-	DOREPLIFETIME(UPairedSceneActorComponent, ReplicatedLeftWallSceneAsset);
-	DOREPLIFETIME(UPairedSceneActorComponent, ReplicatedRightWallSceneAsset);
-	DOREPLIFETIME(UPairedSceneActorComponent, ReplicatedLeftWallFinishSceneAsset);
-	DOREPLIFETIME(UPairedSceneActorComponent, ReplicatedRightWallFinishSceneAsset);
-	DOREPLIFETIME(UPairedSceneActorComponent, ReplicatedWallFinishCameraShotTag);
-	DOREPLIFETIME(UPairedSceneActorComponent, ReplicatedWallFinishCameraShotPriority);
-	DOREPLIFETIME(UPairedSceneActorComponent, bReplicatedApplyWallFinishCameraToFollower);
+	DOREPLIFETIME(UPairedSceneActorComponent, ReplicatedSessionConfig);
 }
 
 bool UPairedSceneActorComponent::IsPairedMovementActiveForSession(const uint32 SessionIdLow32) const
@@ -524,14 +523,7 @@ bool UPairedSceneActorComponent::IsPairedMovementActiveForSession(const uint32 S
 bool UPairedSceneActorComponent::StartPairedContextualAnimScene(
 	const FContextualAnimSceneBindings& InBindings,
 	const uint64 PairedSessionId,
-	const bool bLoopAnimation,
-	UContextualAnimSceneAsset* InLeftWallSceneAsset,
-	UContextualAnimSceneAsset* InRightWallSceneAsset,
-	UContextualAnimSceneAsset* InLeftWallFinishSceneAsset,
-	UContextualAnimSceneAsset* InRightWallFinishSceneAsset,
-	const FGameplayTag InWallFinishCameraShotTag,
-	const int32 InWallFinishCameraShotPriority,
-	const bool bInApplyWallFinishCameraToFollower)
+	const FPairedSceneSessionConfig& InSessionConfig)
 {
 	const AActor* OwnerActor = GetOwner();
 	if (!IsValid(OwnerActor) || !OwnerActor->HasAuthority() || !InBindings.IsValid() || PairedSessionId == 0)
@@ -541,7 +533,12 @@ bool UPairedSceneActorComponent::StartPairedContextualAnimScene(
 
 	const uint8 SceneId = InBindings.GetID();
 	const uint32 SessionLow32 = static_cast<uint32>(PairedSessionId);
-	UContextualAnimSceneAsset* BaseSceneAsset = const_cast<UContextualAnimSceneAsset*>(InBindings.GetSceneAsset());
+
+	FPairedSceneSessionConfig EffectiveConfig = InSessionConfig;
+	if (!IsValid(EffectiveConfig.BaseSceneAsset))
+	{
+		EffectiveConfig.BaseSceneAsset = const_cast<UContextualAnimSceneAsset*>(InBindings.GetSceneAsset());
+	}
 
 	for (const FContextualAnimSceneBinding& Binding : InBindings.GetBindings())
 	{
@@ -557,9 +554,9 @@ bool UPairedSceneActorComponent::StartPairedContextualAnimScene(
 				}
 			}
 
-			Comp->PopWallFinishCameraShot();
+			Comp->PopPairedCameraShot();
 			Comp->bPairedSceneActive = true;
-			Comp->bActiveSceneLoops = bLoopAnimation;
+			Comp->bActiveSceneLoops = EffectiveConfig.bLoopBaseScene;
 			Comp->bActiveSceneIsWallFinish = false;
 			Comp->ActivePairedSessionId = SessionLow32;
 			Comp->ObservedSessionStartFrame = INDEX_NONE;
@@ -568,25 +565,12 @@ bool UPairedSceneActorComponent::StartPairedContextualAnimScene(
 			Comp->bHasObservedMoverActiveForSession = Comp->IsPairedMovementActiveForSession(SessionLow32);
 			Comp->CacheMoverTimelineFrames(SessionLow32);
 			Comp->ActivePartnerActor = Partner;
-			Comp->ActiveBaseSceneAsset = BaseSceneAsset;
-			Comp->ActiveLeftWallSceneAsset = InLeftWallSceneAsset;
-			Comp->ActiveRightWallSceneAsset = InRightWallSceneAsset;
-			Comp->ActiveLeftWallFinishSceneAsset = InLeftWallFinishSceneAsset;
-			Comp->ActiveRightWallFinishSceneAsset = InRightWallFinishSceneAsset;
-			Comp->ConfigureWallFinishCameraShotParams(InWallFinishCameraShotTag, InWallFinishCameraShotPriority, bInApplyWallFinishCameraToFollower);
-			Comp->PreloadWallSceneAnimations();
+			Comp->ActiveSessionConfig = EffectiveConfig;
+			Comp->PreloadSessionSceneAnimations();
 			Comp->ReplicatedPairedSceneId = SceneId;
 			Comp->ReplicatedPairedSessionId = SessionLow32;
-			Comp->bReplicatedLoopAnimation = bLoopAnimation;
 			Comp->bReplicatedIsWallFinish = false;
-			Comp->ReplicatedBaseSceneAsset = BaseSceneAsset;
-			Comp->ReplicatedLeftWallSceneAsset = InLeftWallSceneAsset;
-			Comp->ReplicatedRightWallSceneAsset = InRightWallSceneAsset;
-			Comp->ReplicatedLeftWallFinishSceneAsset = InLeftWallFinishSceneAsset;
-			Comp->ReplicatedRightWallFinishSceneAsset = InRightWallFinishSceneAsset;
-			Comp->ReplicatedWallFinishCameraShotTag = InWallFinishCameraShotTag;
-			Comp->ReplicatedWallFinishCameraShotPriority = InWallFinishCameraShotPriority;
-			Comp->bReplicatedApplyWallFinishCameraToFollower = bInApplyWallFinishCameraToFollower;
+			Comp->ReplicatedSessionConfig = EffectiveConfig;
 			if (AActor* ParticipantActor = Comp->GetOwner())
 			{
 				ParticipantActor->ForceNetUpdate();
@@ -597,11 +581,12 @@ bool UPairedSceneActorComponent::StartPairedContextualAnimScene(
 	if (StartContextualAnimScene(InBindings))
 	{
 		UE_LOGF(LogPairedSceneActor, Log,
-			"UPairedSceneActorComponent::StartPairedContextualAnimScene started. Actor=%ls SceneId=%u SessionId=%llu Loop=%d LeftWall=%ls RightWall=%ls LeftFinish=%ls RightFinish=%ls Shot=%ls",
-			*GetNameSafe(OwnerActor), SceneId, PairedSessionId, bLoopAnimation ? 1 : 0,
-			*GetNameSafe(InLeftWallSceneAsset), *GetNameSafe(InRightWallSceneAsset),
-			*GetNameSafe(InLeftWallFinishSceneAsset), *GetNameSafe(InRightWallFinishSceneAsset),
-			*InWallFinishCameraShotTag.ToString());
+			"UPairedSceneActorComponent::StartPairedContextualAnimScene started. Actor=%ls SceneId=%u SessionId=%llu Loop=%d HoldEnd=%d ActiveShot=%ls WallFinishShot=%ls",
+			*GetNameSafe(OwnerActor), SceneId, PairedSessionId,
+			EffectiveConfig.bLoopBaseScene ? 1 : 0,
+			EffectiveConfig.bHoldEndPoseUntilMoverExit ? 1 : 0,
+			*EffectiveConfig.ActiveCameraShot.ShotTag.ToString(),
+			*EffectiveConfig.WallFinishCameraShot.ShotTag.ToString());
 		return true;
 	}
 
@@ -609,19 +594,14 @@ bool UPairedSceneActorComponent::StartPairedContextualAnimScene(
 	{
 		if (UPairedSceneActorComponent* Comp = Cast<UPairedSceneActorComponent>(Binding.GetSceneActorComponent()))
 		{
-			Comp->PopWallFinishCameraShot();
+			Comp->PopPairedCameraShot();
 			Comp->bPairedSceneActive = false;
 			Comp->bActiveSceneIsWallFinish = false;
 			Comp->ActivePairedSessionId = 0;
 			Comp->bHasObservedMoverActiveForSession = false;
 			Comp->ActivePartnerActor.Reset();
-			Comp->ActiveBaseSceneAsset.Reset();
-			Comp->ActiveLeftWallSceneAsset.Reset();
-			Comp->ActiveRightWallSceneAsset.Reset();
-			Comp->ActiveLeftWallFinishSceneAsset.Reset();
-			Comp->ActiveRightWallFinishSceneAsset.Reset();
-			Comp->ActiveWallFinishCameraShotTag = FGameplayTag();
-			Comp->ReleasePreloadedWallSceneAnimations();
+			Comp->ActiveSessionConfig.Reset();
+			Comp->ReleasePreloadedSessionSceneAnimations();
 			Comp->ClearReplicatedPairedState();
 		}
 	}
@@ -679,8 +659,8 @@ bool UPairedSceneActorComponent::SwitchPairedContextualAnimScene(
 		}
 		Comp->ReplicatedPairedSceneId = NewSceneId;
 		Comp->ReplicatedPairedSessionId = SessionLow32;
-		Comp->bReplicatedLoopAnimation = bEffectiveLoop;
 		Comp->bReplicatedIsWallFinish = bIsWallFinish;
+		Comp->ReplicatedSessionConfig.bLoopBaseScene = bEffectiveLoop;
 		if (AActor* ParticipantActor = Comp->GetOwner())
 		{
 			ParticipantActor->ForceNetUpdate();
@@ -712,84 +692,128 @@ bool UPairedSceneActorComponent::SwitchPairedContextualAnimScene(
 	return false;
 }
 
+void UPairedSceneActorComponent::ConfigurePairedSessionConfig(const FPairedSceneSessionConfig& InSessionConfig)
+{
+	ActiveSessionConfig = InSessionConfig;
+}
+
 void UPairedSceneActorComponent::ConfigureWallFinishCameraShotParams(
 	const FGameplayTag ShotTag,
 	const int32 PriorityOverride,
 	const bool bApplyToFollower)
 {
-	ActiveWallFinishCameraShotTag = ShotTag;
-	ActiveWallFinishCameraShotPriority = PriorityOverride;
-	bActiveApplyWallFinishCameraToFollower = bApplyToFollower;
+	ActiveSessionConfig.WallFinishCameraShot.ShotTag = ShotTag;
+	ActiveSessionConfig.WallFinishCameraShot.PriorityOverride = PriorityOverride;
+	ActiveSessionConfig.WallFinishCameraShot.bApplyToFollower = bApplyToFollower;
+	ActiveSessionConfig.WallFinishCameraShot.bUseWallSideAsScalar = true;
 }
 
-void UPairedSceneActorComponent::SyncWallFinishCameraShot(
-	const bool bShouldBeActive,
+FPairedSceneSessionConfig UPairedSceneActorComponent::ResolveEffectiveSessionConfig() const
+{
+	if (HasConfiguredSessionContent(ActiveSessionConfig))
+	{
+		return ActiveSessionConfig;
+	}
+	if (HasConfiguredSessionContent(ReplicatedSessionConfig))
+	{
+		return ReplicatedSessionConfig;
+	}
+
+	if (const FContextualAnimSceneBinding* PrimaryBinding = Bindings.GetPrimaryBinding())
+	{
+		if (const UPairedSceneActorComponent* PrimaryComp = Cast<UPairedSceneActorComponent>(PrimaryBinding->GetSceneActorComponent());
+			PrimaryComp && PrimaryComp != this)
+		{
+			if (HasConfiguredSessionContent(PrimaryComp->ActiveSessionConfig))
+			{
+				return PrimaryComp->ActiveSessionConfig;
+			}
+			if (HasConfiguredSessionContent(PrimaryComp->ReplicatedSessionConfig))
+			{
+				return PrimaryComp->ReplicatedSessionConfig;
+			}
+		}
+	}
+
+	return ActiveSessionConfig;
+}
+
+bool UPairedSceneActorComponent::ResolveDesiredCameraShot(
+	const EPairedMovementPhase Phase,
+	const EPairedWallState WallState,
+	FPairedCameraShotConfig& OutShotConfig,
+	float& OutScalarParam) const
+{
+	const FPairedSceneSessionConfig EffectiveConfig = ResolveEffectiveSessionConfig();
+	if (Phase == EPairedMovementPhase::WallFinish)
+	{
+		if (WallState == EPairedWallState::None || !EffectiveConfig.WallFinishCameraShot.IsValid())
+		{
+			return false;
+		}
+		OutShotConfig = EffectiveConfig.WallFinishCameraShot;
+		OutScalarParam = OutShotConfig.bUseWallSideAsScalar
+			? PairedMovementMath::GetCameraWallSideSign(WallState)
+			: OutShotConfig.ScalarParam;
+		return true;
+	}
+
+	if (!EffectiveConfig.ActiveCameraShot.IsValid())
+	{
+		return false;
+	}
+
+	OutShotConfig = EffectiveConfig.ActiveCameraShot;
+	OutScalarParam = (OutShotConfig.bUseWallSideAsScalar && WallState != EPairedWallState::None)
+		? PairedMovementMath::GetCameraWallSideSign(WallState)
+		: OutShotConfig.ScalarParam;
+	return true;
+}
+
+void UPairedSceneActorComponent::SyncPairedCameraShot(
+	const bool bSessionActive,
+	const EPairedMovementPhase Phase,
 	const EPairedWallState WallState,
 	AActor* LeaderActor,
 	AActor* FollowerActor)
 {
-	if (!bShouldBeActive || WallState == EPairedWallState::None)
+	if (!bSessionActive)
 	{
-		PopWallFinishCameraShot();
+		PopPairedCameraShot();
 		return;
 	}
 
 	AActor* OwnerActor = GetOwner();
 	if (!IsValid(OwnerActor))
 	{
-		PopWallFinishCameraShot();
+		PopPairedCameraShot();
 		return;
 	}
 
-	const UPairedSceneActorComponent* PrimaryPairedComp = nullptr;
-	if (const FContextualAnimSceneBinding* PrimaryBinding = Bindings.GetPrimaryBinding())
+	FPairedCameraShotConfig DesiredShot;
+	float DesiredScalar = 0.0f;
+	if (!ResolveDesiredCameraShot(Phase, WallState, DesiredShot, DesiredScalar))
 	{
-		PrimaryPairedComp = Cast<UPairedSceneActorComponent>(PrimaryBinding->GetSceneActorComponent());
-	}
-
-	FGameplayTag EffectiveShotTag = ActiveWallFinishCameraShotTag.IsValid()
-		? ActiveWallFinishCameraShotTag
-		: ReplicatedWallFinishCameraShotTag;
-	int32 EffectivePriority = ActiveWallFinishCameraShotTag.IsValid()
-		? ActiveWallFinishCameraShotPriority
-		: ReplicatedWallFinishCameraShotPriority;
-	bool bEffectiveApplyToFollower = ActiveWallFinishCameraShotTag.IsValid()
-		? bActiveApplyWallFinishCameraToFollower
-		: bReplicatedApplyWallFinishCameraToFollower;
-
-	if (!EffectiveShotTag.IsValid() && PrimaryPairedComp && PrimaryPairedComp != this)
-	{
-		EffectiveShotTag = PrimaryPairedComp->ActiveWallFinishCameraShotTag.IsValid()
-			? PrimaryPairedComp->ActiveWallFinishCameraShotTag
-			: PrimaryPairedComp->ReplicatedWallFinishCameraShotTag;
-		EffectivePriority = PrimaryPairedComp->ActiveWallFinishCameraShotTag.IsValid()
-			? PrimaryPairedComp->ActiveWallFinishCameraShotPriority
-			: PrimaryPairedComp->ReplicatedWallFinishCameraShotPriority;
-		bEffectiveApplyToFollower = PrimaryPairedComp->ActiveWallFinishCameraShotTag.IsValid()
-			? PrimaryPairedComp->bActiveApplyWallFinishCameraToFollower
-			: PrimaryPairedComp->bReplicatedApplyWallFinishCameraToFollower;
-	}
-
-	if (!EffectiveShotTag.IsValid())
-	{
-		PopWallFinishCameraShot();
+		PopPairedCameraShot();
 		return;
 	}
 
 	AActor* EffectiveLeader = IsValid(LeaderActor) ? LeaderActor : OwnerActor;
 	const bool bOwnerIsFollower = (OwnerActor != EffectiveLeader);
-	if (bOwnerIsFollower && !bEffectiveApplyToFollower)
+	if (bOwnerIsFollower && !DesiredShot.bApplyToFollower)
 	{
-		PopWallFinishCameraShot();
+		PopPairedCameraShot();
 		return;
 	}
 
-	if (ActiveWallFinishCameraHandle.IsValid() && ActiveWallFinishCameraWallState == WallState)
+	if (ActiveCameraShotHandle.IsValid()
+		&& ActiveCameraShotTag == DesiredShot.ShotTag
+		&& FMath::IsNearlyEqual(ActiveCameraShotScalar, DesiredScalar, 1e-3f))
 	{
 		return;
 	}
 
-	PopWallFinishCameraShot();
+	PopPairedCameraShot();
 
 	UCameraStateComponent* CamComp = UCameraStateComponent::FindCameraStateComponent(OwnerActor);
 	if (!IsValid(CamComp))
@@ -798,47 +822,104 @@ void UPairedSceneActorComponent::SyncWallFinishCameraShot(
 	}
 
 	FCameraShotRequest ShotReq;
-	ShotReq.ShotTag = EffectiveShotTag;
+	ShotReq.ShotTag = DesiredShot.ShotTag;
 	ShotReq.AnchorActor = EffectiveLeader;
 	ShotReq.FocusTarget = IsValid(FollowerActor) ? FollowerActor : ResolvePairedPartnerActor();
 	ShotReq.LayerOverride = ECameraShotLayer::Main;
 	ShotReq.bOverrideLayer = true;
-	ShotReq.PriorityOverride = EffectivePriority;
-	ShotReq.ScalarParam = PairedMovementMath::GetCameraWallSideSign(WallState);
+	ShotReq.PriorityOverride = DesiredShot.PriorityOverride;
+	ShotReq.ScalarParam = DesiredScalar;
 	ShotReq.bLocalOnly = true;
 	ShotReq.SourceObject = this;
 
-	ActiveWallFinishCameraHandle = CamComp->PushCameraShot(ShotReq);
-	ActiveWallFinishCameraComp = ActiveWallFinishCameraHandle.IsValid() ? CamComp : nullptr;
-	ActiveWallFinishCameraWallState = ActiveWallFinishCameraHandle.IsValid() ? WallState : EPairedWallState::None;
+	ActiveCameraShotHandle = CamComp->PushCameraShot(ShotReq);
+	if (ActiveCameraShotHandle.IsValid())
+	{
+		ActiveCameraStateComp = CamComp;
+		ActiveCameraShotTag = DesiredShot.ShotTag;
+		ActiveCameraShotScalar = DesiredScalar;
+	}
 
 	UE_LOGF(LogPairedSceneActor, Log,
-		"UPairedSceneActorComponent::SyncWallFinishCameraShot pushed closeup. Owner=%ls Anchor=%ls Focus=%ls Shot=%ls WallState=%u Scalar=%.1f Handle=%d",
+		"UPairedSceneActorComponent::SyncPairedCameraShot pushed closeup. Owner=%ls Anchor=%ls Focus=%ls Shot=%ls Phase=%u WallState=%u Scalar=%.1f Handle=%d",
 		*GetNameSafe(OwnerActor),
 		*GetNameSafe(ShotReq.AnchorActor),
 		*GetNameSafe(ShotReq.FocusTarget),
-		*EffectiveShotTag.ToString(),
+		*DesiredShot.ShotTag.ToString(),
+		static_cast<uint32>(Phase),
 		static_cast<uint32>(WallState),
-		ShotReq.ScalarParam,
-		ActiveWallFinishCameraHandle.HandleId);
+		DesiredScalar,
+		ActiveCameraShotHandle.HandleId);
 }
 
-void UPairedSceneActorComponent::PopWallFinishCameraShot()
+void UPairedSceneActorComponent::SyncWallFinishCameraShot(
+	const bool bShouldBeActive,
+	const EPairedWallState WallState,
+	AActor* LeaderActor,
+	AActor* FollowerActor)
 {
-	if (ActiveWallFinishCameraHandle.IsValid())
+	SyncPairedCameraShot(bShouldBeActive, EPairedMovementPhase::WallFinish, WallState, LeaderActor, FollowerActor);
+}
+
+void UPairedSceneActorComponent::PopPairedCameraShot()
+{
+	if (ActiveCameraShotHandle.IsValid())
 	{
-		if (UCameraStateComponent* CamComp = ActiveWallFinishCameraComp.Get())
+		if (UCameraStateComponent* CamComp = ActiveCameraStateComp.Get())
 		{
-			CamComp->PopCameraShot(ActiveWallFinishCameraHandle);
+			CamComp->PopCameraShot(ActiveCameraShotHandle);
 		}
 		UE_LOGF(LogPairedSceneActor, Log,
-			"UPairedSceneActorComponent::PopWallFinishCameraShot popped closeup. Owner=%ls Handle=%d",
+			"UPairedSceneActorComponent::PopPairedCameraShot popped closeup. Owner=%ls Shot=%ls Handle=%d",
 			*GetNameSafe(GetOwner()),
-			ActiveWallFinishCameraHandle.HandleId);
-		ActiveWallFinishCameraHandle.Reset();
+			*ActiveCameraShotTag.ToString(),
+			ActiveCameraShotHandle.HandleId);
+		ActiveCameraShotHandle.Reset();
 	}
-	ActiveWallFinishCameraComp.Reset();
-	ActiveWallFinishCameraWallState = EPairedWallState::None;
+	ActiveCameraStateComp.Reset();
+	ActiveCameraShotTag = FGameplayTag();
+	ActiveCameraShotScalar = 0.0f;
+}
+
+void UPairedSceneActorComponent::SyncCameraShotFromCurrentMoverState()
+{
+	AActor* OwnerActor = GetOwner();
+	if (!bPairedSceneActive || !IsValid(OwnerActor))
+	{
+		return;
+	}
+
+	AActor* PrimaryActor = nullptr;
+	if (const FContextualAnimSceneBinding* PrimaryBinding = Bindings.GetPrimaryBinding())
+	{
+		PrimaryActor = PrimaryBinding->GetActor();
+	}
+	AActor* PartnerActor = ResolvePairedPartnerActor();
+	AActor* LeaderActor = IsValid(PrimaryActor) ? PrimaryActor : OwnerActor;
+	AActor* FollowerActor = (LeaderActor == OwnerActor) ? PartnerActor : OwnerActor;
+
+	EPairedMovementPhase CurrentPhase = bActiveSceneIsWallFinish ? EPairedMovementPhase::WallFinish : EPairedMovementPhase::Active;
+	EPairedWallState CurrentWallState = EPairedWallState::None;
+
+	const UMoverComponent* Mover = CachedMover.Get();
+	if (!IsValid(Mover))
+	{
+		Mover = OwnerActor->FindComponentByClass<UMoverComponent>();
+	}
+	if (IsValid(Mover))
+	{
+		const FMoverTimeStep& LastTimeStep = Mover->GetLastTimeStep();
+		if (const FPairedMovementSyncState* PairedState = Mover->GetSyncState().SyncStateCollection.FindDataByType<FPairedMovementSyncState>();
+			PairedState && PairedState->IsActive(LastTimeStep))
+		{
+			CurrentPhase = PairedState->Phase;
+			CurrentWallState = PairedState->WallState;
+			LeaderActor = (PairedState->Role == EPairedMovementRole::Leader) ? OwnerActor : PartnerActor;
+			FollowerActor = (PairedState->Role == EPairedMovementRole::Leader) ? PartnerActor : OwnerActor;
+		}
+	}
+
+	SyncPairedCameraShot(/*bSessionActive=*/true, CurrentPhase, CurrentWallState, LeaderActor, FollowerActor);
 }
 
 void UPairedSceneActorComponent::StopPairedContextualAnimScene()
@@ -863,7 +944,6 @@ void UPairedSceneActorComponent::OnRep_Bindings()
 		{
 			World->GetTimerManager().ClearTimer(ReplicatedSceneWaitTimer);
 		}
-		// 若客户端曾本地热切导致 Bindings.ID 与服务端不同步，服务端重置 RepBindings 与 SessionId 时兜底确保全员干净离场。
 		if (bPairedSceneActive && IsInActiveScene() && ReplicatedPairedSessionId == 0)
 		{
 			LeavePairedSceneLocallyForAllParticipants();
@@ -881,7 +961,6 @@ void UPairedSceneActorComponent::OnRep_Bindings()
 		return;
 	}
 
-	// 客户端等待参与双方的 ChaosMover 同步状态激活匹配 SessionId 后再起播 CAS。
 	if (UWorld* World = GetWorld())
 	{
 		ReplicatedSceneDeadline = World->GetTimeSeconds() + PairedReplicatedSceneWaitTimeoutSeconds;
@@ -925,33 +1004,15 @@ void UPairedSceneActorComponent::TryPlayReplicatedPairedScene()
 		&& ActivePairedSessionId != 0
 		&& ActivePairedSessionId == ReplicatedPairedSessionId;
 
-	UContextualAnimSceneAsset* EffectiveBaseAsset = IsValid(ReplicatedBaseSceneAsset)
-		? ReplicatedBaseSceneAsset.Get()
-		: (ActiveBaseSceneAsset.IsValid() ? ActiveBaseSceneAsset.Get() : const_cast<UContextualAnimSceneAsset*>(RepBindings.Bindings.GetSceneAsset()));
-	UContextualAnimSceneAsset* EffectiveLeftWallAsset = IsValid(ReplicatedLeftWallSceneAsset)
-		? ReplicatedLeftWallSceneAsset.Get()
-		: ActiveLeftWallSceneAsset.Get();
-	UContextualAnimSceneAsset* EffectiveRightWallAsset = IsValid(ReplicatedRightWallSceneAsset)
-		? ReplicatedRightWallSceneAsset.Get()
-		: ActiveRightWallSceneAsset.Get();
-	UContextualAnimSceneAsset* EffectiveLeftWallFinishAsset = IsValid(ReplicatedLeftWallFinishSceneAsset)
-		? ReplicatedLeftWallFinishSceneAsset.Get()
-		: ActiveLeftWallFinishSceneAsset.Get();
-	UContextualAnimSceneAsset* EffectiveRightWallFinishAsset = IsValid(ReplicatedRightWallFinishSceneAsset)
-		? ReplicatedRightWallFinishSceneAsset.Get()
-		: ActiveRightWallFinishSceneAsset.Get();
-	const FGameplayTag EffectiveCameraShotTag = ReplicatedWallFinishCameraShotTag.IsValid()
-		? ReplicatedWallFinishCameraShotTag
-		: ActiveWallFinishCameraShotTag;
-	const int32 EffectiveCameraPriority = ReplicatedWallFinishCameraShotTag.IsValid()
-		? ReplicatedWallFinishCameraShotPriority
-		: ActiveWallFinishCameraShotPriority;
-	const bool bEffectiveApplyCameraToFollower = ReplicatedWallFinishCameraShotTag.IsValid()
-		? bReplicatedApplyWallFinishCameraToFollower
-		: bActiveApplyWallFinishCameraToFollower;
+	FPairedSceneSessionConfig EffectiveConfig = HasConfiguredSessionContent(ReplicatedSessionConfig)
+		? ReplicatedSessionConfig
+		: ActiveSessionConfig;
+	if (!IsValid(EffectiveConfig.BaseSceneAsset))
+	{
+		EffectiveConfig.BaseSceneAsset = const_cast<UContextualAnimSceneAsset*>(RepBindings.Bindings.GetSceneAsset());
+	}
 
 	TArray<UPairedSceneActorComponent*, TInlineAllocator<4>> Participants;
-	// 将主导方的会话门控元数据、贴墙/终结 CAS 资产表及特写镜头配置同步预写入所有参与方组件，避免 Follower 通道乱序或漏配蒙太奇。
 	for (const FContextualAnimSceneBinding& Binding : RepBindings.Bindings.GetBindings())
 	{
 		if (UPairedSceneActorComponent* ParticipantComp = Cast<UPairedSceneActorComponent>(Binding.GetSceneActorComponent()))
@@ -968,7 +1029,7 @@ void UPairedSceneActorComponent::TryPlayReplicatedPairedScene()
 
 			Participants.AddUnique(ParticipantComp);
 			ParticipantComp->bPairedSceneActive = true;
-			ParticipantComp->bActiveSceneLoops = bReplicatedIsWallFinish ? false : bReplicatedLoopAnimation;
+			ParticipantComp->bActiveSceneLoops = bReplicatedIsWallFinish ? false : EffectiveConfig.bLoopBaseScene;
 			ParticipantComp->bActiveSceneIsWallFinish = bReplicatedIsWallFinish;
 			ParticipantComp->ActivePairedSessionId = ReplicatedPairedSessionId;
 			if (!bIsSameSessionSwap)
@@ -983,19 +1044,11 @@ void UPairedSceneActorComponent::TryPlayReplicatedPairedScene()
 			{
 				ParticipantComp->ActivePartnerActor = Partner;
 			}
-			ParticipantComp->ActiveBaseSceneAsset = EffectiveBaseAsset;
-			ParticipantComp->ActiveLeftWallSceneAsset = EffectiveLeftWallAsset;
-			ParticipantComp->ActiveRightWallSceneAsset = EffectiveRightWallAsset;
-			ParticipantComp->ActiveLeftWallFinishSceneAsset = EffectiveLeftWallFinishAsset;
-			ParticipantComp->ActiveRightWallFinishSceneAsset = EffectiveRightWallFinishAsset;
-			ParticipantComp->ConfigureWallFinishCameraShotParams(EffectiveCameraShotTag, EffectiveCameraPriority, bEffectiveApplyCameraToFollower);
-			ParticipantComp->PreloadWallSceneAnimations();
+			ParticipantComp->ActiveSessionConfig = EffectiveConfig;
+			ParticipantComp->PreloadSessionSceneAnimations();
 		}
 	}
 
-	// 若客户端已具备贴墙/终结 CAS 映射表，以本地权威对账后的 ChaosMover (WallState, Phase) 为准：
-	// 1) 同会话热切中若客户端已提前零延迟切到对应资产与阶段，直接跳过冗余重播（避免 350ms 后动画重头跳变或被过期包回退）；
-	// 2) 若本地物理已领先于 RepBindings（如已贴墙或已进终结），直接切至本地当前状态对应资产。
 	if (HasWallSceneMapping())
 	{
 		const UMoverComponent* Mover = CachedMover.Get();
@@ -1020,11 +1073,8 @@ void UPairedSceneActorComponent::TryPlayReplicatedPairedScene()
 						&& bActiveSceneIsWallFinish == PairedState->IsInWallFinish())
 					{
 						UE_LOGF(LogPairedSceneActor, Log,
-							"UPairedSceneActorComponent::TryPlayReplicatedPairedScene skipped redundant replicated swap (already synced locally). Actor=%ls SessionId=%u Frame=%d WallState=%u Phase=%u CurrentAsset=%ls RepAsset=%ls",
-							*GetNameSafe(GetOwner()), ReplicatedPairedSessionId, LastTimeStep.ServerFrame,
-							static_cast<uint32>(PairedState->WallState),
-							static_cast<uint32>(PairedState->Phase),
-							*GetNameSafe(Bindings.GetSceneAsset()), *GetNameSafe(RepBindings.Bindings.GetSceneAsset()));
+							"UPairedSceneActorComponent::TryPlayReplicatedPairedScene skipped redundant replicated swap. Actor=%ls SessionId=%u Frame=%d",
+							*GetNameSafe(GetOwner()), ReplicatedPairedSessionId, LastTimeStep.ServerFrame);
 						return;
 					}
 
@@ -1094,7 +1144,7 @@ bool UPairedSceneActorComponent::TrySwitchLocalPairedSceneOnClient(
 	const uint32 SessionId = (ActivePairedSessionId != 0) ? ActivePairedSessionId : ReplicatedPairedSessionId;
 	const bool bIsSwap = IsInActiveScene();
 	const bool bIsWallFinish = (TargetPhase == EPairedMovementPhase::WallFinish);
-	const bool bTargetLoops = bIsWallFinish ? false : bReplicatedLoopAnimation;
+	const bool bTargetLoops = bIsWallFinish ? false : ResolveEffectiveSessionConfig().bLoopBaseScene;
 
 	TArray<UPairedSceneActorComponent*, TInlineAllocator<4>> Participants;
 	for (const FContextualAnimSceneBinding& Binding : LocalBindings.GetBindings())
@@ -1233,58 +1283,47 @@ UContextualAnimSceneAsset* UPairedSceneActorComponent::ResolveSessionSceneAssetF
 	const EPairedWallState WallState,
 	const EPairedMovementPhase Phase) const
 {
-	UContextualAnimSceneAsset* BaseAsset = ActiveBaseSceneAsset.IsValid()
-		? ActiveBaseSceneAsset.Get()
-		: (IsValid(ReplicatedBaseSceneAsset) ? ReplicatedBaseSceneAsset.Get() : const_cast<UContextualAnimSceneAsset*>(Bindings.GetSceneAsset()));
-	UContextualAnimSceneAsset* LeftAsset = ActiveLeftWallSceneAsset.IsValid()
-		? ActiveLeftWallSceneAsset.Get()
-		: ReplicatedLeftWallSceneAsset.Get();
-	UContextualAnimSceneAsset* RightAsset = ActiveRightWallSceneAsset.IsValid()
-		? ActiveRightWallSceneAsset.Get()
-		: ReplicatedRightWallSceneAsset.Get();
-	UContextualAnimSceneAsset* LeftFinishAsset = ActiveLeftWallFinishSceneAsset.IsValid()
-		? ActiveLeftWallFinishSceneAsset.Get()
-		: ReplicatedLeftWallFinishSceneAsset.Get();
-	UContextualAnimSceneAsset* RightFinishAsset = ActiveRightWallFinishSceneAsset.IsValid()
-		? ActiveRightWallFinishSceneAsset.Get()
-		: ReplicatedRightWallFinishSceneAsset.Get();
-	return ResolvePairedSceneAssetForState(WallState, Phase, BaseAsset, LeftAsset, RightAsset, LeftFinishAsset, RightFinishAsset);
+	const FPairedSceneSessionConfig Config = ResolveEffectiveSessionConfig();
+	UContextualAnimSceneAsset* BaseAsset = IsValid(Config.BaseSceneAsset)
+		? Config.BaseSceneAsset.Get()
+		: const_cast<UContextualAnimSceneAsset*>(Bindings.GetSceneAsset());
+	return ResolvePairedSceneAssetForState(
+		WallState,
+		Phase,
+		BaseAsset,
+		Config.LeftWallSceneAsset,
+		Config.RightWallSceneAsset,
+		Config.LeftWallFinishSceneAsset,
+		Config.RightWallFinishSceneAsset);
 }
 
 bool UPairedSceneActorComponent::HasWallSceneMapping() const
 {
-	return ActiveLeftWallSceneAsset.IsValid()
-		|| ActiveRightWallSceneAsset.IsValid()
-		|| ActiveLeftWallFinishSceneAsset.IsValid()
-		|| ActiveRightWallFinishSceneAsset.IsValid()
-		|| IsValid(ReplicatedLeftWallSceneAsset)
-		|| IsValid(ReplicatedRightWallSceneAsset)
-		|| IsValid(ReplicatedLeftWallFinishSceneAsset)
-		|| IsValid(ReplicatedRightWallFinishSceneAsset);
+	return ActiveSessionConfig.HasWallSceneMapping() || ReplicatedSessionConfig.HasWallSceneMapping();
 }
 
-void UPairedSceneActorComponent::PreloadWallSceneAnimations()
+void UPairedSceneActorComponent::PreloadSessionSceneAnimations()
 {
 	TArray<FSoftObjectPath> AnimPaths;
-	CollectSceneSoftAnimPaths(ActiveBaseSceneAsset.Get(), AnimPaths);
-	CollectSceneSoftAnimPaths(ActiveLeftWallSceneAsset.Get(), AnimPaths);
-	CollectSceneSoftAnimPaths(ActiveRightWallSceneAsset.Get(), AnimPaths);
-	CollectSceneSoftAnimPaths(ActiveLeftWallFinishSceneAsset.Get(), AnimPaths);
-	CollectSceneSoftAnimPaths(ActiveRightWallFinishSceneAsset.Get(), AnimPaths);
+	CollectSceneSoftAnimPaths(ActiveSessionConfig.BaseSceneAsset, AnimPaths);
+	CollectSceneSoftAnimPaths(ActiveSessionConfig.LeftWallSceneAsset, AnimPaths);
+	CollectSceneSoftAnimPaths(ActiveSessionConfig.RightWallSceneAsset, AnimPaths);
+	CollectSceneSoftAnimPaths(ActiveSessionConfig.LeftWallFinishSceneAsset, AnimPaths);
+	CollectSceneSoftAnimPaths(ActiveSessionConfig.RightWallFinishSceneAsset, AnimPaths);
 	if (AnimPaths.IsEmpty())
 	{
 		return;
 	}
 
-	WallScenePreloadHandle = UAssetManager::GetStreamableManager().RequestAsyncLoad(
+	SessionScenePreloadHandle = UAssetManager::GetStreamableManager().RequestAsyncLoad(
 		AnimPaths,
 		FStreamableDelegate(),
 		FStreamableManager::AsyncLoadHighPriority);
 }
 
-void UPairedSceneActorComponent::ReleasePreloadedWallSceneAnimations()
+void UPairedSceneActorComponent::ReleasePreloadedSessionSceneAnimations()
 {
-	WallScenePreloadHandle.Reset();
+	SessionScenePreloadHandle.Reset();
 }
 
 void UPairedSceneActorComponent::CacheMoverTimelineFrames(const uint32 SessionIdLow32)
@@ -1379,10 +1418,8 @@ void UPairedSceneActorComponent::OnMoverPostFinalize(const FMoverSyncState& Sync
 		AActor* PartnerActor = ResolvePairedPartnerActor();
 		AActor* LeaderActor = (PairedState->Role == EPairedMovementRole::Leader) ? OwnerActor : PartnerActor;
 		AActor* FollowerActor = (PairedState->Role == EPairedMovementRole::Leader) ? PartnerActor : OwnerActor;
-		SyncWallFinishCameraShot(PairedState->IsInWallFinish(), PairedState->WallState, LeaderActor, FollowerActor);
+		SyncPairedCameraShot(/*bSessionActive=*/true, PairedState->Phase, PairedState->WallState, LeaderActor, FollowerActor);
 
-		// 客户端在 Leader 本地 ChaosMover 完成撞墙/离墙/进入终结物理帧的同一渲染帧立刻本地热切 CAS，
-		// 无需等待服务端物理追帧与 RepBindings 往返（消除 ~350ms 延迟）；若后续发生物理回滚，本回调会自动切回匹配态。
 		if (IsValid(OwnerActor)
 			&& !OwnerActor->HasAuthority()
 			&& PairedState->Role == EPairedMovementRole::Leader
@@ -1403,15 +1440,11 @@ void UPairedSceneActorComponent::OnMoverPostFinalize(const FMoverSyncState& Sync
 		return;
 	}
 
-	// 若因瞬时回滚退回到 StartServerFrame 或仍在起播帧上，不误判为会话正常结束。
 	if (!bConfirmedEndEffect && ObservedSessionStartFrame != INDEX_NONE && LastTimeStep.ServerFrame != INDEX_NONE && LastTimeStep.ServerFrame <= ObservedSessionStartFrame)
 	{
 		return;
 	}
 
-	// 客户端在本地 ChaosMover 退出匹配会话的同一帧立即离开 CAS 场景（不等服务端 RepTransitionSingleActorData 晚到），
-	// 但必须确认本次退出是显式 EndEffect（LastEndedSessionId 匹配）或到达确定性到期帧（ExpirationServerFrame），
-	// 防止物理回滚/closest-state 错帧造成的 1 帧瞬态失活误杀正在进行中的 CAS 动画。
 	const AActor* OwnerActor = GetOwner();
 	if (IsValid(OwnerActor) && !OwnerActor->HasAuthority())
 	{
@@ -1426,7 +1459,7 @@ void UPairedSceneActorComponent::OnMoverPostFinalize(const FMoverSyncState& Sync
 			if (ConsecutiveInactiveFinalizeFrames == 1)
 			{
 				UE_LOGF(LogPairedSceneActor, Log,
-					"UPairedSceneActorComponent::OnMoverPostFinalize ignoring transient inactive frame (awaiting exit confirmation). Actor=%ls Role=%ls SessionId=%u Frame=%d ExpFrame=%d LastEnded=%llu Mode=%ls",
+					"UPairedSceneActorComponent::OnMoverPostFinalize ignoring transient inactive frame. Actor=%ls Role=%ls SessionId=%u Frame=%d ExpFrame=%d LastEnded=%llu Mode=%ls",
 					*GetNameSafe(OwnerActor),
 					*UEnum::GetValueAsString(TEXT("Engine.ENetRole"), OwnerActor->GetLocalRole()),
 					SessionId,
@@ -1458,8 +1491,6 @@ void UPairedSceneActorComponent::OnMoverPostFinalize(const FMoverSyncState& Sync
 
 void UPairedSceneActorComponent::ConfigureActiveMontageForPairedMovement()
 {
-	// 若本端为 Follower，其独立 Actor 通道可能尚未送达 ReplicatedPairedSceneId，或 JoinScene 内部的旧场景清理曾重置本地标记；
-	// 优先联合检查 Bindings 主导方组件的门控元数据与本地 Mover 活跃状态，确保 Follower 绝不会漏配蒙太奇。
 	const UPairedSceneActorComponent* PrimaryPairedComp = nullptr;
 	if (const FContextualAnimSceneBinding* PrimaryBinding = Bindings.GetPrimaryBinding())
 	{
@@ -1480,13 +1511,17 @@ void UPairedSceneActorComponent::ConfigureActiveMontageForPairedMovement()
 	}
 
 	bPairedSceneActive = true;
+	const FPairedSceneSessionConfig EffectiveConfig = ResolveEffectiveSessionConfig();
+	if (!HasConfiguredSessionContent(ActiveSessionConfig) && HasConfiguredSessionContent(EffectiveConfig))
+	{
+		ActiveSessionConfig = EffectiveConfig;
+	}
+
 	if (!bIsSwitchingPairedScene && (!GetOwner() || !GetOwner()->HasAuthority()))
 	{
 		const bool bRepWallFinish = PrimaryPairedComp ? PrimaryPairedComp->bReplicatedIsWallFinish : bReplicatedIsWallFinish;
 		bActiveSceneIsWallFinish = bActiveSceneIsWallFinish || bRepWallFinish;
-		bActiveSceneLoops = bActiveSceneIsWallFinish
-			? false
-			: (PrimaryPairedComp ? PrimaryPairedComp->bReplicatedLoopAnimation : bReplicatedLoopAnimation);
+		bActiveSceneLoops = bActiveSceneIsWallFinish ? false : EffectiveConfig.bLoopBaseScene;
 	}
 	if (ActivePairedSessionId == 0)
 	{
@@ -1528,6 +1563,9 @@ void UPairedSceneActorComponent::ConfigureActiveMontageForPairedMovement()
 		}
 	}
 
+	// 起播首帧立即同步当前阶段的导演特写镜头，确保 CAS 与特写同帧切入。
+	SyncCameraShotFromCurrentMoverState();
+
 	if (!OwnerAnimInstance.IsValid())
 	{
 		return;
@@ -1547,16 +1585,15 @@ void UPairedSceneActorComponent::ConfigureActiveMontageForPairedMovement()
 
 	if (FAnimMontageInstance* MontageInstance = OwnerAnimInstance->GetActiveInstanceForMontage(AnimMontage))
 	{
-		// 运动轨迹完全由 ChaosMover 驱动，禁止动画自身消费 RootMotion；同时关闭 MontageSync 防双端片段时长差异触发误退出。
 		MontageInstance->MontageSync_StopFollowing();
 		MontageInstance->MontageSync_StopLeading();
 		MontageInstance->PushDisableRootMotion();
 		MontageInstance->SetWeight(1.0f);
 		OwnerAnimInstance->Montage_SetPlayRate(AnimMontage, 1.0f);
 
-		if (bActiveSceneIsWallFinish)
+		const bool bHoldEndPose = bActiveSceneIsWallFinish || (!bActiveSceneLoops && EffectiveConfig.bHoldEndPoseUntilMoverExit);
+		if (bHoldEndPose)
 		{
-			// 贴墙终结 CAS 单次播完后在末尾保持释放姿态直至同步物理帧甩出 B，禁止提前 AutoBlendOut 闪回待机。
 			MontageInstance->bEnableAutoBlendOut = false;
 		}
 		else if (bActiveSceneLoops)
@@ -1587,8 +1624,11 @@ bool UPairedSceneActorComponent::CanLeaveScene(const FContextualAnimSceneBinding
 	{
 		return false;
 	}
-	// 配对移动循环或贴墙终结悬停会话存续期间，拒绝因蒙太奇混出/时长差异导致的被动退场；正常退出走同步物理帧到期 / EarlyOut / LeaveScene。
-	if (bPairedSceneActive && (bActiveSceneLoops || bActiveSceneIsWallFinish) && ActivePairedSessionId != 0 && IsPairedMovementActiveForSession(ActivePairedSessionId))
+
+	const bool bShouldGateExitOnMover = bActiveSceneLoops
+		|| bActiveSceneIsWallFinish
+		|| ResolveEffectiveSessionConfig().bHoldEndPoseUntilMoverExit;
+	if (bPairedSceneActive && bShouldGateExitOnMover && ActivePairedSessionId != 0 && IsPairedMovementActiveForSession(ActivePairedSessionId))
 	{
 		return false;
 	}
@@ -1652,7 +1692,6 @@ void UPairedSceneActorComponent::AddOrUpdateWarpTargets(
 	const TArray<FContextualAnimWarpPoint>& WarpPoints,
 	const TArray<FContextualAnimWarpTarget>& ExternalWarpTargets)
 {
-	// 基类在 PlayAnimation_Internal 之后立即回调此处，借此时机接管蒙太奇配置。
 	ConfigureActiveMontageForPairedMovement();
 }
 
@@ -1662,8 +1701,6 @@ void UPairedSceneActorComponent::OnTickPose(USkinnedMeshComponent* SkinnedMeshCo
 
 	if (bPairedSceneActive)
 	{
-		// 在 TickAnimation 之前同步压制主实例与 LinkedAnimInstances 的 DisableLegIK 曲线，
-		// 覆盖起播首帧、平地推人与切墙混入间隙，确保平地与墙面均不触发腿部/足部 IK。
 		ApplyPairedLegIKSuppression(SkinnedMeshComponent);
 		if (bActiveSceneLoops && !bActiveSceneIsWallFinish)
 		{
@@ -1678,7 +1715,6 @@ void UPairedSceneActorComponent::OnPreLeaveScene(const FContextualAnimSceneBindi
 	{
 		if (const UAnimMontage* ActiveMontage = OwnerAnimInstance->GetCurrentActiveMontage())
 		{
-			// 会话内热切（如撞墙/离墙）先以极短混出停止旧蒙太奇，避免基类 LeaveScene 按 0.25s 默认 BlendOut 拖影覆盖新姿态。
 			OwnerAnimInstance->Montage_Stop(PairedSceneFastSwapBlendOutSeconds, ActiveMontage);
 		}
 	}
@@ -1688,7 +1724,6 @@ void UPairedSceneActorComponent::OnPreLeaveScene(const FContextualAnimSceneBindi
 
 void UPairedSceneActorComponent::OnLeaveScene(const FContextualAnimSceneBinding& Binding)
 {
-	// 会话内 CAS 热切时，保留会话活跃标记、帧时间窗与新写入的复制门控元数据，避免被旧场景离场误清空。
 	if (bIsSwitchingPairedScene)
 	{
 		Super::OnLeaveScene(Binding);
@@ -1698,7 +1733,7 @@ void UPairedSceneActorComponent::OnLeaveScene(const FContextualAnimSceneBinding&
 	const uint8 LeavingSceneId = Bindings.GetID();
 	const bool bWasPaired = bPairedSceneActive || (ReplicatedPairedSceneId != 0 && LeavingSceneId == ReplicatedPairedSceneId);
 
-	PopWallFinishCameraShot();
+	PopPairedCameraShot();
 	bPairedSceneActive = false;
 	bActiveSceneIsWallFinish = false;
 	ActivePairedSessionId = 0;
@@ -1707,13 +1742,8 @@ void UPairedSceneActorComponent::OnLeaveScene(const FContextualAnimSceneBinding&
 	ConsecutiveInactiveFinalizeFrames = 0;
 	bHasObservedMoverActiveForSession = false;
 	ActivePartnerActor.Reset();
-	ActiveBaseSceneAsset.Reset();
-	ActiveLeftWallSceneAsset.Reset();
-	ActiveRightWallSceneAsset.Reset();
-	ActiveLeftWallFinishSceneAsset.Reset();
-	ActiveRightWallFinishSceneAsset.Reset();
-	ActiveWallFinishCameraShotTag = FGameplayTag();
-	ReleasePreloadedWallSceneAnimations();
+	ActiveSessionConfig.Reset();
+	ReleasePreloadedSessionSceneAnimations();
 	if (bHasCapturedBaseMeshTransform && CurrentVisualTiltQuat.AngularDistance(FQuat::Identity) <= 0.00174533f)
 	{
 		RestoreBaseMeshTransformImmediate();
@@ -1742,14 +1772,6 @@ void UPairedSceneActorComponent::ClearReplicatedPairedState()
 {
 	ReplicatedPairedSceneId = 0;
 	ReplicatedPairedSessionId = 0;
-	bReplicatedLoopAnimation = true;
 	bReplicatedIsWallFinish = false;
-	ReplicatedBaseSceneAsset = nullptr;
-	ReplicatedLeftWallSceneAsset = nullptr;
-	ReplicatedRightWallSceneAsset = nullptr;
-	ReplicatedLeftWallFinishSceneAsset = nullptr;
-	ReplicatedRightWallFinishSceneAsset = nullptr;
-	ReplicatedWallFinishCameraShotTag = FGameplayTag();
-	ReplicatedWallFinishCameraShotPriority = 110;
-	bReplicatedApplyWallFinishCameraToFollower = true;
+	ReplicatedSessionConfig.Reset();
 }

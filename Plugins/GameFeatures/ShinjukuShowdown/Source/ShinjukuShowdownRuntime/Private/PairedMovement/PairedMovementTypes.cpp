@@ -23,11 +23,14 @@ namespace PairedMovementTags
 {
 	UE_DEFINE_GAMEPLAY_TAG(Ability_ShinjukuShowdown_PairedMovement, "Ability.ShinjukuShowdown.PairedMovement");
 	UE_DEFINE_GAMEPLAY_TAG(InputTag_ShinjukuShowdown_PairedMovement, "InputTag.ShinjukuShowdown.PairedMovement");
+	UE_DEFINE_GAMEPLAY_TAG(Ability_ShinjukuShowdown_GojoRedClamp, "Ability.ShinjukuShowdown.GojoRedClamp");
+	UE_DEFINE_GAMEPLAY_TAG(InputTag_ShinjukuShowdown_GojoRedClamp, "InputTag.ShinjukuShowdown.GojoRedClamp");
 	UE_DEFINE_GAMEPLAY_TAG(Mover_ShinjukuShowdown_PairedMovement, "Mover.ShinjukuShowdown.PairedMovement");
 	UE_DEFINE_GAMEPLAY_TAG(Mover_ShinjukuShowdown_PairedMovement_Leader, "Mover.ShinjukuShowdown.PairedMovement.Leader");
 	UE_DEFINE_GAMEPLAY_TAG(Mover_ShinjukuShowdown_PairedMovement_Follower, "Mover.ShinjukuShowdown.PairedMovement.Follower");
 	UE_DEFINE_GAMEPLAY_TAG(Mover_ShinjukuShowdown_PairedMovement_Wall, "Mover.ShinjukuShowdown.PairedMovement.Wall");
 	UE_DEFINE_GAMEPLAY_TAG(Camera_Shot_ShinjukuShowdown_PairedMovement_WallFinish, "Camera.Shot.ShinjukuShowdown.PairedMovement.WallFinish");
+	UE_DEFINE_GAMEPLAY_TAG(Camera_Shot_ShinjukuShowdown_GojoRedClamp_Closeup, "Camera.Shot.ShinjukuShowdown.GojoRedClamp.Closeup");
 }
 
 namespace
@@ -120,12 +123,14 @@ bool FPairedWallDragParams::operator==(const FPairedWallDragParams& Other) const
 void FPairedFollowerLaunchParams::NetSerialize(FArchive& Ar)
 {
 	Ar.SerializeBits(&bEnableFollowerExitLaunch, 1);
+	Ar.SerializeBits(&bInheritPriorSpeed, 1);
 	Ar << ExtraLaunchSpeed << LaunchUpwardBoost << WallOutwardBoost << MaxLaunchSpeed << LeaderExitVelocityScale;
 }
 
 bool FPairedFollowerLaunchParams::operator==(const FPairedFollowerLaunchParams& Other) const
 {
 	return bEnableFollowerExitLaunch == Other.bEnableFollowerExitLaunch
+		&& bInheritPriorSpeed == Other.bInheritPriorSpeed
 		&& FMath::IsNearlyEqual(ExtraLaunchSpeed, Other.ExtraLaunchSpeed, 1e-2f)
 		&& FMath::IsNearlyEqual(LaunchUpwardBoost, Other.LaunchUpwardBoost, 1e-2f)
 		&& FMath::IsNearlyEqual(WallOutwardBoost, Other.WallOutwardBoost, 1e-2f)
@@ -254,6 +259,7 @@ void FPairedMovementSyncState::Clear()
 	TravelDirection = FVector::ForwardVector;
 	CurrentSpeed = 0.0f;
 	bLastExitLaunched = false;
+	bLeaderStationary = false;
 	FallbackAnchorLocation = FVector::ZeroVector;
 	FallbackAnchorVelocity = FVector::ZeroVector;
 	FallbackFacingYaw = 0.0f;
@@ -301,6 +307,7 @@ bool FPairedMovementSyncState::NetSerialize(FArchive& Ar, UPackageMap* Map, bool
 	}
 	Ar << FallbackAnchorLocation << FallbackAnchorVelocity << FallbackFacingYaw << LastEndedSessionId;
 	Ar.SerializeBits(&bLastExitLaunched, 1);
+	Ar.SerializeBits(&bLeaderStationary, 1);
 	Params.NetSerialize(Ar);
 	bOutSuccess = !Ar.IsError();
 	return bOutSuccess;
@@ -325,6 +332,7 @@ bool FPairedMovementSyncState::ShouldReconcile(const FMoverDataStructBase& Autho
 		|| ExitModeName != Other.ExitModeName
 		|| WallState != Other.WallState
 		|| Phase != Other.Phase
+		|| bLeaderStationary != Other.bLeaderStationary
 		|| (WallState != EPairedWallState::None && !WallNormal.Equals(Other.WallNormal, 0.05))
 		|| WallLoseContactFrames != Other.WallLoseContactFrames
 		|| WallReenterCooldownFrames != Other.WallReenterCooldownFrames
@@ -552,6 +560,7 @@ bool FPairedMovementControlEffect::ApplyMovementEffect_Async(FApplyMovementEffec
 		State.LastEndedSessionId = 0;
 	}
 	State.bLastExitLaunched = false;
+	State.bLeaderStationary = bLeaderStationary;
 	State.Role = Role;
 	State.GroundModeName = GroundModeName;
 	State.AirModeName = AirModeName;
@@ -567,24 +576,40 @@ bool FPairedMovementControlEffect::ApplyMovementEffect_Async(FApplyMovementEffec
 	State.ExpirationServerFrame = (NowServerFrame != INDEX_NONE) ? (NowServerFrame + DurationFrames) : INDEX_NONE;
 	State.StartSimTimeMs = NowSimTimeMs;
 	State.ExpirationSimTimeMs = NowSimTimeMs + DurationSeconds * 1000.0;
-	float InitialGroundMinSpeed = 0.0f;
-	float UnusedMaxSpeed = 0.0f;
-	float UnusedAcceleration = 0.0f;
-	PairedMovementMath::ResolveSpeedProfile(EPairedWallState::None, Params, InitialGroundMinSpeed, UnusedMaxSpeed, UnusedAcceleration);
+
+	float InitialSpeed = 0.0f;
+	if (!bLeaderStationary)
+	{
+		float UnusedMaxSpeed = 0.0f;
+		float UnusedAcceleration = 0.0f;
+		PairedMovementMath::ResolveSpeedProfile(EPairedWallState::None, Params, InitialSpeed, UnusedMaxSpeed, UnusedAcceleration);
+	}
+	else if (FMoverDefaultSyncState* DefaultSync = OutputState.SyncStateCollection.FindMutableDataByType<FMoverDefaultSyncState>())
+	{
+		DefaultSync->MoveDirectionIntent = FVector::ZeroVector;
+		DefaultSync->SetTransforms_WorldSpace(
+			DefaultSync->GetLocation_WorldSpace(),
+			DefaultSync->GetOrientation_WorldSpace(),
+			FVector::ZeroVector,
+			FVector::ZeroVector,
+			/*MovementBase=*/nullptr,
+			NAME_None);
+	}
 
 	State.TravelDirection = SafeHorizDir;
-	State.CurrentSpeed = InitialGroundMinSpeed;
+	State.CurrentSpeed = InitialSpeed;
 	State.FallbackAnchorLocation = InitialAnchorLocation;
-	State.FallbackAnchorVelocity = InitialAnchorVelocity;
+	State.FallbackAnchorVelocity = bLeaderStationary ? FVector::ZeroVector : InitialAnchorVelocity;
 	State.FallbackFacingYaw = InitialFacingYaw;
 	State.Params = Params;
 
 	UE_LOGF(LogPairedMovementTypes, Log,
-		"FPairedMovementControlEffect START applied. Frame=%d Resim=%d SessionId=%llu Role=%u StartFrame=%d ExpFrame=%d LocalSimMs=%.1f",
+		"FPairedMovementControlEffect START applied. Frame=%d Resim=%d SessionId=%llu Role=%u Stationary=%d StartFrame=%d ExpFrame=%d LocalSimMs=%.1f",
 		NowServerFrame,
 		ApplyEffectParams.TimeStep->bIsResimulating ? 1 : 0,
 		SessionId,
 		static_cast<uint32>(Role),
+		bLeaderStationary ? 1 : 0,
 		State.StartServerFrame,
 		State.ExpirationServerFrame,
 		NowSimTimeMs);
@@ -608,6 +633,7 @@ void FPairedMovementControlEffect::NetSerialize(FArchive& Ar)
 			: EPairedMovementRole::None;
 	}
 	Ar.SerializeBits(&bEndSession, 1);
+	Ar.SerializeBits(&bLeaderStationary, 1);
 	Ar.SerializeBits(&bEnterWallFinish, 1);
 	Ar.SerializeBits(&bUseExitLaunchOverride, 1);
 	Ar << WallFinishDurationSeconds;
@@ -1317,9 +1343,9 @@ namespace PairedMovementMath
 			LaunchDir = FVector::ForwardVector;
 		}
 
-		const double InheritedSpeed = (LastSpeed > UE_SMALL_NUMBER)
-			? static_cast<double>(LastSpeed)
-			: PriorVelocity.Size();
+		const double InheritedSpeed = LaunchParams.bInheritPriorSpeed
+			? ((LastSpeed > UE_SMALL_NUMBER) ? static_cast<double>(LastSpeed) : PriorVelocity.Size())
+			: 0.0;
 		const double ExtraSpeed = static_cast<double>(FMath::Max(0.0f, LaunchParams.ExtraLaunchSpeed));
 		FVector LaunchVelocity = LaunchDir * (InheritedSpeed + ExtraSpeed);
 

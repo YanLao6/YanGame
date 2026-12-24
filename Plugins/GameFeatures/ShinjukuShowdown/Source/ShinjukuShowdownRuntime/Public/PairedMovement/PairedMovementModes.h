@@ -82,6 +82,27 @@ public:
 };
 
 /**
+ * 双人协同交互——主导方（A）原地无重力锁位模式：
+ * 继承 UChaosFlyingMode（移除 Mover_IsInAir / Mover_IsFlying 标签防 ABP 误切 Falling），
+ * 播放单次或定格 CAS 期间使主导方原地零位移悬停（空中释放也不掉落），仅按角速度对齐目标前向并持续刷新脚下地面黑板。
+ */
+UCLASS(MinimalAPI, Blueprintable, BlueprintType, EditInlineNew, DefaultToInstanced)
+class UChaosPairedHoldMode : public UChaosFlyingMode
+{
+	GENERATED_BODY()
+
+public:
+	static UE_API const FName ModeName;
+
+	UE_API explicit UChaosPairedHoldMode(const FObjectInitializer& ObjectInitializer);
+
+	//~Begin UBaseMovementMode Interface
+	UE_API virtual void GenerateMove_Implementation(const FMoverSimContext& SimContext, const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const override;
+	UE_API virtual void SimulationTick_Implementation(const FSimulationTickParams& Params, FMoverTickEndData& OutputState) override;
+	//~End UBaseMovementMode Interface
+};
+
+/**
  * 双人协同移动——跟随方（B）物理耦合跟随模式：
  * 继承 UChaosFlyingMode，实时读取同 Solver 中主导方（A）的环形历史位姿并按 CAS 相对偏移与朝向平滑收敛，
  * 具备短距离防穿墙锚点钳制，完整保留与世界墙体和地面的物理碰撞。

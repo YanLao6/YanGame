@@ -121,7 +121,8 @@ public:
 		float Speed = 0.0f,
 		bool bSessionEnded = false,
 		EPairedMovementPhase Phase = EPairedMovementPhase::Active,
-		int32 ExpirationServerFrame = INDEX_NONE);
+		int32 ExpirationServerFrame = INDEX_NONE,
+		bool bStationary = false);
 
 	/** 清除指定 ServerFrame 的主导方快照，避免回滚后残留陈旧帧数据。 */
 	UE_API void ClearLeaderFrameSnapshot(int32 ServerFrame);
@@ -134,7 +135,7 @@ public:
 		FVector& OutVelocity,
 		FVector& OutDirection) const;
 
-	/** 从当前仿真实例自身环形历史缓冲读取完整快照（含贴墙状态与墙面外法线）。 */
+	/** 从当前仿真实例自身环形历史缓冲读取完整快照（含贴墙状态、墙面外法线与原地锁位标记）。 */
 	UE_API bool TryReadRecordedLeaderSnapshot(
 		uint64 SessionId,
 		int32 TargetServerFrame,
@@ -142,7 +143,8 @@ public:
 		FVector& OutVelocity,
 		FVector& OutDirection,
 		EPairedWallState& OutWallState,
-		FVector& OutWallNormal) const;
+		FVector& OutWallNormal,
+		bool* OutStationary = nullptr) const;
 
 	/**
 	 * 在物理线程按 SessionId 与 ServerFrame 查询同一 Solver 下主导方（Leader）上一完整物理帧（CurrentServerFrame - 1）的位姿。
@@ -156,7 +158,7 @@ public:
 		FVector& OutDirection,
 		bool& bOutAlreadyTickedThisFrame) const;
 
-	/** 在物理线程查询同一 Solver 下主导方上一完整物理帧的位姿及贴墙状态。 */
+	/** 在物理线程查询同一 Solver 下主导方上一完整物理帧的位姿及贴墙/锁位状态。 */
 	UE_API bool TryGetLeaderState_PhysicsThread(
 		uint64 SessionId,
 		int32 CurrentServerFrame,
@@ -168,7 +170,8 @@ public:
 		bool& bOutAlreadyTickedThisFrame,
 		float* OutSpeed = nullptr,
 		EPairedMovementPhase* OutPhase = nullptr,
-		int32* OutExpirationServerFrame = nullptr) const;
+		int32* OutExpirationServerFrame = nullptr,
+		bool* OutStationary = nullptr) const;
 
 	/** 在物理线程查询主导方是否已在上一完整物理帧（CurrentServerFrame - 1）结束本次配对会话，并返回离开前的末运动状态供跟随方同步飞出。 */
 	UE_API bool TryGetLeaderSessionEnded_PhysicsThread(
@@ -203,6 +206,7 @@ private:
 		float Speed = 0.0f;
 		int32 ExpirationServerFrame = INDEX_NONE;
 		bool bSessionEnded = false;
+		bool bStationary = false;
 	};
 
 	static constexpr int32 LeaderHistoryCapacity = 64;

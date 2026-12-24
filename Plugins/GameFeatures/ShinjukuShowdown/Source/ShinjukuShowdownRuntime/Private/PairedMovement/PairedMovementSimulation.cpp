@@ -515,7 +515,8 @@ void UPairedMovementSimulation::RecordLeaderFrameSnapshot(
 	const float Speed,
 	const bool bSessionEnded,
 	const EPairedMovementPhase Phase,
-	const int32 ExpirationServerFrame)
+	const int32 ExpirationServerFrame,
+	const bool bStationary)
 {
 	if (ServerFrame == INDEX_NONE || SessionId == 0)
 	{
@@ -536,6 +537,7 @@ void UPairedMovementSimulation::RecordLeaderFrameSnapshot(
 	Snap.Speed = Speed;
 	Snap.ExpirationServerFrame = ExpirationServerFrame;
 	Snap.bSessionEnded = bSessionEnded;
+	Snap.bStationary = bStationary;
 }
 
 void UPairedMovementSimulation::ClearLeaderFrameSnapshot(const int32 ServerFrame)
@@ -557,6 +559,7 @@ void UPairedMovementSimulation::ClearLeaderFrameSnapshot(const int32 ServerFrame
 		LeaderHistory[Slot].Speed = 0.0f;
 		LeaderHistory[Slot].ExpirationServerFrame = INDEX_NONE;
 		LeaderHistory[Slot].bSessionEnded = false;
+		LeaderHistory[Slot].bStationary = false;
 	}
 }
 
@@ -579,7 +582,8 @@ bool UPairedMovementSimulation::TryReadRecordedLeaderSnapshot(
 	FVector& OutVelocity,
 	FVector& OutDirection,
 	EPairedWallState& OutWallState,
-	FVector& OutWallNormal) const
+	FVector& OutWallNormal,
+	bool* OutStationary) const
 {
 	if (SessionId == 0 || TargetServerFrame == INDEX_NONE)
 	{
@@ -596,6 +600,10 @@ bool UPairedMovementSimulation::TryReadRecordedLeaderSnapshot(
 		OutDirection = Snap.Direction;
 		OutWallState = Snap.WallState;
 		OutWallNormal = Snap.WallNormal;
+		if (OutStationary)
+		{
+			*OutStationary = Snap.bStationary;
+		}
 		return true;
 	}
 	return false;
@@ -625,7 +633,8 @@ bool UPairedMovementSimulation::TryGetLeaderState_PhysicsThread(
 	bool& bOutAlreadyTickedThisFrame,
 	float* OutSpeed,
 	EPairedMovementPhase* OutPhase,
-	int32* OutExpirationServerFrame) const
+	int32* OutExpirationServerFrame,
+	bool* OutStationary) const
 {
 	if (SessionId == 0 || !Solver || CurrentServerFrame == INDEX_NONE)
 	{
@@ -675,6 +684,10 @@ bool UPairedMovementSimulation::TryGetLeaderState_PhysicsThread(
 			if (OutExpirationServerFrame)
 			{
 				*OutExpirationServerFrame = PrevSnap.ExpirationServerFrame;
+			}
+			if (OutStationary)
+			{
+				*OutStationary = PrevSnap.bStationary;
 			}
 			bOutAlreadyTickedThisFrame = false;
 			return true;
@@ -807,7 +820,8 @@ void UPairedMovementSimulation::DoSimulationTick(const FMoverTimeStep& TimeStep,
 				EndPaired->CurrentSpeed,
 				/*bSessionEnded=*/false,
 				EndPaired->Phase,
-				EndPaired->ExpirationServerFrame);
+				EndPaired->ExpirationServerFrame,
+				EndPaired->bLeaderStationary);
 			return;
 		}
 	}
