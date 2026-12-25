@@ -365,3 +365,5 @@
 /Plugins/YanShooterContent/Content/Weapons/Shotgun/Texture/T_Shotgun_N.uasset filter=lfs diff=lfs merge=lfs -text
 /Agents/magpie/magpie-linux-amd64 filter=lfs diff=lfs merge=lfs -text
 /Plugins/GameFeatures/ShinjukuShowdown/Content/Environment/DomainExpansion/Gojo/T_Domain_UnlimitedVoid_Sky.uasset filter=lfs diff=lfs merge=lfs -text
+/Agents/Gameplay/Exports/MalevolentShrine/SM_MalevolentShrine.fbx filter=lfs diff=lfs merge=lfs -text
+/Agents/Gameplay/Exports/MalevolentShrine/SM_MalevolentShrine.glb filter=lfs diff=lfs merge=lfs -text

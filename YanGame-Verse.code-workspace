@@ -1,0 +1,31 @@
+{
+    "folders": [
+        {
+            "name": "vproject (read-only)",
+            "path": "E:/UnrealEngine/Projecties/YanGame/Saved/VerseProject/YanGame/vproject"
+        },
+        {
+            "name": "Built-in Digests",
+            "path": "E:/UnrealEngine/Projecties/YanGame/Saved/VerseProject/YanGame/Digests/BuiltIn"
+        }
+    ],
+    "settings": {
+        "files.exclude": {
+            "**/*.uasset": true,
+            "**/*.umap": true,
+            "**/*.png": true,
+            "**/*.jpg": true,
+            "**/*.tga": true,
+            "_INT": true,
+            "**/*.vproject": true,
+            "**/*.digest.verse.map": true,
+            "__ExternalActors__": true,
+            "__ExternalObjects__": true,
+            "Collections": true,
+            "Developers": true
+        },
+        "files.autoSave": "onWindowChange",
+        "editor.bracketPairColorization.enabled": false,
+        "editor.acceptSuggestionOnEnter": "off"
+    }
+}
