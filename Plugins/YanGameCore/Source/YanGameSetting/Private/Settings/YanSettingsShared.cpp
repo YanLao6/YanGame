@@ -6,6 +6,7 @@
 #include "Engine/LocalPlayer.h"
 #include "Internationalization/Culture.h"
 #include "Misc/App.h"
+#include "Misc/ConfigCacheIni.h"
 #include "SubtitleDisplaySubsystem.h"
 #include "UserSettings/EnhancedInputUserSettings.h"
 

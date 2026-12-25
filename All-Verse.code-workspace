@@ -9,6 +9,10 @@
 			"path": "E:\\UnrealEngine6\\Engine\\Plugins\\Cadence\\CadenceSceneGraphTests\\Source\\CadenceSceneGraphTests\\Verse"
 		},
 		{
+			"name": "Engine/VerseNative",
+			"path": "E:\\UnrealEngine6\\Engine\\Source\\Runtime\\Solaris\\VerseNative\\Verse"
+		},
+		{
 			"name": "EntityFramework/ActorEntity",
 			"path": "E:\\UnrealEngine6\\Engine\\Plugins\\EntityFramework\\Source\\ActorEntity\\Verse"
 		},
@@ -23,6 +27,10 @@
 		{
 			"name": "EntityFramework/Entity",
 			"path": "E:\\UnrealEngine6\\Engine\\Plugins\\EntityFramework\\Source\\Entity\\Verse"
+		},
+		{
+			"name": "EntityFramework/EntityDataLayers",
+			"path": "E:\\UnrealEngine6\\Engine\\Plugins\\EntityFramework\\Source\\EntityDataLayers\\Verse"
 		},
 		{
 			"name": "EntityFramework/EntityLevel",
@@ -105,12 +113,12 @@
 			"path": "E:\\UnrealEngine6\\Engine\\Plugins\\Tests\\ModularTestVerseTests\\Source\\ModularTestVerseTests\\Verse"
 		},
 		{
-			"name": "Solaris/VerseNative",
-			"path": "E:\\UnrealEngine6\\Engine\\Plugins\\Solaris\\Source\\VerseNative\\Verse"
-		},
-		{
 			"name": "Solaris/VersePredicts",
 			"path": "E:\\UnrealEngine6\\Engine\\Plugins\\Solaris\\Source\\VersePredicts\\Verse"
+		},
+		{
+			"name": "StreamingFiltersTests",
+			"path": "E:\\UnrealEngine6\\Engine\\Plugins\\Tests\\StreamingFiltersTests\\Content"
 		},
 		{
 			"name": "UnrealEngineExperimental/UnrealEngineExperimental",
@@ -123,6 +131,10 @@
 		{
 			"name": "VerseAwareness/VerseAwareness",
 			"path": "E:\\UnrealEngine6\\Engine\\Plugins\\AI\\VerseAwareness\\Source\\VerseAwareness\\Verse"
+		},
+		{
+			"name": "VerseBlackboard/VerseBlackboard",
+			"path": "E:\\UnrealEngine6\\Engine\\Plugins\\AI\\VerseBlackboard\\Source\\VerseBlackboard\\Verse"
 		},
 		{
 			"name": "VerseColors/VerseColors",
@@ -181,6 +193,10 @@
 			"path": "E:\\UnrealEngine6\\Engine\\Plugins\\Verse\\VersePrint\\Source\\VersePrint\\Verse"
 		},
 		{
+			"name": "VerseReflectionTypes/VerseReflectionTypes",
+			"path": "E:\\UnrealEngine6\\Engine\\Plugins\\Verse\\VerseReflectionTypes\\Source\\VerseReflectionTypes\\Verse"
+		},
+		{
 			"name": "VerseRestricted/VerseRestricted",
 			"path": "E:\\UnrealEngine6\\Engine\\Plugins\\Verse\\VerseRestricted\\Source\\VerseRestricted\\Verse"
 		},
@@ -211,6 +227,10 @@
 		{
 			"name": "VerseTelemetry/VerseTelemetry",
 			"path": "E:\\UnrealEngine6\\Engine\\Plugins\\Verse\\VerseTelemetry\\Source\\VerseTelemetry\\Verse"
+		},
+		{
+			"name": "VerseTestScript/VerseTestScriptCore",
+			"path": "E:\\UnrealEngine6\\Engine\\Plugins\\Tests\\VerseTestScript\\Source\\VerseTestScriptCore\\Verse"
 		},
 		{
 			"name": "VerseTimer/VerseTimer",

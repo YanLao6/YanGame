@@ -1,6 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PocketCapture.h"
+#include "ShowFlags/DebugShowFlags.h"
+#include "ShowFlags/LightingShowFlags.h"
+#include "ShowFlags/EditorShowFlags.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 
 #include "Camera/CameraComponent.h"
 #include "Camera/CameraTypes.h"
@@ -211,35 +215,35 @@ bool UPocketCapture::CaptureScene(UTextureRenderTarget2D* InRenderTarget, const 
 				CaptureComponent->PostProcessSettings = Camera->PostProcessSettings;
 				CaptureComponent->SetCameraView(CaptureView);
 
-				CaptureComponent->ShowFlags.SetDepthOfField(false);
-				CaptureComponent->ShowFlags.SetMotionBlur(false);
-				CaptureComponent->ShowFlags.SetScreenPercentage(false);
-				CaptureComponent->ShowFlags.SetScreenSpaceReflections(false);
-				CaptureComponent->ShowFlags.SetDistanceFieldAO(false);
+				CaptureComponent->ShowFlags.AsMutable<FPostProcessShowFlags>().SetDepthOfField(false);
+				CaptureComponent->ShowFlags.AsMutable<FPostProcessShowFlags>().SetMotionBlur(false);
+				CaptureComponent->ShowFlags.AsMutable<FPostProcessShowFlags>().SetScreenPercentage(false);
+				CaptureComponent->ShowFlags.AsMutable<FLightingShowFlags>().SetScreenSpaceReflections(false);
+				CaptureComponent->ShowFlags.AsMutable<FLightingShowFlags>().SetDistanceFieldAO(false);
 
-				CaptureComponent->ShowFlags.SetLensFlares(false);
-				CaptureComponent->ShowFlags.SetOnScreenDebug(false);
+				CaptureComponent->ShowFlags.AsMutable<FPostProcessShowFlags>().SetLensFlares(false);
+				CaptureComponent->ShowFlags.AsMutable<FDebugShowFlags>().SetOnScreenDebug(false);
 				//CaptureComponent->ShowFlags.SetEyeAdaptation(false);
-				CaptureComponent->ShowFlags.SetColorGrading(false);
-				CaptureComponent->ShowFlags.SetCameraImperfections(false);
-				CaptureComponent->ShowFlags.SetVignette(false);
-				CaptureComponent->ShowFlags.SetGrain(false);
-				CaptureComponent->ShowFlags.SetSeparateTranslucency(false);
-				CaptureComponent->ShowFlags.SetScreenPercentage(false);
-				CaptureComponent->ShowFlags.SetScreenSpaceReflections(false);
-				CaptureComponent->ShowFlags.SetTemporalAA(false);
+				CaptureComponent->ShowFlags.AsMutable<FPostProcessShowFlags>().SetColorGrading(false);
+				CaptureComponent->ShowFlags.AsMutable<FPostProcessShowFlags>().SetCameraImperfections(false);
+				CaptureComponent->ShowFlags.AsMutable<FPostProcessShowFlags>().SetVignette(false);
+				CaptureComponent->ShowFlags.AsMutable<FPostProcessShowFlags>().SetGrain(false);
+				CaptureComponent->ShowFlags.AsMutable<FPostProcessShowFlags>().SetSeparateTranslucency(false);
+				CaptureComponent->ShowFlags.AsMutable<FPostProcessShowFlags>().SetScreenPercentage(false);
+				CaptureComponent->ShowFlags.AsMutable<FLightingShowFlags>().SetScreenSpaceReflections(false);
+				CaptureComponent->ShowFlags.AsMutable<FPostProcessShowFlags>().SetTemporalAA(false);
 				// might cause reallocation if we render rarely to it - for now off
-				CaptureComponent->ShowFlags.SetAmbientOcclusion(false);
+				CaptureComponent->ShowFlags.AsMutable<FLightingShowFlags>().SetAmbientOcclusion(false);
 				// Requires resources in the FScene, which get reallocated for every temporary scene if enabled
-				CaptureComponent->ShowFlags.SetIndirectLightingCache(false);
-				CaptureComponent->ShowFlags.SetLightShafts(false);
-				CaptureComponent->ShowFlags.SetPostProcessMaterial(false);
-				CaptureComponent->ShowFlags.SetHighResScreenshotMask(false);
-				CaptureComponent->ShowFlags.SetHMDDistortion(false);
-				CaptureComponent->ShowFlags.SetStereoRendering(false);
-				CaptureComponent->ShowFlags.SetVolumetricFog(false);
-				CaptureComponent->ShowFlags.SetVolumetricLightmap(false);
-				CaptureComponent->ShowFlags.SetSkyLighting(false);
+				CaptureComponent->ShowFlags.AsMutable<FLightingShowFlags>().SetIndirectLightingCache(false);
+				CaptureComponent->ShowFlags.AsMutable<FLightingShowFlags>().SetLightShafts(false);
+				CaptureComponent->ShowFlags.AsMutable<FPostProcessShowFlags>().SetPostProcessMaterial(false);
+				CaptureComponent->ShowFlags.AsMutable<FEditorShowFlags>().SetHighResScreenshotMask(false);
+				CaptureComponent->ShowFlags.AsMutable<FPostProcessShowFlags>().SetHMDDistortion(false);
+				CaptureComponent->ShowFlags.AsMutable<FPostProcessShowFlags>().SetStereoRendering(false);
+				CaptureComponent->ShowFlags.AsMutable<FLightingShowFlags>().SetVolumetricFog(false);
+				CaptureComponent->ShowFlags.AsMutable<FLightingShowFlags>().SetVolumetricLightmap(false);
+				CaptureComponent->ShowFlags.AsMutable<FLightingShowFlags>().SetSkyLighting(false);
 
 				CaptureComponent->CaptureSource = InCaptureSource;
 				CaptureComponent->ProfilingEventName = TEXT("Pocket Capture");

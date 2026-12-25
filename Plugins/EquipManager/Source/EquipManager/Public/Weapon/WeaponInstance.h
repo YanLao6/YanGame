@@ -5,10 +5,12 @@
 #include "CoreMinimal.h"
 #include "Cosmetics/ModularCosmeticAnimationTypes.h"
 #include "Equipment/EquipmentInstance.h"
+#include "GameFramework/InputDevicePropertyHandle.h"
 #include "WeaponInstance.generated.h"
 
 #define UE_API EQUIPMANAGER_API
 
+class UInputDeviceProperty;
 class USkeletalMeshComponent;
 
 /**

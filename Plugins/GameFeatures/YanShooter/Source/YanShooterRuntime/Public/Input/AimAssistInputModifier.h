@@ -9,6 +9,7 @@
 #include "WorldCollision.h"
 #include "Input/YanInputModifiers.h"
 #include "DrawDebugHelpers.h"
+#include "Debug/DebugDrawerHandle.h"
 #include "AimAssistInputModifier.generated.h"
 
 class APlayerController;
@@ -392,6 +393,6 @@ protected:
 	bool bRegisteredDebug = false;
 
 	void AimAssistDebugDraw(class UCanvas* Canvas, APlayerController* PC);
-	FDelegateHandle DebugDrawHandle;
+	FDebugDrawerHandle DebugDrawHandle;
 #endif
 };

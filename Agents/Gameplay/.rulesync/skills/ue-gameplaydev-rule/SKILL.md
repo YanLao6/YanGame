@@ -142,3 +142,10 @@ Unreal Engine MCP
 
 - 修改工程内受 Perforce 管控的只读文件（包括 `.rulesync/skills/` 下已有 skill、`rulesync.jsonc` 等）遇到 `Access is denied` 时，先执行 Perforce checkout（`edit`）再写入。
 - 在 PowerShell 中**禁止**直接调用无扩展名的 `p4`：`C:\WINDOWS\system32\p4` 存在 0 字节占位文件会遮蔽真正的 `p4.exe` 并导致命令长时间挂起；必须显式调用 `p4.exe`（如 `& "E:\APP\WorkSpace\Perforce\p4.exe"` 或 `p4.exe`）。
+- 为项目重新生成工程文件（`GenerateProjectFiles.bat`）前，需先在 Perforce 中签出只读的 `YanGame.slnx`、`Automation_YanGame.slnx` 与 `All-Verse.code-workspace`，否则 UBT 写文件会触发 `UnauthorizedAccessException`。
+- 编辑 Perforce 中文件类型为 `unicode` 的源码（Windows 客户端默认为 CRLF）后，检查 `p4.exe diff -du`，若编辑工具写入了 LF 需还原为 CRLF 以避免整文件行尾 diff。
+
+## UE6 引擎更新注意事项
+
+- 同步 UE6 二进制依赖（`GitDependencies.exe`）前，若 `E:\UnrealEngine6\Engine\Plugins\Experimental\ModelContextProtocol\Extras\Proxy\Bin\Win64\unreal_mcp_proxy.exe` 正在运行且哈希有变化，可先将其同盘移动至 `E:\UnrealEngine6\Engine\Saved\unreal_mcp_proxy.exe.old`（不中断当前运行进程）再执行同步，避免文件占用失败。
+- 更新 UE6 后若 `YanGameMover` 报 `ULayeredMoveLogic` 构造/析构 `LNK2019`，检查 `E:\UnrealEngine6\Engine\Plugins\Experimental\Mover\Source\Mover\Public\LayeredMoveBase.h` 是否仍未导出类符号；需要为 `class MOVER_API ULayeredMoveLogic` 添加类导出并移除类内成员上重复的 `UE_API` 宏。

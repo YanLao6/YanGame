@@ -8,6 +8,7 @@
 #include "DataRegistryTypes.h"
 #include "Engine/AssetManager.h"
 #include "Engine/StreamableManager.h"
+#include "Engine/Texture2D.h"
 #include "Inventory/InventoryItemInstance.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(EquipmentDisplaySubsystem)
