@@ -329,7 +329,9 @@ bool UDomainExpansionComponent::RegisterPreparation(APawn* Pawn, FGameplayTag He
 		    && OtherASC->HasMatchingGameplayTag(Other.HeroTag)
 		    && FVector::DistSquared(Pawn->GetActorLocation(), Other.Pawn->GetActorLocation()) <= FMath::Square(MatchDistance))
 		{
+			ReleasePreparationPresentation(Preparations[Index], true);
 			Preparations.RemoveAt(Index);
+			RefreshComponentTickInterval();
 			Reserved.Add(Pawn);
 			Reserved.Add(Other.Pawn);
 			APawn*     Gojo       = HeroTag == DomainGameplayTags::PreDomainExpansion_Gojo ? Pawn : Other.Pawn.Get();
@@ -361,11 +363,14 @@ void UDomainExpansionComponent::FinishPreparation(APawn* Pawn, bool bCancelled)
 	{
 		return;
 	}
-	const FDomainPreparation Preparation = Preparations[Index];
+	FDomainPreparation Preparation = MoveTemp(Preparations[Index]);
 	Preparations.RemoveAt(Index);
 	if (bCancelled || !IsValid(Pawn) || !IsAlive(Pawn) || GetSessionId(Pawn) != 0)
 	{
-		UE_LOGF(LogDomainExpansion, Verbose, "FinishPreparation aborted: Pawn=%ls Cancelled=%d", *GetNameSafe(Pawn), bCancelled ? 1 : 0);
+		ReleasePreparationPresentation(Preparation, true);
+		RefreshComponentTickInterval();
+		UE_LOGF(LogDomainExpansion, Warning, "FinishPreparation aborted: Pawn=%ls Cancelled=%d Valid=%d Alive=%d SessionId=%d",
+			*GetNameSafe(Pawn), bCancelled ? 1 : 0, IsValid(Pawn) ? 1 : 0, IsAlive(Pawn) ? 1 : 0, GetSessionId(Pawn));
 		return;
 	}
 
@@ -416,9 +421,28 @@ void UDomainExpansionComponent::FinishPreparation(APawn* Pawn, bool bCancelled)
 	}
 
 	APawn* ChosenTarget = ClosestPlayerTarget ? ClosestPlayerTarget : ClosestAITarget;
+	const bool bWillTriggerExpansion = (ChosenTarget != nullptr) || bAllowSoloExpansion;
+	if (bWillTriggerExpansion && Preparation.Presentation.bHandOffCloseupToOpenVFX && !Preparation.ActiveCloseupHandles.IsEmpty())
+	{
+		TArray<FDomainActiveCloseupHandle>& HandOffList = PendingHandOffCloseups.FindOrAdd(Pawn);
+		ReleaseCloseupHandles(HandOffList);
+		HandOffList = MoveTemp(Preparation.ActiveCloseupHandles);
+	}
+	else
+	{
+		ReleasePreparationPresentation(Preparation, /*bStopVoice=*/!bWillTriggerExpansion);
+	}
+
 	if (ChosenTarget)
 	{
-		Preparations.RemoveAll([ChosenTarget](const FDomainPreparation& Item) { return Item.Pawn == ChosenTarget; });
+		for (int32 PrepIdx = Preparations.Num() - 1; PrepIdx >= 0; --PrepIdx)
+		{
+			if (Preparations[PrepIdx].Pawn == ChosenTarget)
+			{
+				ReleasePreparationPresentation(Preparations[PrepIdx], true);
+				Preparations.RemoveAt(PrepIdx);
+			}
+		}
 		UE_LOGF(LogDomainExpansion, Log, "FinishPreparation triggering single domain: Caster=%ls Target=%ls",
 			*GetNameSafe(Pawn), *GetNameSafe(ChosenTarget));
 		Trigger(Pawn, Preparation.ExpansionAbility, Pawn, ChosenTarget);
@@ -433,6 +457,14 @@ void UDomainExpansionComponent::FinishPreparation(APawn* Pawn, bool bCancelled)
 		UE_LOGF(LogDomainExpansion, Log, "FinishPreparation found no valid hostile target within %.1f cm for %ls",
 			MatchDistance, *GetNameSafe(Pawn));
 	}
+
+	// 若领域能力未能成功接管待交接的特写句柄，立即释放以防镜头残留
+	if (TArray<FDomainActiveCloseupHandle>* Unconsumed = PendingHandOffCloseups.Find(Pawn))
+	{
+		ReleaseCloseupHandles(*Unconsumed);
+		PendingHandOffCloseups.Remove(Pawn);
+	}
+	RefreshComponentTickInterval();
 }
 
 int32 UDomainExpansionComponent::BeginDomain(APawn* Self, APawn* Target, const FDomainExpansionSettings& Settings)
@@ -530,7 +562,9 @@ int32 UDomainExpansionComponent::BeginDomain(APawn* Self, APawn* Target, const F
 	{
 		UDomainExpansionClientComponent::GetOrCreate(TargetPC)->ClientTransitionLock(true);
 	}
-	const bool bPlayedOpenStage = TriggerTransitionStage(ActiveSession, EDomainTransitionStage::Open, GetWorld()->GetTimeSeconds());
+	const double Now              = GetWorld()->GetTimeSeconds();
+	const bool   bPlayedOpenStage = TriggerTransitionStage(ActiveSession, EDomainTransitionStage::Open, Now);
+	AttachHandOffCloseupToSession(ActiveSession, Now, bPlayedOpenStage);
 	if (!bPlayedOpenStage && ActiveSession.Level)
 	{
 		PlayTransitionFadeForParticipants(ActiveSession, true);
@@ -1251,6 +1285,7 @@ void UDomainExpansionComponent::StartReturn(FDomainExpansionSession& Session)
 	}
 
 	// 按离开领域前双方在独立内景中的当前站位与朝向逆向映射主世界安全落点
+	ReleaseSessionOpenCloseup(Session);
 	UpdateDynamicReturnTransformsFromInterior(Session);
 
 	const double Now                   = GetWorld()->GetTimeSeconds();
@@ -1353,17 +1388,39 @@ void UDomainExpansionComponent::TickComponent(float DeltaTime, ELevelTick TickTy
 	{
 		return;
 	}
-	Preparations.RemoveAll([](const FDomainPreparation& Item) { return !IsValid(Item.Pawn); });
+	const double Now = GetWorld()->GetTimeSeconds();
+	bool         bPreparationListChanged = false;
+	for (int32 PrepIdx = Preparations.Num() - 1; PrepIdx >= 0; --PrepIdx)
+	{
+		FDomainPreparation& Prep = Preparations[PrepIdx];
+		if (!IsValid(Prep.Pawn) || !IsAlive(Prep.Pawn))
+		{
+			ReleasePreparationPresentation(Prep, true);
+			Preparations.RemoveAt(PrepIdx);
+			bPreparationListChanged = true;
+			continue;
+		}
+		TickPreparationPresentation(Prep, Now);
+	}
+	if (bPreparationListChanged)
+	{
+		RefreshComponentTickInterval();
+	}
+
 	if (!Sessions.IsEmpty())
 	{
 		InstallEffectGuards();
 	}
 
-	const double  Now = GetWorld()->GetTimeSeconds();
 	TArray<int32> Finished;
 
 	for (FDomainExpansionSession& Session : Sessions)
 	{
+		if (Session.bHasOpenCloseupHold && Now >= Session.OpenCloseupEndTime)
+		{
+			ReleaseSessionOpenCloseup(Session);
+			RefreshComponentTickInterval();
+		}
 		const bool bSelfInvalid   = !IsValid(Session.Self) || !Session.Self->GetController() || !IsAlive(Session.Self);
 		const bool bTargetInvalid = Session.bHasInitialTarget
 		                            && (!IsValid(Session.Target) || !IsAlive(Session.Target));
@@ -1690,7 +1747,12 @@ void UDomainExpansionComponent::DestroyComponent(bool bPromoteChildren)
 		{
 			bDestroyAfterReturn       = true;
 			bPromoteChildrenOnDestroy = bPromoteChildren;
+			for (FDomainPreparation& Prep : Preparations)
+			{
+				ReleasePreparationPresentation(Prep, true);
+			}
 			Preparations.Reset();
+			ClearAllPendingHandOffCloseups();
 			Reserved.Reset();
 			// GameFeature 可在返回完成前重新激活，释放原组件名以免新实例回收此对象。
 			Rename(*MakeUniqueObjectName(GetOwner(), GetClass(), TEXT("DomainReturning")).ToString(),
@@ -1709,6 +1771,13 @@ void UDomainExpansionComponent::DestroyComponent(bool bPromoteChildren)
 
 void UDomainExpansionComponent::EndPlay(const EEndPlayReason::Type Reason)
 {
+	for (FDomainPreparation& Prep : Preparations)
+	{
+		ReleasePreparationPresentation(Prep, true);
+	}
+	Preparations.Reset();
+	ClearAllPendingHandOffCloseups();
+
 	for (auto& Pair : EffectGuards)
 	{
 		if (UAbilitySystemComponent* ASC = Pair.Key.Get())
@@ -1718,6 +1787,7 @@ void UDomainExpansionComponent::EndPlay(const EEndPlayReason::Type Reason)
 	}
 	for (FDomainExpansionSession& Session : Sessions)
 	{
+		ReleaseSessionOpenCloseup(Session);
 		RemoveAttributeListeners(Session);
 		ClearSureHitImmobilize(Session);
 		ClearOpenDomainTargets(Session);

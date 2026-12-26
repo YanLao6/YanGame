@@ -7,8 +7,10 @@
 
 #define UE_API SHINJUKUSHOWDOWNRUNTIME_API
 
+class UAudioComponent;
 class UDomainShadowFilterCameraModifier;
 class UNiagaraComponent;
+class USoundBase;
 
 /** PlayerController 拥有的客户端加载确认与本地演出同步通道，不接受客户端指定目标地图或位置。 */
 UCLASS(MinimalAPI)
@@ -48,6 +50,14 @@ public:
 	UFUNCTION(Client, Reliable)
 	UE_API void ClientStopShadowFilter(bool bImmediate = false);
 
+	/** 在本地播放领域前摇原声台词（非 UI 2D 单次播放，取消或打断时可即时止音）。 */
+	UFUNCTION(Client, Reliable)
+	UE_API void ClientPlayPreparationVoice(USoundBase* VoiceSound, float VolumeMultiplier = 1.0f);
+
+	/** 停止当前正在播放的领域前摇原声台词。 */
+	UFUNCTION(Client, Reliable)
+	UE_API void ClientStopPreparationVoice();
+
 	/** 无量空处必中压制期间锁定或恢复目标玩家的移动与视角输入。 */
 	UFUNCTION(Client, Reliable)
 	UE_API void ClientSetOverloadLock(bool bLocked);
@@ -57,6 +67,18 @@ public:
 
 	/** 返回已生成的阶段粒子触发总次数（便于测试校验延迟触发时机）。 */
 	int32 GetSpawnedTransitionVFXCount() const { return SpawnedTransitionVFXCount; }
+
+	/** 返回已触发的阶段单次音效播放总次数（便于测试校验同步触发与防重复播放）。 */
+	int32 GetSpawnedTransitionSoundCount() const { return SpawnedTransitionSoundCount; }
+
+	/** 返回最近一次触发的阶段音效资产。 */
+	USoundBase* GetLastPlayedTransitionSound() const { return LastPlayedTransitionSound.Get(); }
+
+	/** 返回已播放的前摇台词总次数（便于测试校验同步播放与止音）。 */
+	int32 GetPlayedPreparationVoiceCount() const { return PlayedPreparationVoiceCount; }
+
+	/** 返回当前前摇台词是否处于活跃播放状态。 */
+	bool IsPreparationVoiceActive() const { return bPreparationVoiceActive; }
 
 	/** 返回最近一次触发的粒子生成位姿。 */
 	FTransform GetLastSpawnedTransitionVFXTransform() const { return LastSpawnedTransitionVFXTransform; }
@@ -92,9 +114,15 @@ private:
 	TArray<FDomainPendingTransitionVFX> PendingTransitionVFX;
 
 	TArray<TWeakObjectPtr<UNiagaraComponent>> ActiveTransitionVFX;
+	TArray<TWeakObjectPtr<UAudioComponent>> ActiveTransitionAudio;
+	TWeakObjectPtr<UAudioComponent> ActivePreparationVoice;
 	TWeakObjectPtr<UDomainShadowFilterCameraModifier> ShadowFilterModifier;
+	TWeakObjectPtr<USoundBase> LastPlayedTransitionSound;
 	FTransform LastSpawnedTransitionVFXTransform = FTransform::Identity;
 	int32 SpawnedTransitionVFXCount = 0;
+	int32 SpawnedTransitionSoundCount = 0;
+	int32 PlayedPreparationVoiceCount = 0;
+	bool bPreparationVoiceActive = false;
 	bool bTransitionLocked = false;
 	bool bOverloadLocked = false;
 };

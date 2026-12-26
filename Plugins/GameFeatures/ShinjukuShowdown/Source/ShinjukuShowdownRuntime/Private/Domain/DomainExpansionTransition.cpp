@@ -1,5 +1,9 @@
 #include "Domain/DomainExpansionComponent.h"
 
+#include "AbilitySystemBlueprintLibrary.h"
+#include "AbilitySystemComponent.h"
+#include "AttributeSets/YanHealthSet.h"
+#include "Camera/CameraStateComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Domain/DomainEntryPoint.h"
 #include "Domain/DomainExpansionClientComponent.h"
@@ -8,8 +12,10 @@
 #include "Engine/Level.h"
 #include "Engine/LevelStreamingDynamic.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
+#include "ModularTeamSubsystem.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogDomainTransition, Log, All);
 
@@ -499,14 +505,261 @@ bool UDomainExpansionComponent::TryTriggerPostReturnClosePresentation(FDomainExp
 	return true;
 }
 
+void UDomainExpansionComponent::StartPreparationPresentation(APawn* Pawn, const FDomainPreparationPresentationConfig& Presentation)
+{
+	if (!GetOwner() || !GetOwner()->HasAuthority() || !IsValid(Pawn))
+	{
+		return;
+	}
+
+	FDomainPreparation* FoundPrep = Preparations.FindByPredicate([Pawn](const FDomainPreparation& Item) { return Item.Pawn == Pawn; });
+	if (!FoundPrep)
+	{
+		return;
+	}
+
+	ReleasePreparationPresentation(*FoundPrep, true);
+	FoundPrep->Presentation            = Presentation;
+	FoundPrep->StartTime               = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
+	FoundPrep->ActiveCloseupStageIndex = INDEX_NONE;
+	FoundPrep->Presentation.CloseupStages.StableSort([](const FDomainPreparationCloseupStage& A, const FDomainPreparationCloseupStage& B)
+	{
+		return A.StartTimeSeconds < B.StartTimeSeconds;
+	});
+
+	// 收集施术者本人及（可选）领域范围内敌方目标，共享同一锚定施术者的正面特写与前摇台词
+	FoundPrep->CloseupParticipants.Add(Pawn);
+	if (APlayerController* CasterPC = Cast<APlayerController>(Pawn->GetController()))
+	{
+		FoundPrep->VoiceRecipients.AddUnique(CasterPC);
+	}
+
+	UWorld* World = GetWorld();
+	if (Presentation.bApplyToNearbyTargets && World)
+	{
+		const double          MaxDistSq = FMath::Square(static_cast<double>(MatchDistance));
+		UModularTeamSubsystem* Teams    = World->GetSubsystem<UModularTeamSubsystem>();
+		for (TActorIterator<APawn> It(World); It; ++It)
+		{
+			APawn* Candidate = *It;
+			if (!IsValid(Candidate) || Candidate == Pawn || GetSessionId(Candidate) != 0 || Reserved.Contains(Candidate))
+			{
+				continue;
+			}
+			if (FVector::DistSquared(Pawn->GetActorLocation(), Candidate->GetActorLocation()) > MaxDistSq)
+			{
+				continue;
+			}
+			UAbilitySystemComponent* CandidateASC = UAbilitySystemBlueprintLibrary::GetAbilitySystemComponent(Candidate);
+			if (!CandidateASC || (CandidateASC->HasAttributeSetForAttribute(UYanHealthSet::GetHealthAttribute())
+			                      && CandidateASC->GetNumericAttribute(UYanHealthSet::GetHealthAttribute()) <= 0.0f))
+			{
+				continue;
+			}
+			if (Teams && !Teams->CanCauseDamage(Pawn, Candidate))
+			{
+				continue;
+			}
+			FoundPrep->CloseupParticipants.AddUnique(Candidate);
+			if (APlayerController* TargetPC = Cast<APlayerController>(Candidate->GetController()))
+			{
+				FoundPrep->VoiceRecipients.AddUnique(TargetPC);
+			}
+		}
+	}
+
+	if (Presentation.VoiceSound)
+	{
+		for (const TWeakObjectPtr<APlayerController>& WeakPC : FoundPrep->VoiceRecipients)
+		{
+			if (APlayerController* RecipientPC = WeakPC.Get())
+			{
+				UDomainExpansionClientComponent::GetOrCreate(RecipientPC)->ClientPlayPreparationVoice(
+					Presentation.VoiceSound, Presentation.VoiceVolumeMultiplier);
+			}
+		}
+	}
+
+	TickPreparationPresentation(*FoundPrep, FoundPrep->StartTime);
+	RefreshComponentTickInterval();
+
+	UE_LOGF(LogDomainTransition, Log, "StartPreparationPresentation: Caster=%ls Stages=%d Participants=%d Voice=%ls",
+		*GetNameSafe(Pawn), FoundPrep->Presentation.CloseupStages.Num(), FoundPrep->CloseupParticipants.Num(),
+		*GetNameSafe(Presentation.VoiceSound));
+}
+
+void UDomainExpansionComponent::TickPreparationPresentation(FDomainPreparation& Preparation, double Now)
+{
+	if (Preparation.Presentation.CloseupStages.IsEmpty())
+	{
+		return;
+	}
+
+	const float ElapsedSeconds = static_cast<float>(FMath::Max(0.0, Now - Preparation.StartTime));
+	int32       DesiredStage   = INDEX_NONE;
+	for (int32 Index = 0; Index < Preparation.Presentation.CloseupStages.Num(); ++Index)
+	{
+		const FDomainPreparationCloseupStage& Stage = Preparation.Presentation.CloseupStages[Index];
+		if (Stage.ShotTag.IsValid() && ElapsedSeconds + KINDA_SMALL_NUMBER >= Stage.StartTimeSeconds)
+		{
+			DesiredStage = Index;
+		}
+	}
+
+	if (DesiredStage != INDEX_NONE && DesiredStage != Preparation.ActiveCloseupStageIndex)
+	{
+		ApplyPreparationCloseupStage(Preparation, DesiredStage);
+	}
+}
+
+void UDomainExpansionComponent::ApplyPreparationCloseupStage(FDomainPreparation& Preparation, int32 StageIndex)
+{
+	if (!Preparation.Presentation.CloseupStages.IsValidIndex(StageIndex) || !IsValid(Preparation.Pawn))
+	{
+		return;
+	}
+
+	const FDomainPreparationCloseupStage& Stage = Preparation.Presentation.CloseupStages[StageIndex];
+	if (!Stage.ShotTag.IsValid())
+	{
+		return;
+	}
+
+	// 先推入高优先级新阶段特写，再弹出旧阶段句柄，确保阶段切换零闪烁硬切
+	TArray<FDomainActiveCloseupHandle> OldHandles = MoveTemp(Preparation.ActiveCloseupHandles);
+	Preparation.ActiveCloseupHandles.Reset();
+
+	for (const TWeakObjectPtr<APawn>& WeakParticipant : Preparation.CloseupParticipants)
+	{
+		APawn* Participant = WeakParticipant.Get();
+		if (!IsValid(Participant))
+		{
+			continue;
+		}
+		if (UCameraStateComponent* CameraState = UCameraStateComponent::FindCameraStateComponent(Participant))
+		{
+			FCameraShotRequest Request;
+			Request.ShotTag          = Stage.ShotTag;
+			Request.AnchorActor      = Preparation.Pawn;
+			Request.LayerOverride    = ECameraShotLayer::Main;
+			Request.bOverrideLayer   = true;
+			Request.PriorityOverride = Stage.PriorityOverride;
+			Request.bLocalOnly       = false;
+			Request.SourceObject     = this;
+
+			const FCameraShotHandle NewHandle = CameraState->PushCameraShot(Request);
+			if (NewHandle.IsValid())
+			{
+				FDomainActiveCloseupHandle& Record = Preparation.ActiveCloseupHandles.AddDefaulted_GetRef();
+				Record.Pawn                        = Participant;
+				Record.ShotHandle                  = NewHandle;
+				Record.ShotTag                     = Stage.ShotTag;
+			}
+		}
+	}
+
+	ReleaseCloseupHandles(OldHandles);
+	Preparation.ActiveCloseupStageIndex = StageIndex;
+
+	UE_LOGF(LogDomainTransition, Log, "Preparation closeup switched: Caster=%ls Stage=%d Tag=%ls ActiveHandles=%d",
+		*GetNameSafe(Preparation.Pawn), StageIndex, *Stage.ShotTag.ToString(), Preparation.ActiveCloseupHandles.Num());
+}
+
+void UDomainExpansionComponent::ReleasePreparationPresentation(FDomainPreparation& Preparation, bool bStopVoice)
+{
+	ReleaseCloseupHandles(Preparation.ActiveCloseupHandles);
+	Preparation.ActiveCloseupStageIndex = INDEX_NONE;
+
+	if (bStopVoice)
+	{
+		for (const TWeakObjectPtr<APlayerController>& WeakPC : Preparation.VoiceRecipients)
+		{
+			if (APlayerController* RecipientPC = WeakPC.Get())
+			{
+				UDomainExpansionClientComponent::GetOrCreate(RecipientPC)->ClientStopPreparationVoice();
+			}
+		}
+	}
+	Preparation.VoiceRecipients.Reset();
+	Preparation.CloseupParticipants.Reset();
+}
+
+void UDomainExpansionComponent::ReleaseCloseupHandles(TArray<FDomainActiveCloseupHandle>& Handles)
+{
+	for (const FDomainActiveCloseupHandle& Record : Handles)
+	{
+		if (APawn* Participant = Record.Pawn.Get())
+		{
+			if (UCameraStateComponent* CameraState = UCameraStateComponent::FindCameraStateComponent(Participant))
+			{
+				CameraState->PopCameraShot(Record.ShotHandle);
+			}
+		}
+	}
+	Handles.Reset();
+}
+
+void UDomainExpansionComponent::AttachHandOffCloseupToSession(FDomainExpansionSession& Session, double Now, bool bPlayedOpenStage)
+{
+	TArray<FDomainActiveCloseupHandle> HandedOff;
+	if (!IsValid(Session.Self) || !PendingHandOffCloseups.RemoveAndCopyValue(Session.Self, HandedOff) || HandedOff.IsEmpty())
+	{
+		return;
+	}
+
+	Session.ActiveOpenCloseupHandles = MoveTemp(HandedOff);
+	const float DelaySeconds         = bPlayedOpenStage
+		                                   ? FMath::Max(Session.Settings.Rules.OpenPresentation.ParticleDelaySeconds, 0.0f)
+		                                   : 0.0f;
+	if (!bPlayedOpenStage || DelaySeconds <= KINDA_SMALL_NUMBER)
+	{
+		ReleaseSessionOpenCloseup(Session);
+		return;
+	}
+
+	Session.OpenCloseupEndTime  = Now + static_cast<double>(DelaySeconds);
+	Session.bHasOpenCloseupHold = true;
+	RefreshComponentTickInterval();
+
+	UE_LOGF(LogDomainTransition, Log, "Session %d inherited %d open closeup handle(s); will release at t+%.2fs when open VFX spawns",
+		Session.Id, Session.ActiveOpenCloseupHandles.Num(), DelaySeconds);
+}
+
+void UDomainExpansionComponent::ReleaseSessionOpenCloseup(FDomainExpansionSession& Session)
+{
+	const int32 ReleasedCount = Session.ActiveOpenCloseupHandles.Num();
+	ReleaseCloseupHandles(Session.ActiveOpenCloseupHandles);
+	Session.bHasOpenCloseupHold = false;
+	Session.OpenCloseupEndTime  = 0.0;
+	if (ReleasedCount > 0)
+	{
+		UE_LOGF(LogDomainTransition, Log, "Session %d released %d open closeup handle(s) on open VFX spawn",
+			Session.Id, ReleasedCount);
+	}
+}
+
+void UDomainExpansionComponent::ClearAllPendingHandOffCloseups()
+{
+	for (auto& Pair : PendingHandOffCloseups)
+	{
+		ReleaseCloseupHandles(Pair.Value);
+	}
+	PendingHandOffCloseups.Reset();
+}
+
 void UDomainExpansionComponent::RefreshComponentTickInterval()
 {
-	const bool bNeedsFastReturnTick = !bDestroyAfterReturn && Sessions.ContainsByPredicate([](const FDomainExpansionSession& Session)
+	const bool bNeedsFastPreparationTick = !bDestroyAfterReturn && Preparations.ContainsByPredicate([](const FDomainPreparation& Prep)
 	{
-		return Session.Phase == EDomainSessionPhase::Returning
-		       && Session.bNeedsReturn
-		       && !Session.bClosePresentationTriggered
-		       && Session.Settings.Rules.ClosePresentation.bEnabled;
+		return Prep.Presentation.CloseupStages.Num() > 1;
 	});
-	SetComponentTickInterval(bNeedsFastReturnTick ? 0.0f : DomainExpansionInternal::IdleCoordinatorTickInterval);
+	const bool bNeedsFastSessionTick = !bDestroyAfterReturn && Sessions.ContainsByPredicate([](const FDomainExpansionSession& Session)
+	{
+		return Session.bHasOpenCloseupHold
+		       || (Session.Phase == EDomainSessionPhase::Returning
+		           && Session.bNeedsReturn
+		           && !Session.bClosePresentationTriggered
+		           && Session.Settings.Rules.ClosePresentation.bEnabled);
+	});
+	SetComponentTickInterval((bNeedsFastPreparationTick || bNeedsFastSessionTick) ? 0.0f : DomainExpansionInternal::IdleCoordinatorTickInterval);
 }

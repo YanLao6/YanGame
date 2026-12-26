@@ -542,7 +542,7 @@ protected:
 		AActor* FocusActor = bHasMainShot ? ActiveMainShot.FocusTarget.Get() : nullptr;
 		const float ScalarParam = bHasMainShot ? ActiveMainShot.ScalarParam : 0.0f;
 
-		const FVector AnchorLocation = AnchorActor->GetActorLocation();
+		const FVector AnchorLocation = UDirectedShotCameraNode::ResolveAnchorLocation(AnchorActor, Node->AnchorSocketName);
 		const FVector AnchorForward = AnchorActor->GetActorForwardVector();
 		const FVector FocusLocation = IsValid(FocusActor) ? FocusActor->GetActorLocation() : FVector::ZeroVector;
 
@@ -630,6 +630,10 @@ protected:
 		OutResult.CameraPose.SetLocation(CurrentLocation);
 		OutResult.CameraPose.SetRotation(FRotator3d(CurrentRotation));
 		OutResult.CameraPose.SetTargetDistance(FVector::Dist(CurrentLocation, DesiredLookAt));
+		if (Node->NearClippingPlane > 0.0f)
+		{
+			OutResult.CameraPose.SetNearClippingPlane(Node->NearClippingPlane);
+		}
 
 		const FBuiltInCameraVariables& BuiltInVars = FBuiltInCameraVariables::Get();
 		OutResult.VariableTable.SetValue<FVector2d>(
@@ -707,6 +711,33 @@ FCameraNodeEvaluatorPtr UHeroLensCameraNode::OnBuildEvaluator(FCameraNodeEvaluat
 FCameraNodeEvaluatorPtr UFirstPersonHeadCameraNode::OnBuildEvaluator(FCameraNodeEvaluatorBuilder& Builder) const
 {
 	return Builder.BuildEvaluator<UE::Cameras::FFirstPersonHeadCameraNodeEvaluator>();
+}
+
+FVector UDirectedShotCameraNode::ResolveAnchorLocation(const AActor* AnchorActor, const FName AnchorSocketName)
+{
+	if (!IsValid(AnchorActor))
+	{
+		return FVector::ZeroVector;
+	}
+
+	if (!AnchorSocketName.IsNone())
+	{
+		const USkeletalMeshComponent* Mesh = nullptr;
+		if (const IPerspectiveVisualTarget* VisualTarget = Cast<IPerspectiveVisualTarget>(AnchorActor))
+		{
+			Mesh = VisualTarget->GetThirdPersonMesh();
+		}
+		if (!Mesh)
+		{
+			Mesh = AnchorActor->FindComponentByClass<USkeletalMeshComponent>();
+		}
+		if (Mesh && Mesh->DoesSocketExist(AnchorSocketName))
+		{
+			return Mesh->GetSocketLocation(AnchorSocketName);
+		}
+	}
+
+	return AnchorActor->GetActorLocation();
 }
 
 void UDirectedShotCameraNode::ComputeDirectedPose(

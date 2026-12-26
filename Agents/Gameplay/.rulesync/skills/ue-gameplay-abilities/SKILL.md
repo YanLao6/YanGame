@@ -524,6 +524,8 @@ GAS配置是`UDeveloperSettings`类：`UGameplayAbilitiesDeveloperSettings`（�
 
 **AI没有PlayerState：**将ASC放在AI字符上，调用`InitAbilityActorInfo(this, this)`并设置`Minimal`复制。
 
+**LocalPredicted 能力的“时长窗口”由双端各自计时并结束：**客户端先 `K2_EndAbility` 会向服务器发 `ServerEndAbility`，服务器窗口尚未到点便把它判为取消（表现：台词喊完、技能却失败）。规则：①只让 Authority 计时并调用 `K2_EndAbility`，客户端仅表现；②用世界时间差（`World->GetTimeSeconds() - StartTime >= Duration`）判定，不要在 `WaitDelay` 轮询里 `Elapsed += Interval`（81 次轮询曾漂移约 +0.65s）；③把“被中止”日志提升为 Warning 并打印判定状态。参考 `UGameplayAbility_PreDomainExpansion::HasPreparationWindowElapsed`。
+
 <a id="related-skills"></a>
 ## 相关技能
 

@@ -6,6 +6,7 @@
 #include "Abilities/GameplayAbility.h"
 #include "Attributes/Attribute_JujutsuSorcerer.h"
 #include "AttributeSets/YanHealthSet.h"
+#include "Camera/CameraStateComponent.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -28,6 +29,7 @@
 #include "GameplayEffect.h"
 #include "GameplayEffectComponents/TargetTagsGameplayEffectComponent.h"
 #include "NiagaraSystem.h"
+#include "Sound/SoundWave.h"
 #include "SukunaSlash/SliceableBuildingActor.h"
 #include "SukunaSlash/SliceableBuildingProfile.h"
 
@@ -627,16 +629,21 @@ bool FDomainTransitionStageTimingTest::RunTest(const FString& Parameters)
 	SpectatorPC->PlayerCameraManager = World->SpawnActor<APlayerCameraManager>();
 	SpectatorPC->PlayerCameraManager->InitializeFor(SpectatorPC);
 
-	// 构造带统一 Open/Close 演出配置的会话（刚开与结束均延迟 0.3s 播粒子）
-	FDomainTransitionStageConfig StageConfig;
-	StageConfig.bEnabled                    = true;
-	StageConfig.BehindHeadDistanceCm        = 500.0f;
-	StageConfig.ParticleDelaySeconds        = 0.3f;
-	StageConfig.FilterFadeInDuration        = 0.25f;
-	StageConfig.FilterHoldDuration          = 1.15f;
-	StageConfig.FilterFadeOutDuration       = 0.35f;
-	StageConfig.PostParticleTransitionDelay = 0.85f;
-	StageConfig.ParticleSystem              = NewObject<UNiagaraSystem>(State);
+	// 构造带统一 Open/Close 演出配置的会话（刚开与结束均延迟 0.3s 播粒子，仅开场配置单次展开音效）
+	FDomainTransitionStageConfig OpenStageConfig;
+	OpenStageConfig.bEnabled                    = true;
+	OpenStageConfig.BehindHeadDistanceCm        = 500.0f;
+	OpenStageConfig.ParticleDelaySeconds        = 0.3f;
+	OpenStageConfig.FilterFadeInDuration        = 0.25f;
+	OpenStageConfig.FilterHoldDuration          = 1.15f;
+	OpenStageConfig.FilterFadeOutDuration       = 0.35f;
+	OpenStageConfig.PostParticleTransitionDelay = 0.85f;
+	OpenStageConfig.ParticleSystem              = NewObject<UNiagaraSystem>(State);
+	USoundWave* OpenBurstSound                  = NewObject<USoundWave>(State);
+	OpenStageConfig.ParticleSound               = OpenBurstSound;
+
+	FDomainTransitionStageConfig CloseStageConfig = OpenStageConfig;
+	CloseStageConfig.ParticleSound                = nullptr;
 
 	FDomainExpansionSession& Session = Coordinator->Sessions.AddDefaulted_GetRef();
 	Session.Id                       = 9001;
@@ -645,8 +652,8 @@ bool FDomainTransitionStageTimingTest::RunTest(const FString& Parameters)
 	Session.SelfReturn               = FTransform(FRotator::ZeroRotator, FVector(0.0, 0.0, 100.0));
 	Session.Phase                    = EDomainSessionPhase::Loading;
 	Session.bNeedsReturn             = true;
-	Session.Settings.Rules.OpenPresentation  = StageConfig;
-	Session.Settings.Rules.ClosePresentation = StageConfig;
+	Session.Settings.Rules.OpenPresentation  = OpenStageConfig;
+	Session.Settings.Rules.ClosePresentation = CloseStageConfig;
 
 	// 1. 触发开场阶段：参与者获得黑影滤镜 + 0.3s 延迟粒子，观战者无滤镜但同步延迟粒子
 	const bool bTriggeredOpen = Coordinator->TriggerTransitionStage(Session, EDomainTransitionStage::Open, 10.0);
@@ -662,19 +669,30 @@ bool FDomainTransitionStageTimingTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("参与者登记 1 条待延迟粒子"), GojoClient->GetPendingTransitionVFXCount(), 1);
 	TestEqual(TEXT("观战者同步登记 1 条待延迟粒子"), SpectatorClient->GetPendingTransitionVFXCount(), 1);
 
-	// 推进 0.25s（< 0.3s）：滤镜已生效，粒子尚未触发
+	// 推进 0.25s（< 0.3s）：滤镜已生效，粒子与开场音效均尚未触发
 	GojoClient->TickComponent(0.25f, LEVELTICK_All, nullptr);
 	SpectatorClient->TickComponent(0.25f, LEVELTICK_All, nullptr);
 	TestEqual(TEXT("0.25s 时参与者尚未提前生成粒子"), GojoClient->GetSpawnedTransitionVFXCount(), 0);
 	TestEqual(TEXT("0.25s 时观战者尚未提前生成粒子"), SpectatorClient->GetSpawnedTransitionVFXCount(), 0);
+	TestEqual(TEXT("0.25s 时参与者尚未提前播放开场音效"), GojoClient->GetSpawnedTransitionSoundCount(), 0);
+	TestEqual(TEXT("0.25s 时观战者尚未提前播放开场音效"), SpectatorClient->GetSpawnedTransitionSoundCount(), 0);
 
-	// 再推进 0.10s（累计 0.35s >= 0.3s）：粒子准时在脑后 5m 水平位置触发
+	// 再推进 0.10s（累计 0.35s >= 0.3s）：粒子与单次开场音效准时同步触发
 	GojoClient->TickComponent(0.10f, LEVELTICK_All, nullptr);
 	SpectatorClient->TickComponent(0.10f, LEVELTICK_All, nullptr);
 	TestEqual(TEXT("达到 0.3s 后参与者准时触发开场粒子"), GojoClient->GetSpawnedTransitionVFXCount(), 1);
 	TestEqual(TEXT("达到 0.3s 后观战者同步触发开场粒子"), SpectatorClient->GetSpawnedTransitionVFXCount(), 1);
+	TestEqual(TEXT("达到 0.3s 后参与者与粒子同步播放一次开场音效"), GojoClient->GetSpawnedTransitionSoundCount(), 1);
+	TestEqual(TEXT("达到 0.3s 后观战者与粒子同步播放一次开场音效"), SpectatorClient->GetSpawnedTransitionSoundCount(), 1);
+	TestEqual(TEXT("参与者播放的开场音效指向配置资产"), static_cast<USoundBase*>(GojoClient->GetLastPlayedTransitionSound()), static_cast<USoundBase*>(OpenBurstSound));
 	TestTrue(TEXT("开场粒子坐标位于角色脑后 500cm（-X 方向）"),
 	         FMath::IsNearlyEqual(GojoClient->GetLastSpawnedTransitionVFXTransform().GetLocation().X, -500.0, 1.0));
+
+	// 继续推进后续帧，确认开场音效仅触发一次不会重复播放
+	GojoClient->TickComponent(0.50f, LEVELTICK_All, nullptr);
+	SpectatorClient->TickComponent(0.50f, LEVELTICK_All, nullptr);
+	TestEqual(TEXT("后续帧不会重复播放开场音效"), GojoClient->GetSpawnedTransitionSoundCount(), 1);
+	TestEqual(TEXT("后续帧观战者也不会重复播放开场音效"), SpectatorClient->GetSpawnedTransitionSoundCount(), 1);
 
 	// 2. 触发结束阶段：未离开领域独立关卡前绝不播放结束滤镜与粒子
 	Session.Phase = EDomainSessionPhase::Active;
@@ -707,6 +725,8 @@ bool FDomainTransitionStageTimingTest::RunTest(const FString& Parameters)
 	SpectatorClient->TickComponent(0.10f, LEVELTICK_All, nullptr);
 	TestEqual(TEXT("结束阶段达到 0.3s 后参与者准时触发结束粒子"), GojoClient->GetSpawnedTransitionVFXCount(), 2);
 	TestEqual(TEXT("结束阶段达到 0.3s 后观战者同步触发结束粒子"), SpectatorClient->GetSpawnedTransitionVFXCount(), 2);
+	TestEqual(TEXT("未配置结束音效时结束阶段不额外播放音效"), GojoClient->GetSpawnedTransitionSoundCount(), 1);
+	TestEqual(TEXT("未配置结束音效时观战者也不额外播放音效"), SpectatorClient->GetSpawnedTransitionSoundCount(), 1);
 	TestTrue(TEXT("参与者结束粒子位于主世界返程角色脑后 5m（而非独立关卡高空）"),
 	         GojoClient->GetLastSpawnedTransitionVFXTransform().GetLocation().Z < 1000.0
 	         && FMath::IsNearlyEqual(GojoClient->GetLastSpawnedTransitionVFXTransform().GetLocation().X, -500.0, 1.0));
@@ -976,6 +996,198 @@ bool FDomainDeferredExteriorSpawnTest::RunTest(const FString& Parameters)
 		         FVector::Dist(ExteriorSlot->Transform.GetLocation(), FVector(500.0, -300.0, 100.0)) < 1.0);
 		TestTrue(TEXT("黑球生成后立即同步观战/参与者视图"), ExteriorSlot->Viewers.Contains(GojoPC));
 	}
+
+	DestroyDomainTestWorld(World);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDomainTwoStageCloseupTest,
+                                 "YanGame.Domain.TwoStageCloseupAndOpenHandoff",
+                                 EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDomainTwoStageCloseupTest::RunTest(const FString& Parameters)
+{
+	// 动态查找真实包含外结界与内景的 ULevelInstanceDefinition 资产（零硬编码路径）
+	TArray<FAssetData> LevelDefAssets;
+	UAssetManager::Get().GetAssetRegistry().GetAssetsByClass(ULevelInstanceDefinition::StaticClass()->GetClassPathName(), LevelDefAssets);
+	ULevelInstanceDefinition* ClosedDef = nullptr;
+	for (const FAssetData& AssetData : LevelDefAssets)
+	{
+		if (ULevelInstanceDefinition* Def = Cast<ULevelInstanceDefinition>(AssetData.GetAsset()))
+		{
+			if (!Def->ExteriorLevel.IsNull() && !Def->InteriorLevel.IsNull())
+			{
+				ClosedDef = Def;
+				break;
+			}
+		}
+	}
+	TestNotNull(TEXT("项目中存在闭结界 ULevelInstanceDefinition 资产"), ClosedDef);
+	if (!ClosedDef)
+	{
+		return false;
+	}
+
+	UWorld*         World = CreateDomainTestWorld();
+	AGameStateBase* State = World->SpawnActor<AGameStateBase>();
+	World->SetGameState(State);
+	UDomainExpansionComponent* Coordinator = NewObject<UDomainExpansionComponent>(State);
+	Coordinator->MatchDistance             = 2000.0f;
+	State->AddInstanceComponent(Coordinator);
+	Coordinator->RegisterComponent();
+
+	const auto AddCameraState = [](APawn* Pawn) -> UCameraStateComponent*
+	{
+		UCameraStateComponent* CamState = NewObject<UCameraStateComponent>(Pawn);
+		Pawn->AddInstanceComponent(CamState);
+		CamState->RegisterComponent();
+		return CamState;
+	};
+
+	ADefaultPawn*            Gojo      = World->SpawnActor<ADefaultPawn>(FVector::ZeroVector, FRotator::ZeroRotator);
+	APlayerController*       GojoPC    = World->SpawnActor<APlayerController>();
+	World->AddController(GojoPC);
+	GojoPC->Possess(Gojo);
+	UAbilitySystemComponent* GojoASC   = SetupTestPawnASC(Gojo);
+	UCameraStateComponent*   GojoCam   = AddCameraState(Gojo);
+
+	ADefaultPawn*            NearEnemy    = World->SpawnActor<ADefaultPawn>(FVector(800.0, 0.0, 0.0), FRotator(0.0, 180.0, 0.0));
+	APlayerController*       NearEnemyPC  = World->SpawnActor<APlayerController>();
+	World->AddController(NearEnemyPC);
+	NearEnemyPC->Possess(NearEnemy);
+	SetupTestPawnASC(NearEnemy);
+	UCameraStateComponent*   NearEnemyCam = AddCameraState(NearEnemy);
+
+	ADefaultPawn*            FarEnemy    = World->SpawnActor<ADefaultPawn>(FVector(5000.0, 0.0, 0.0), FRotator(0.0, 180.0, 0.0));
+	APlayerController*       FarEnemyPC  = World->SpawnActor<APlayerController>();
+	World->AddController(FarEnemyPC);
+	FarEnemyPC->Possess(FarEnemy);
+	SetupTestPawnASC(FarEnemy);
+	UCameraStateComponent*   FarEnemyCam = AddCameraState(FarEnemy);
+
+	UGameplayEffect* PreGojoGE = MakeInfiniteTagGE(Gojo, DomainGameplayTags::PreDomainExpansion_Gojo.GetTag());
+	GojoASC->ApplyGameplayEffectToSelf(PreGojoGE, 1.0f, GojoASC->MakeEffectContext());
+
+	USoundWave* VoiceLine = NewObject<USoundWave>(State);
+	FDomainPreparationPresentationConfig Presentation;
+	Presentation.VoiceSound               = VoiceLine;
+	Presentation.bApplyToNearbyTargets    = true;
+	Presentation.bHandOffCloseupToOpenVFX = true;
+
+	FDomainPreparationCloseupStage FaceStage;
+	FaceStage.ShotTag          = DomainGameplayTags::Camera_Shot_ShinjukuShowdown_DomainExpansion_FaceCloseup.GetTag();
+	FaceStage.StartTimeSeconds = 0.0f;
+	FaceStage.PriorityOverride = 120;
+	Presentation.CloseupStages.Add(FaceStage);
+
+	FDomainPreparationCloseupStage EyesStage;
+	EyesStage.ShotTag          = DomainGameplayTags::Camera_Shot_ShinjukuShowdown_DomainExpansion_EyesCloseup.GetTag();
+	EyesStage.StartTimeSeconds = 2.65f;
+	EyesStage.PriorityOverride = 125;
+	Presentation.CloseupStages.Add(EyesStage);
+
+	// 1. 前摇开始（t=10.0s）：施术者与范围内对手同步切入第 1 段正面头肩特写并播台词，范围外敌方不受影响
+	World->TimeSeconds = 10.0;
+	TestTrue(TEXT("五条悟登记前摇成功"),
+	         Coordinator->RegisterPreparation(Gojo, DomainGameplayTags::PreDomainExpansion_Gojo.GetTag(), UGameplayAbility_DomainExpansion::StaticClass()));
+	Coordinator->StartPreparationPresentation(Gojo, Presentation);
+
+	FCameraShotEntry GojoShot;
+	FCameraShotEntry NearShot;
+	TestTrue(TEXT("t=0 施术者激活主运镜"), GojoCam->GetActiveMainShot(GojoShot));
+	TestEqual(TEXT("t=0 施术者为第 1 段正面头肩特写"), GojoShot.ShotTag, FaceStage.ShotTag);
+	TestEqual(TEXT("t=0 施术者特写锚定自身"), GojoShot.AnchorActor.Get(), static_cast<AActor*>(Gojo));
+
+	TestTrue(TEXT("t=0 范围内对手同步激活主运镜"), NearEnemyCam->GetActiveMainShot(NearShot));
+	TestEqual(TEXT("t=0 范围内对手同步为第 1 段正面头肩特写"), NearShot.ShotTag, FaceStage.ShotTag);
+	TestEqual(TEXT("t=0 范围内对手特写统一锚定五条悟"), NearShot.AnchorActor.Get(), static_cast<AActor*>(Gojo));
+	TestFalse(TEXT("t=0 范围外敌方不触发特写"), FarEnemyCam->GetActiveMainShotTag().IsValid());
+
+	UDomainExpansionClientComponent* GojoClient      = UDomainExpansionClientComponent::GetOrCreate(GojoPC);
+	UDomainExpansionClientComponent* NearEnemyClient = UDomainExpansionClientComponent::GetOrCreate(NearEnemyPC);
+	UDomainExpansionClientComponent* FarEnemyClient  = UDomainExpansionClientComponent::GetOrCreate(FarEnemyPC);
+	TestEqual(TEXT("施术者收到前摇原声台词播放指令"), GojoClient->GetPlayedPreparationVoiceCount(), 1);
+	TestEqual(TEXT("范围内对手同步收到前摇原声台词播放指令"), NearEnemyClient->GetPlayedPreparationVoiceCount(), 1);
+	TestEqual(TEXT("范围外敌方不播放台词"), FarEnemyClient->GetPlayedPreparationVoiceCount(), 0);
+
+	// 2. 推进至 2.65s 切入第 2 段双眼极近特写（“無量空処”）
+	World->TimeSeconds = 12.70;
+	Coordinator->TickComponent(0.016f, LEVELTICK_All, nullptr);
+	TestEqual(TEXT("2.65s 后施术者硬切至双眼特写"), GojoCam->GetActiveMainShotTag(), EyesStage.ShotTag);
+	TestEqual(TEXT("2.65s 后范围内对手同步硬切至双眼特写"), NearEnemyCam->GetActiveMainShotTag(), EyesStage.ShotTag);
+
+	// 3. 模拟前摇正常结束交接至 BeginDomain：双眼特写延续覆盖 0.30s 黑影铺垫，在展开粒子播放瞬间精确结束
+	FDomainPreparation PrepCopy = MoveTemp(Coordinator->Preparations[0]);
+	Coordinator->Preparations.RemoveAt(0);
+	Coordinator->PendingHandOffCloseups.Add(Gojo, MoveTemp(PrepCopy.ActiveCloseupHandles));
+
+	UGameplayEffect* InitGE = MakeInstantAttributeGE(State, UAttribute_JujutsuSorcerer::GetDomainAttribute(), EGameplayModOp::Override, 100.0f);
+	FDomainExpansionSettings Settings;
+	Settings.LevelDefinition                                = ClosedDef;
+	Settings.DomainAttribute                                = UAttribute_JujutsuSorcerer::GetDomainAttribute();
+	Settings.InitializeDomainEffect                         = InitGE->GetClass();
+	Settings.Rules.OpenPresentation.bEnabled                = true;
+	Settings.Rules.OpenPresentation.ParticleDelaySeconds    = 0.30f;
+	Settings.Rules.OpenPresentation.PostParticleTransitionDelay = 0.85f;
+	Settings.Rules.OpenPresentation.ParticleSystem          = NewObject<UNiagaraSystem>(State);
+
+	World->TimeSeconds = 14.05;
+	const int32 SessionId = Coordinator->BeginDomain(Gojo, NearEnemy, Settings);
+	TestTrue(TEXT("BeginDomain 成功建立会话并接管特写交接"), SessionId > 0);
+	TestEqual(TEXT("展开黑影滤镜启动瞬间（t+0.00s）施术者仍保持双眼特写"), GojoCam->GetActiveMainShotTag(), EyesStage.ShotTag);
+	TestEqual(TEXT("展开黑影滤镜启动瞬间（t+0.00s）对手仍保持双眼特写"), NearEnemyCam->GetActiveMainShotTag(), EyesStage.ShotTag);
+
+	// t + 0.25s（< 0.30s 粒子尚未生成）：仍保持双眼特写
+	World->TimeSeconds = 14.30;
+	Coordinator->TickComponent(0.016f, LEVELTICK_All, nullptr);
+	TestEqual(TEXT("展开粒子播放前（t+0.25s）施术者继续保持双眼特写"), GojoCam->GetActiveMainShotTag(), EyesStage.ShotTag);
+	TestEqual(TEXT("展开粒子播放前（t+0.25s）对手继续保持双眼特写"), NearEnemyCam->GetActiveMainShotTag(), EyesStage.ShotTag);
+
+	// t + 0.31s（>= 0.30s 展开粒子生成瞬间）：双方特写精确释放恢复正常视角
+	World->TimeSeconds = 14.36;
+	Coordinator->TickComponent(0.016f, LEVELTICK_All, nullptr);
+	TestFalse(TEXT("展开粒子触发瞬间施术者结束特写恢复正常视角"), GojoCam->GetActiveMainShotTag().IsValid());
+	TestFalse(TEXT("展开粒子触发瞬间对手结束特写恢复正常视角"), NearEnemyCam->GetActiveMainShotTag().IsValid());
+
+	// 清理会话以便测试取消场景
+	Coordinator->Sessions.Reset();
+
+	// 4. 前摇中途取消：立即释放双方特写句柄并停止台词语音
+	World->TimeSeconds = 20.0;
+	TestTrue(TEXT("再次登记前摇成功"),
+	         Coordinator->RegisterPreparation(Gojo, DomainGameplayTags::PreDomainExpansion_Gojo.GetTag(), UGameplayAbility_DomainExpansion::StaticClass()));
+	Coordinator->StartPreparationPresentation(Gojo, Presentation);
+	TestEqual(TEXT("取消前施术者处于正面头肩特写"), GojoCam->GetActiveMainShotTag(), FaceStage.ShotTag);
+	TestTrue(TEXT("取消前施术者台词处于播放态"), GojoClient->IsPreparationVoiceActive());
+	TestTrue(TEXT("取消前对手台词处于播放态"), NearEnemyClient->IsPreparationVoiceActive());
+
+	Coordinator->FinishPreparation(Gojo, /*bCancelled=*/true);
+	TestFalse(TEXT("前摇取消后施术者特写立即清空"), GojoCam->GetActiveMainShotTag().IsValid());
+	TestFalse(TEXT("前摇取消后对手特写立即清空"), NearEnemyCam->GetActiveMainShotTag().IsValid());
+	TestFalse(TEXT("前摇取消后施术者台词立即停止"), GojoClient->IsPreparationVoiceActive());
+	TestFalse(TEXT("前摇取消后对手台词立即停止"), NearEnemyClient->IsPreparationVoiceActive());
+
+	// 5. 回归验证：前摇时长按真实世界时间判定无累计漂移，且非权威客户端绝不提前驱动前摇结束与服务端竞态
+	float RemainingBefore = -1.0f;
+	TestFalse(TEXT("真实耗时 4.04s 未满 4.05s 时前摇窗口未到期"),
+	          UGameplayAbility_PreDomainExpansion::HasPreparationWindowElapsed(104.04, 100.0, 4.05f, RemainingBefore));
+	TestTrue(TEXT("未到期时返回精确剩余时间约 0.01s"), FMath::IsNearlyEqual(RemainingBefore, 0.01f, 0.002f));
+
+	float RemainingAfter = -1.0f;
+	TestTrue(TEXT("真实耗时到达 4.05s 时精准完成前摇窗口"),
+	         UGameplayAbility_PreDomainExpansion::HasPreparationWindowElapsed(104.05, 100.0, 4.05f, RemainingAfter));
+	TestTrue(TEXT("到期后剩余时间为 0"), FMath::IsNearlyZero(RemainingAfter));
+
+	UGameplayAbility_PreDomainExpansion* ClientPreAbility = NewObject<UGameplayAbility_PreDomainExpansion>(Gojo);
+	ClientPreAbility->PreparationDuration                 = 4.05f;
+	ClientPreAbility->Participant                         = Gojo;
+	ClientPreAbility->ActivationStartTime                 = 100.0;
+	ClientPreAbility->bWindowElapsed                      = false;
+	Gojo->SetRole(ROLE_AutonomousProxy);
+	World->TimeSeconds = 110.0;
+	ClientPreAbility->HandleWindowElapsed();
+	TestFalse(TEXT("非权威客户端不会独立触发前摇到期结束从而抢先打断服务端"), ClientPreAbility->bWindowElapsed);
+	Gojo->SetRole(ROLE_Authority);
 
 	DestroyDomainTestWorld(World);
 	return true;

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Camera/GameplayCameraTypes.h"
 #include "GameplayEffectTypes.h"
 #include "GameplayTagContainer.h"
 #include "MovementModifier.h"
@@ -19,6 +20,7 @@ class ULevelStreamingDynamic;
 class UMaterialInterface;
 class UNiagaraComponent;
 class UNiagaraSystem;
+class USoundBase;
 class UWorld;
 
 /** 领域展开形态分类。 */
@@ -69,6 +71,10 @@ struct UE_API FDomainTransitionStageConfig
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	TObjectPtr<UNiagaraSystem> ParticleSystem;
 
+	/** 粒子特效生成时同步单次播放的音效（可留空，如开场领域展开单次音效）。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	TObjectPtr<USoundBase> ParticleSound;
+
 	/** 粒子相对施术者胶囊体顶部后方的 World 水平偏移距离（cm，默认 500cm = 5m）。 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, meta = (ClampMin = "0.0", ForceUnits = cm))
 	float BehindHeadDistanceCm = 500.0f;
@@ -108,6 +114,75 @@ struct UE_API FDomainTransitionStageConfig
 	/** 粒子特效整体缩放倍率。 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, meta = (ClampMin = "0.1"))
 	float ParticleScale = 1.0f;
+
+	/** 阶段音效音量倍率。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, meta = (ClampMin = "0.0"))
+	float SoundVolumeMultiplier = 1.0f;
+};
+
+/** 领域展开前摇台词期间的单段导演特写配置（如第 1 段头肩正面特写、第 2 段双眼极近特写）。 */
+USTRUCT(BlueprintType)
+struct UE_API FDomainPreparationCloseupStage
+{
+	GENERATED_BODY()
+
+	/** 本段特写运镜标签（Camera.Shot.*）。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, meta = (Categories = "Camera.Shot"))
+	FGameplayTag ShotTag;
+
+	/** 相对前摇开始的切换时刻（s）。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, meta = (ClampMin = "0.0", ForceUnits = s))
+	float StartTimeSeconds = 0.0f;
+
+	/** 压入 UCameraStateComponent 时的仲裁优先级（后段可配置更高值实现零闪烁硬切）。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	int32 PriorityOverride = 120;
+};
+
+/** 领域展开前摇的台词语音与分阶段正面特写配置。 */
+USTRUCT(BlueprintType)
+struct UE_API FDomainPreparationPresentationConfig
+{
+	GENERATED_BODY()
+
+	/** 按 StartTimeSeconds 升序执行的分阶段特写列表（如 0.0s 正面头特写 -> 2.65s 双眼特写）。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	TArray<FDomainPreparationCloseupStage> CloseupStages;
+
+	/** 前摇期间向施术者与受影响对手同步播放的原声台词音效。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	TObjectPtr<USoundBase> VoiceSound;
+
+	/** 台词音效音量倍率。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, meta = (ClampMin = "0.0"))
+	float VoiceVolumeMultiplier = 1.0f;
+
+	/** 是否对领域范围内（MatchDistance 内）敌方目标同步切入施术者的两段正面特写与台词。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	bool bApplyToNearbyTargets = true;
+
+	/** 正常进入领域展开时是否将末段特写无缝交接至展开粒子特效播放瞬间再结束。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	bool bHandOffCloseupToOpenVFX = true;
+
+	bool HasCloseupStages() const
+	{
+		return CloseupStages.ContainsByPredicate([](const FDomainPreparationCloseupStage& Stage)
+		{
+			return Stage.ShotTag.IsValid();
+		});
+	}
+};
+
+/** 已压入某个角色 UCameraStateComponent 的领域特写句柄记录，供切段、交接与彻底回收使用。 */
+USTRUCT()
+struct UE_API FDomainActiveCloseupHandle
+{
+	GENERATED_BODY()
+
+	TWeakObjectPtr<APawn> Pawn;
+	FCameraShotHandle     ShotHandle;
+	FGameplayTag          ShotTag;
 };
 
 /** 领域押合对抗胜负归属。 */
@@ -325,6 +400,8 @@ struct UE_API FDomainExpansionSession
 	UPROPERTY()
 	TArray<FDomainOpenTargetRecord> OpenDomainTargets;
 	UPROPERTY()
+	TArray<FDomainActiveCloseupHandle> ActiveOpenCloseupHandles;
+	UPROPERTY()
 	TWeakObjectPtr<UAbilitySystemComponent> SelfASC;
 	UPROPERTY()
 	TWeakObjectPtr<UAbilitySystemComponent> TargetASC;
@@ -340,6 +417,7 @@ struct UE_API FDomainExpansionSession
 	double                            NextReturnAttempt                  = 0.0;
 	double                            ReturnNotBefore                    = 0.0;
 	double                            OpenTransitionReadyTime            = 0.0;
+	double                            OpenCloseupEndTime                 = 0.0;
 	double                            ClosePresentationEndTime           = 0.0;
 	double                            DominanceEndTime                   = 0.0;
 	double                            NextOpenDomainPulseTime            = 0.0;
@@ -354,6 +432,7 @@ struct UE_API FDomainExpansionSession
 	bool                              bTargetDomainDepleted              = false;
 	bool                              bPendingSukunaDominanceAfterReturn = false;
 	bool                              bOpenPresentationTriggered         = false;
+	bool                              bHasOpenCloseupHold                = false;
 	bool                              bClosePresentationTriggered        = false;
 	bool                              bHasSpatialAnchors                 = false;
 	bool                              bExteriorSpawned                   = false;
@@ -376,6 +455,14 @@ struct UE_API FDomainPreparation
 	FGameplayTag HeroTag;
 	UPROPERTY()
 	TSubclassOf<UGameplayAbility> ExpansionAbility;
+	UPROPERTY()
+	FDomainPreparationPresentationConfig Presentation;
+	UPROPERTY()
+	TArray<FDomainActiveCloseupHandle> ActiveCloseupHandles;
+	TArray<TWeakObjectPtr<APawn>> CloseupParticipants;
+	TArray<TWeakObjectPtr<APlayerController>> VoiceRecipients;
+	double StartTime               = 0.0;
+	int32  ActiveCloseupStageIndex = INDEX_NONE;
 };
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FDomainSessionFinished, int32, SessionId);
@@ -396,10 +483,19 @@ struct UE_API FDomainPendingTransitionVFX
 	TObjectPtr<UNiagaraSystem> ParticleSystem;
 
 	UPROPERTY()
+	TObjectPtr<USoundBase> ParticleSound;
+
+	UPROPERTY()
 	FTransform SpawnTransform;
 
 	UPROPERTY()
 	float ParticleScale = 1.0f;
+
+	UPROPERTY()
+	float SoundVolumeMultiplier = 1.0f;
+
+	/** 参与者以 2D 非空间化方式单次播放避免跨内景瞬移时受距离衰减截断；观战者按世界位置播放。 */
+	bool bPlaySound2D = false;
 
 	/** 剩余延迟秒数（归零或以下时触发粒子生成）。 */
 	float RemainingDelaySeconds = 0.0f;

@@ -86,6 +86,13 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Yan|Domain")
 	TObjectPtr<USoundBase> PreparationSound;
 
+	/** 分阶段正面特写与同步台词配置；配置 CloseupStages 后由协调组件统一驱动施术者及范围内对手特写并延续至展开粒子触发瞬间。 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Yan|Domain")
+	FDomainPreparationPresentationConfig PreparationPresentation;
+
+	/** 按真实世界时间判断前摇窗口是否已满并输出剩余秒数（避免多次轮询累计帧误差漂移）。 */
+	static UE_API bool HasPreparationWindowElapsed(double NowSeconds, double StartTimeSeconds, float DurationSeconds, float& OutRemainingSeconds);
+
 protected:
 	//~Begin UGameplayAbility Interface
 	UE_API virtual void ActivateAbility(FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
@@ -95,10 +102,13 @@ protected:
 	//~End UGameplayAbility Interface
 
 private:
+	friend class FDomainSoloAndAITargetTest;
+	friend class FDomainTwoStageCloseupTest;
+
 	UFUNCTION()
 	void HandleWindowElapsed();
 
-	void WaitForWindow();
+	void WaitForWindow(float DelaySeconds);
 
 	FActiveGameplayEffectHandle               PreparationHandle;
 	TWeakObjectPtr<UDomainExpansionComponent> Coordinator;
@@ -108,9 +118,9 @@ private:
 	TWeakObjectPtr<APlayerCameraManager>      CameraManager;
 	TWeakObjectPtr<UCameraShakeBase>          CameraInstance;
 	TWeakObjectPtr<UAbilityTask_PlayCameraShot> CameraShotTask;
-	float                                     Elapsed        = 0.0f;
-	bool                                      bWindowElapsed = false;
-	bool                                      bRegistered    = false;
+	double                                    ActivationStartTime = 0.0;
+	bool                                      bWindowElapsed      = false;
+	bool                                      bRegistered         = false;
 };
 
 #undef UE_API

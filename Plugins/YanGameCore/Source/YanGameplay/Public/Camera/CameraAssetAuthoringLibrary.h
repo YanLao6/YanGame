@@ -92,7 +92,7 @@ public:
 	                                    float            VignetteIntensity   = 0.0f,
 	                                    float            ChromaticAberration = 0.0f);
 
-	/** 配置并编译 Main 层导演定向特写 Rig（完全覆盖玩家鼠标输入，依据锚点与聚焦目标定位机位 + 防穿墙 + FOV + 可选后处理）。 */
+	/** 配置并编译 Main 层导演定向特写 Rig（完全覆盖玩家鼠标输入，依据锚点与聚焦目标定位机位 + 防穿墙 + FOV + 可选后处理；BlendTime=0 使用 PopBlend 硬切）。 */
 	UFUNCTION(BlueprintCallable, Category = "Yan|Camera|Authoring", meta = (DevelopmentOnly))
 	static UE_API bool ConfigureDirectedShotRig(UCameraRigAsset* CameraRig,
 	                                            FVector          LocalCameraOffset,
@@ -106,7 +106,9 @@ public:
 	                                            float            ExitBlendTime               = 0.15f,
 	                                            bool             bEnablePostProcess          = false,
 	                                            float            VignetteIntensity           = 0.0f,
-	                                            float            ChromaticAberration         = 0.0f);
+	                                            float            ChromaticAberration         = 0.0f,
+	                                            FName            AnchorSocketName            = NAME_None,
+	                                            float            NearClippingPlane           = -1.0f);
 
 	/** 配置并编译 Perlin 噪声包络 CameraShake 资产（位置 + 旋转复合震动）。 */
 	UFUNCTION(BlueprintCallable, Category = "Yan|Camera|Authoring", meta = (DevelopmentOnly))

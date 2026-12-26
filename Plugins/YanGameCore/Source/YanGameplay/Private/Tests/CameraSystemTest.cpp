@@ -18,6 +18,7 @@
 #include "Camera/Tasks/AbilityTask_SetCameraParameters.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Core/CameraRigAsset.h"
+#include "Core/CameraRigTransition.h"
 #include "Core/CameraShakeAsset.h"
 #include "Core/CameraVariableCollection.h"
 #include "Engine/Engine.h"
@@ -31,6 +32,7 @@
 #include "Hero/HeroCamera.h"
 #include "Hero/HeroPawn.h"
 #include "Hero/YanHeroInputComponent.h"
+#include "Nodes/Blends/PopBlendCameraNode.h"
 #include "Nodes/Common/ArrayCameraNode.h"
 #include "Nodes/Common/DampenPositionCameraNode.h"
 #include "Nodes/Common/DampenRotationCameraNode.h"
@@ -760,6 +762,67 @@ bool FCameraAuthoringResponsiveDampingTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("左右墙特写机位 Y 轴精确对称"), FMath::IsNearlyEqual(CamLocLeft.Y, -CamLocRight.Y, 0.01));
 	TestTrue(TEXT("左右墙特写 Dutch Roll 精确反向"), FMath::IsNearlyEqual(CamRotLeft.Roll, -CamRotRight.Roll, 0.01));
 	TestTrue(TEXT("前方特写机位朝向回看角色 (-X 分量)"), CamRotLeft.Vector().X < -0.5);
+
+	// 校验 BlendTime=0 装配 UPopBlendCameraNode 0 帧硬切，以及 AnchorSocketName / NearClippingPlane 透传
+	UCameraRigAsset* HardCutRig = NewObject<UCameraRigAsset>(GetTransientPackage());
+	TestTrue(TEXT("ConfigureDirectedShotRig 0s 硬切配置成功"),
+		UCameraAssetAuthoringLibrary::ConfigureDirectedShotRig(
+			HardCutRig,
+			FVector(52.0, 0.0, 10.0),
+			FVector(0.0, 0.0, 10.0),
+			0.0f,
+			0.0f,
+			false,
+			20.0f,
+			0.0f,
+			0.0f,
+			0.0f,
+			false,
+			0.0f,
+			0.0f,
+			TEXT("head"),
+			3.0f));
+
+	TestEqual(TEXT("EnterBlendTime=0 生成 1 条硬切 EnterTransition"), HardCutRig->EnterTransitions.Num(), 1);
+	TestEqual(TEXT("ExitBlendTime=0 生成 1 条硬切 ExitTransition"), HardCutRig->ExitTransitions.Num(), 1);
+	if (HardCutRig->EnterTransitions.Num() == 1)
+	{
+		TestNotNull(TEXT("EnterTransition 装配 UPopBlendCameraNode"), Cast<UPopBlendCameraNode>(HardCutRig->EnterTransitions[0]->Blend));
+	}
+	if (HardCutRig->ExitTransitions.Num() == 1)
+	{
+		TestNotNull(TEXT("ExitTransition 装配 UPopBlendCameraNode"), Cast<UPopBlendCameraNode>(HardCutRig->ExitTransitions[0]->Blend));
+	}
+
+	const UArrayCameraNode* HardCutRoot = Cast<UArrayCameraNode>(HardCutRig->RootNode);
+	const UDirectedShotCameraNode* HardCutDirected = nullptr;
+	if (HardCutRoot)
+	{
+		for (UCameraNode* Child : HardCutRoot->Children)
+		{
+			if (const UDirectedShotCameraNode* Typed = Cast<UDirectedShotCameraNode>(Child))
+			{
+				HardCutDirected = Typed;
+				break;
+			}
+		}
+	}
+	TestNotNull(TEXT("HardCutRig 包含 UDirectedShotCameraNode"), HardCutDirected);
+	if (HardCutDirected)
+	{
+		TestEqual(TEXT("AnchorSocketName 透传为 head"), HardCutDirected->AnchorSocketName, FName(TEXT("head")));
+		TestTrue(TEXT("NearClippingPlane 透传为 3.0cm"), FMath::IsNearlyEqual(HardCutDirected->NearClippingPlane, 3.0f, 0.01f));
+	}
+
+	// 校验 ResolveAnchorLocation 在缺少指定插槽时安全回退至 ActorLocation
+	CameraSystemTest::FScopedTestWorld AnchorWorld;
+	if (AnchorWorld.World)
+	{
+		AHeroPawn* DummyPawn = AnchorWorld.World->SpawnActor<AHeroPawn>(FVector(120.0, 340.0, 560.0), FRotator::ZeroRotator);
+		const FVector FallbackLoc = UDirectedShotCameraNode::ResolveAnchorLocation(DummyPawn, TEXT("NonExistentSocket"));
+		TestTrue(TEXT("缺失指定骨骼插槽时 ResolveAnchorLocation 安全回退至 ActorLocation"),
+			FVector::Dist(FallbackLoc, FVector(120.0, 340.0, 560.0)) < 0.5);
+	}
 
 	return true;
 }

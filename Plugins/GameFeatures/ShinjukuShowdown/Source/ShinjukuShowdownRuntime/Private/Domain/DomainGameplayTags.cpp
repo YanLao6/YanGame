@@ -19,4 +19,7 @@ namespace DomainGameplayTags
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(GameplayCue_ShinjukuShowdown_Domain_Open, "GameplayCue.ShinjukuShowdown.Domain.Open", "领域展开瞬间视听反馈 Cue");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(GameplayCue_ShinjukuShowdown_Domain_Shatter, "GameplayCue.ShinjukuShowdown.Domain.Shatter", "领域结界破碎或消散视听反馈 Cue");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(GameplayCue_ShinjukuShowdown_Domain_ShrineSlash, "GameplayCue.ShinjukuShowdown.Domain.ShrineSlash", "伏魔御厨子范围斩击命中反馈 Cue");
+
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Camera_Shot_ShinjukuShowdown_DomainExpansion_FaceCloseup, "Camera.Shot.ShinjukuShowdown.DomainExpansion.FaceCloseup", "领域展开前摇第1段正面头肩特写运镜");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Camera_Shot_ShinjukuShowdown_DomainExpansion_EyesCloseup, "Camera.Shot.ShinjukuShowdown.DomainExpansion.EyesCloseup", "领域展开前摇第2段双眼极近特写运镜");
 }

@@ -24,6 +24,9 @@ namespace DomainGameplayTags
 	UE_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(GameplayCue_ShinjukuShowdown_Domain_Open);
 	UE_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(GameplayCue_ShinjukuShowdown_Domain_Shatter);
 	UE_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(GameplayCue_ShinjukuShowdown_Domain_ShrineSlash);
+
+	UE_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Camera_Shot_ShinjukuShowdown_DomainExpansion_FaceCloseup);
+	UE_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Camera_Shot_ShinjukuShowdown_DomainExpansion_EyesCloseup);
 }
 
 #undef UE_API

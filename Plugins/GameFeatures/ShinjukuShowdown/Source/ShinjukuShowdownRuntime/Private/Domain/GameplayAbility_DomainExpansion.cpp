@@ -134,9 +134,9 @@ void UGameplayAbility_PreDomainExpansion::ActivateAbility(FGameplayAbilitySpecHa
 		return;
 	}
 
-	bWindowElapsed = false;
-	Elapsed        = 0.0f;
-	APawn* Pawn    = Cast<APawn>(GetAvatarActorFromActorInfo());
+	bWindowElapsed      = false;
+	ActivationStartTime = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
+	APawn* Pawn         = Cast<APawn>(GetAvatarActorFromActorInfo());
 	if (!Pawn || !PreparationEffect || PreparationDuration <= 0.0f)
 	{
 		UE_LOGF(LogDomainAbility, Warning, "PreDomainExpansion failed: Pawn=%ls PreparationEffect=%ls Duration=%.2f",
@@ -148,6 +148,9 @@ void UGameplayAbility_PreDomainExpansion::ActivateAbility(FGameplayAbilitySpecHa
 	Participant                          = Pawn;
 	UDomainExpansionComponent* Component = UDomainExpansionComponent::Find(Pawn);
 	Coordinator                          = Component;
+	const bool bUseCoordinatorCloseup = PreparationPresentation.HasCloseupStages();
+	const bool bUseCoordinatorVoice   = PreparationPresentation.VoiceSound != nullptr;
+
 	if (Pawn->HasAuthority())
 	{
 		PreparationHandle = BP_ApplyGameplayEffectToOwner(PreparationEffect);
@@ -158,9 +161,13 @@ void UGameplayAbility_PreDomainExpansion::ActivateAbility(FGameplayAbilitySpecHa
 			K2_EndAbility();
 			return;
 		}
+		if (bUseCoordinatorCloseup || bUseCoordinatorVoice)
+		{
+			Component->StartPreparationPresentation(Pawn, PreparationPresentation);
+		}
 	}
 
-	if (CameraShotTag.IsValid())
+	if (!bUseCoordinatorCloseup && CameraShotTag.IsValid())
 	{
 		if (UAbilityTask_PlayCameraShot* ShotTask = UAbilityTask_PlayCameraShot::PlayCameraShot(this, CameraShotTag))
 		{
@@ -178,7 +185,7 @@ void UGameplayAbility_PreDomainExpansion::ActivateAbility(FGameplayAbilitySpecHa
 				VFX = UNiagaraFunctionLibrary::SpawnSystemAttached(PreparationVFX, Root, NAME_None,
 				                                                   FVector::ZeroVector, FRotator::ZeroRotator, EAttachLocation::KeepRelativeOffset, true);
 			}
-			if (PreparationSound)
+			if (!bUseCoordinatorVoice && PreparationSound)
 			{
 				Audio = UGameplayStatics::SpawnSoundAttached(PreparationSound, Root);
 			}
@@ -190,7 +197,12 @@ void UGameplayAbility_PreDomainExpansion::ActivateAbility(FGameplayAbilitySpecHa
 			CameraInstance = Player->PlayerCameraManager->StartCameraShake(CameraMotion);
 		}
 	}
-	WaitForWindow();
+
+	// 仅由权威服务端驱动前摇时长计时与正常结束，避免 LocalPredicted 客户端提前发送 ServerEndAbility 与服务端竞态导致被误判取消
+	if (Pawn->HasAuthority())
+	{
+		WaitForWindow(FMath::Min(PreparationPollInterval, PreparationDuration));
+	}
 }
 
 void UGameplayAbility_PreDomainExpansion::EndAbility(FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
@@ -209,6 +221,9 @@ void UGameplayAbility_PreDomainExpansion::EndAbility(FGameplayAbilitySpecHandle 
 		PreparationHandle.Invalidate();
 		if (bFinishPreparation && IsValid(Pawn) && Pawn->HasAuthority() && IsValid(Component))
 		{
+			const double ElapsedSeconds = GetWorld() ? (GetWorld()->GetTimeSeconds() - ActivationStartTime) : 0.0;
+			UE_LOGF(LogDomainAbility, Log, "PreDomainExpansion ending on Authority: Pawn=%ls Cancelled=%d WindowElapsed=%d Elapsed=%.2fs/%.2fs",
+				*GetNameSafe(Pawn), bWasCancelled ? 1 : 0, bWindowElapsed ? 1 : 0, ElapsedSeconds, PreparationDuration);
 			Component->FinishPreparation(Pawn, bWasCancelled || !bWindowElapsed);
 		}
 		if (EffectToRemove.IsValid())
@@ -240,30 +255,48 @@ void UGameplayAbility_PreDomainExpansion::EndAbility(FGameplayAbilitySpecHandle 
 	Super::EndAbility(Handle, ActorInfo, ActivationInfo, bReplicateEndAbility, bWasCancelled);
 }
 
+bool UGameplayAbility_PreDomainExpansion::HasPreparationWindowElapsed(double NowSeconds, double StartTimeSeconds, float DurationSeconds, float& OutRemainingSeconds)
+{
+	const double ElapsedSeconds   = FMath::Max(0.0, NowSeconds - StartTimeSeconds);
+	const double RemainingSeconds = static_cast<double>(FMath::Max(DurationSeconds, 0.0f)) - ElapsedSeconds;
+	if (RemainingSeconds <= KINDA_SMALL_NUMBER)
+	{
+		OutRemainingSeconds = 0.0f;
+		return true;
+	}
+	OutRemainingSeconds = static_cast<float>(RemainingSeconds);
+	return false;
+}
+
 void UGameplayAbility_PreDomainExpansion::HandleWindowElapsed()
 {
 	const APawn* Pawn = Participant.Get();
-	if (Pawn && Pawn->HasAuthority() && Coordinator.IsValid() && !Coordinator->IsPreparing(Participant.Get()))
+	if (!IsValid(Pawn) || !Pawn->HasAuthority())
+	{
+		return;
+	}
+	if (Coordinator.IsValid() && !Coordinator->IsPreparing(Participant.Get()))
 	{
 		K2_EndAbility();
 		return;
 	}
 
-	Elapsed += PreparationPollInterval;
-	if (Elapsed >= PreparationDuration)
+	const double Now              = GetWorld() ? GetWorld()->GetTimeSeconds() : (ActivationStartTime + static_cast<double>(PreparationDuration));
+	float        RemainingSeconds = 0.0f;
+	if (HasPreparationWindowElapsed(Now, ActivationStartTime, PreparationDuration, RemainingSeconds))
 	{
 		bWindowElapsed = true;
 		K2_EndAbility();
 	}
 	else
 	{
-		WaitForWindow();
+		WaitForWindow(FMath::Clamp(RemainingSeconds, 0.005f, PreparationPollInterval));
 	}
 }
 
-void UGameplayAbility_PreDomainExpansion::WaitForWindow()
+void UGameplayAbility_PreDomainExpansion::WaitForWindow(float DelaySeconds)
 {
-	UAbilityTask_WaitDelay* Delay = UAbilityTask_WaitDelay::WaitDelay(this, PreparationPollInterval);
+	UAbilityTask_WaitDelay* Delay = UAbilityTask_WaitDelay::WaitDelay(this, FMath::Max(DelaySeconds, 0.005f));
 	Delay->OnFinish.AddDynamic(this, &ThisClass::HandleWindowElapsed);
 	Delay->ReadyForActivation();
 }

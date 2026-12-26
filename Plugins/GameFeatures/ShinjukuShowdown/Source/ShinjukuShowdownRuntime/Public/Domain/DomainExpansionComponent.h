@@ -24,6 +24,9 @@ public:
 	UFUNCTION(BlueprintCallable)
 	UE_API bool RegisterPreparation(APawn* Pawn, FGameplayTag HeroTag, TSubclassOf<UGameplayAbility> ExpansionAbility);
 
+	/** 为已登记前摇启动分阶段正面特写与同步台词语音演出（支持同步至范围内对手并交接至展开特效播放瞬间）。 */
+	UE_API void StartPreparationPresentation(APawn* Pawn, const FDomainPreparationPresentationConfig& Presentation);
+
 	/** 仅正常结束的前摇可以尝试独立展开。 */
 	UFUNCTION(BlueprintCallable)
 	UE_API void FinishPreparation(APawn* Pawn, bool bCancelled);
@@ -109,6 +112,7 @@ private:
 	friend class FDomainTransitionStageTimingTest;
 	friend class FDomainSpatialContinuityTest;
 	friend class FDomainDeferredExteriorSpawnTest;
+	friend class FDomainTwoStageCloseupTest;
 
 	UPROPERTY()
 	TArray<FDomainExpansionSession> Sessions;
@@ -117,6 +121,7 @@ private:
 
 	TSet<TWeakObjectPtr<APawn>>                                    Reserved;
 	TMap<TWeakObjectPtr<UAbilitySystemComponent>, FDelegateHandle> EffectGuards;
+	TMap<TWeakObjectPtr<APawn>, TArray<FDomainActiveCloseupHandle>> PendingHandOffCloseups;
 	bool                                                           bDestroyAfterReturn       = false;
 	bool                                                           bPromoteChildrenOnDestroy = false;
 
@@ -170,8 +175,29 @@ private:
 	// 角色已离开独立领域关卡回到主世界后触发结束阶段黑影滤镜与脑后粒子演出
 	bool TryTriggerPostReturnClosePresentation(FDomainExpansionSession& Session, double Now);
 
-	// 根据是否存在待落地触发结束演出的会话动态调整组件 Tick 频率
+	// 根据是否存在待落地触发结束演出或需逐帧计时的特写交接动态调整组件 Tick 频率
 	void RefreshComponentTickInterval();
+
+	// 推进前摇分阶段正面特写并在到达下一段时刻时无闪烁硬切
+	void TickPreparationPresentation(FDomainPreparation& Preparation, double Now);
+
+	// 将指定前摇阶段特写压入所有受影响角色后再回收旧阶段句柄，实现零闪烁硬切
+	void ApplyPreparationCloseupStage(FDomainPreparation& Preparation, int32 StageIndex);
+
+	// 释放单条前摇的活跃特写句柄并可选停止所有受影响客户端的前摇台词语音
+	void ReleasePreparationPresentation(FDomainPreparation& Preparation, bool bStopVoice);
+
+	// 回收一组领域特写句柄
+	void ReleaseCloseupHandles(TArray<FDomainActiveCloseupHandle>& Handles);
+
+	// 将前摇交接来的特写句柄挂接到新会话，在展开粒子触发瞬间精确释放
+	void AttachHandOffCloseupToSession(FDomainExpansionSession& Session, double Now, bool bPlayedOpenStage);
+
+	// 释放会话上保持至展开粒子触发瞬间的特写句柄
+	void ReleaseSessionOpenCloseup(FDomainExpansionSession& Session);
+
+	// 清理尚未被会话接管的待交接特写句柄（防止触发失败或异常销毁时残留）
+	void ClearAllPendingHandOffCloseups();
 
 	// 返回指定阶段对应的过渡演出配置
 	static const FDomainTransitionStageConfig& GetTransitionStageConfig(const FDomainExpansionSettings& Settings, EDomainTransitionStage Stage);

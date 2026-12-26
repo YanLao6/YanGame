@@ -192,6 +192,9 @@ class UDirectedShotCameraNode : public UCameraNode
 	GENERATED_BODY()
 
 public:
+	/** 解析定向特写锚点世界位置（优先读取 AnchorSocketName 对应第三人称骨骼/插槽，缺省或缺失时回退至 ActorLocation）。 */
+	static UE_API FVector ResolveAnchorLocation(const AActor* AnchorActor, FName AnchorSocketName);
+
 	/** 依据锚点位置、水平朝向、目标点与侧向符号计算无碰撞时的定向机位位置与朝向。 */
 	static UE_API void ComputeDirectedPose(
 		const FVector& AnchorLocation,
@@ -242,6 +245,14 @@ public:
 	/** 激活后机位朝向跟随平滑速度（<=0 表示实时锁定目标）。 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan|Camera", meta = (ClampMin = "0.0"))
 	float RotationInterpSpeed = 0.0f;
+
+	/** 可选锚点骨骼或插槽名（如 head）；非空时锁定该骨骼位置并保持角色水平前向，留空时以 ActorLocation 为锚点。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan|Camera")
+	FName AnchorSocketName = NAME_None;
+
+	/** 可选近裁剪面覆写（cm，<=0 沿用全局默认；极近特写可设为 2~3cm 防前景手印裁切）。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan|Camera")
+	float NearClippingPlane = -1.0f;
 
 protected:
 	//~Begin UCameraNode Interface

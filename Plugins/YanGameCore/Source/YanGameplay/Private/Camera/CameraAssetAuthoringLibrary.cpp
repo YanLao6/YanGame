@@ -11,6 +11,7 @@
 #include "Directors/SingleCameraDirector.h"
 #include "Hero/HeroCamera.h"
 #include "Math/PerlinNoise.h"
+#include "Nodes/Blends/PopBlendCameraNode.h"
 #include "Nodes/Blends/SmoothBlendCameraNode.h"
 #include "Nodes/Collision/CollisionPushCameraNode.h"
 #include "Nodes/Common/ArrayCameraNode.h"
@@ -80,6 +81,13 @@ namespace
 		return Transition;
 	}
 
+	UCameraRigTransition* MakePopTransition(UObject* Outer)
+	{
+		UCameraRigTransition* Transition = NewObject<UCameraRigTransition>(Outer, NAME_None, RF_Transactional);
+		Transition->Blend = NewObject<UPopBlendCameraNode>(Outer, NAME_None, RF_Transactional);
+		return Transition;
+	}
+
 	void ApplySmoothTransitions(UCameraRigAsset* Rig, float EnterBlendTime, float ExitBlendTime)
 	{
 		Rig->EnterTransitions.Reset();
@@ -89,9 +97,18 @@ namespace
 		{
 			Rig->EnterTransitions.Add(MakeSmoothTransition(Rig, EnterBlendTime));
 		}
+		else if (FMath::IsNearlyZero(EnterBlendTime))
+		{
+			Rig->EnterTransitions.Add(MakePopTransition(Rig));
+		}
+
 		if (ExitBlendTime > 0.0f)
 		{
 			Rig->ExitTransitions.Add(MakeSmoothTransition(Rig, ExitBlendTime));
+		}
+		else if (FMath::IsNearlyZero(ExitBlendTime))
+		{
+			Rig->ExitTransitions.Add(MakePopTransition(Rig));
 		}
 	}
 
@@ -606,7 +623,9 @@ bool UCameraAssetAuthoringLibrary::ConfigureDirectedShotRig(
 	float            ExitBlendTime,
 	bool             bEnablePostProcess,
 	float            VignetteIntensity,
-	float            ChromaticAberration)
+	float            ChromaticAberration,
+	FName            AnchorSocketName,
+	float            NearClippingPlane)
 {
 #if WITH_EDITOR
 	if (!CameraRig)
@@ -625,6 +644,8 @@ bool UCameraAssetAuthoringLibrary::ConfigureDirectedShotRig(
 	DirectedNode->DutchRollDegrees = DutchRollDegrees;
 	DirectedNode->bMirrorLateralByShotScalar = bMirrorLateralByShotScalar;
 	DirectedNode->CollisionProbeRadius = FMath::Max(CollisionProbeRadius, 0.0f);
+	DirectedNode->AnchorSocketName = AnchorSocketName;
+	DirectedNode->NearClippingPlane = NearClippingPlane;
 	RootArray->Children.Add(DirectedNode);
 
 	UFieldOfViewCameraNode* FovNode = CreateRigChildObject<UFieldOfViewCameraNode>(CameraRig, TEXT("ShotFOV"));

@@ -1,6 +1,7 @@
 #include "Domain/DomainExpansionClientComponent.h"
 
 #include "Camera/PlayerCameraManager.h"
+#include "Components/AudioComponent.h"
 #include "Domain/DomainExpansionComponent.h"
 #include "Domain/DomainExpansionInternal.h"
 #include "Domain/DomainShadowFilterCameraModifier.h"
@@ -9,9 +10,11 @@
 #include "GameFramework/GameStateBase.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
+#include "Kismet/GameplayStatics.h"
 #include "NiagaraComponent.h"
 #include "NiagaraFunctionLibrary.h"
 #include "NiagaraSystem.h"
+#include "Sound/SoundBase.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(DomainExpansionClientComponent)
 
@@ -169,15 +172,18 @@ void UDomainExpansionClientComponent::ClientPlayTransitionStage_Implementation(
 		}
 	}
 
-	// 第二步：登记粒子延迟队列（默认 0.3s 后在脑后 5m 水平位置生成）
-	if (Config.ParticleSystem)
+	// 第二步：登记粒子与单次音效延迟队列（默认 0.3s 后在胶囊体顶部后方 5m 水平位置同步触发）
+	if (Config.ParticleSystem || Config.ParticleSound)
 	{
 		FDomainPendingTransitionVFX& Pending = PendingTransitionVFX.AddDefaulted_GetRef();
 		Pending.SessionId                    = SessionId;
 		Pending.Stage                        = Stage;
 		Pending.ParticleSystem               = Config.ParticleSystem;
+		Pending.ParticleSound                = Config.ParticleSound;
 		Pending.SpawnTransform               = SpawnTransform;
 		Pending.ParticleScale                = FMath::Max(Config.ParticleScale, 0.1f);
+		Pending.SoundVolumeMultiplier        = FMath::Max(Config.SoundVolumeMultiplier, 0.0f);
+		Pending.bPlaySound2D                 = bApplyShadowFilter;
 		Pending.RemainingDelaySeconds        = FMath::Max(Config.ParticleDelaySeconds, 0.0f);
 
 		if (Pending.RemainingDelaySeconds <= KINDA_SMALL_NUMBER)
@@ -186,15 +192,15 @@ void UDomainExpansionClientComponent::ClientPlayTransitionStage_Implementation(
 		}
 		else
 		{
-			// 存在待触发粒子时切至逐帧计时以保证 0.3s 延迟精度
+			// 存在待触发粒子或音效时切至逐帧计时以保证 0.3s 延迟精度
 			SetComponentTickInterval(0.0f);
 		}
 	}
 
-	UE_LOGF(LogDomainExpansionClient, Log, "ClientPlayTransitionStage: Session=%d Stage=%d ApplyFilter=%d Delay=%.2fs Loc=(%.1f, %.1f, %.1f) System=%ls",
+	UE_LOGF(LogDomainExpansionClient, Log, "ClientPlayTransitionStage: Session=%d Stage=%d ApplyFilter=%d Delay=%.2fs Loc=(%.1f, %.1f, %.1f) System=%ls Sound=%ls",
 		SessionId, static_cast<int32>(Stage), bApplyShadowFilter ? 1 : 0, Config.ParticleDelaySeconds,
 		SpawnTransform.GetLocation().X, SpawnTransform.GetLocation().Y, SpawnTransform.GetLocation().Z,
-		*GetNameSafe(Config.ParticleSystem));
+		*GetNameSafe(Config.ParticleSystem), *GetNameSafe(Config.ParticleSound));
 }
 
 void UDomainExpansionClientComponent::ClientStopShadowFilter_Implementation(bool bImmediate)
@@ -203,6 +209,49 @@ void UDomainExpansionClientComponent::ClientStopShadowFilter_Implementation(bool
 	{
 		Modifier->StopShadowFilter(bImmediate);
 	}
+}
+
+void UDomainExpansionClientComponent::ClientPlayPreparationVoice_Implementation(USoundBase* VoiceSound, float VolumeMultiplier)
+{
+	ClientStopPreparationVoice_Implementation();
+	if (!VoiceSound)
+	{
+		return;
+	}
+
+	if (UWorld* World = GetWorld(); World && World->bAllowAudioPlayback)
+	{
+		if (UAudioComponent* AudioComp = UGameplayStatics::CreateSound2D(
+			World,
+			VoiceSound,
+			FMath::Max(VolumeMultiplier, 0.0f),
+			1.0f,
+			0.0f,
+			nullptr,
+			/*bPersistAcrossLevelTransition=*/false,
+			/*bAutoDestroy=*/true))
+		{
+			AudioComp->bIsUISound = false;
+			AudioComp->Play(0.0f);
+			ActivePreparationVoice = AudioComp;
+		}
+	}
+
+	++PlayedPreparationVoiceCount;
+	bPreparationVoiceActive = true;
+
+	UE_LOGF(LogDomainExpansionClient, Log, "ClientPlayPreparationVoice: Sound=%ls Vol=%.2f",
+		*GetNameSafe(VoiceSound), VolumeMultiplier);
+}
+
+void UDomainExpansionClientComponent::ClientStopPreparationVoice_Implementation()
+{
+	if (UAudioComponent* AudioComp = ActivePreparationVoice.Get())
+	{
+		AudioComp->Stop();
+	}
+	ActivePreparationVoice.Reset();
+	bPreparationVoiceActive = false;
 }
 
 void UDomainExpansionClientComponent::ClientSetOverloadLock_Implementation(bool bLocked)
@@ -293,10 +342,60 @@ void UDomainExpansionClientComponent::TickPendingTransitionVFX(float DeltaTime)
 				Item.SessionId, static_cast<int32>(Item.Stage), Location.X, Location.Y, Location.Z, Rotation.Yaw, Item.ParticleScale, *GetNameSafe(SpawnedComp));
 		}
 
+		if (World && Item.ParticleSound)
+		{
+			UAudioComponent* SpawnedAudio = nullptr;
+			if (World->bAllowAudioPlayback)
+			{
+				if (Item.bPlaySound2D)
+				{
+					SpawnedAudio = UGameplayStatics::CreateSound2D(
+						World,
+						Item.ParticleSound,
+						Item.SoundVolumeMultiplier,
+						1.0f,
+						0.0f,
+						nullptr,
+						/*bPersistAcrossLevelTransition=*/false,
+						/*bAutoDestroy=*/true);
+					if (SpawnedAudio)
+					{
+						SpawnedAudio->bIsUISound = false;
+						SpawnedAudio->Play(0.0f);
+					}
+				}
+				else
+				{
+					SpawnedAudio = UGameplayStatics::SpawnSoundAtLocation(
+						World,
+						Item.ParticleSound,
+						Location,
+						Rotation,
+						Item.SoundVolumeMultiplier,
+						1.0f,
+						0.0f,
+						nullptr,
+						nullptr,
+						/*bAutoDestroy=*/true);
+				}
+				if (SpawnedAudio)
+				{
+					ActiveTransitionAudio.Add(SpawnedAudio);
+				}
+			}
+			++SpawnedTransitionSoundCount;
+			LastPlayedTransitionSound = Item.ParticleSound;
+
+			UE_LOGF(LogDomainExpansionClient, Log, "Played domain transition SFX: Session=%d Stage=%d 2D=%d Sound=%ls Vol=%.2f Comp=%ls",
+				Item.SessionId, static_cast<int32>(Item.Stage), Item.bPlaySound2D ? 1 : 0,
+				*GetNameSafe(Item.ParticleSound), Item.SoundVolumeMultiplier, *GetNameSafe(SpawnedAudio));
+		}
+
 		PendingTransitionVFX.RemoveAt(Index);
 	}
 
 	ActiveTransitionVFX.RemoveAll([](const TWeakObjectPtr<UNiagaraComponent>& Comp) { return !Comp.IsValid(); });
+	ActiveTransitionAudio.RemoveAll([](const TWeakObjectPtr<UAudioComponent>& Audio) { return !Audio.IsValid(); });
 
 	if (PendingTransitionVFX.IsEmpty())
 	{
@@ -349,6 +448,7 @@ void UDomainExpansionClientComponent::CleanupTransitionPresentation(bool bDestro
 
 	if (bDestroyActiveVFX)
 	{
+		ClientStopPreparationVoice_Implementation();
 		for (const TWeakObjectPtr<UNiagaraComponent>& WeakComp : ActiveTransitionVFX)
 		{
 			if (UNiagaraComponent* Comp = WeakComp.Get())
@@ -356,8 +456,16 @@ void UDomainExpansionClientComponent::CleanupTransitionPresentation(bool bDestro
 				Comp->DestroyComponent();
 			}
 		}
+		for (const TWeakObjectPtr<UAudioComponent>& WeakAudio : ActiveTransitionAudio)
+		{
+			if (UAudioComponent* Audio = WeakAudio.Get())
+			{
+				Audio->Stop();
+			}
+		}
 	}
 	ActiveTransitionVFX.Reset();
+	ActiveTransitionAudio.Reset();
 }
 
 void UDomainExpansionClientComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
