@@ -149,3 +149,5 @@ Unreal Engine MCP
 
 - 同步 UE6 二进制依赖（`GitDependencies.exe`）前，若 `E:\UnrealEngine6\Engine\Plugins\Experimental\ModelContextProtocol\Extras\Proxy\Bin\Win64\unreal_mcp_proxy.exe` 正在运行且哈希有变化，可先将其同盘移动至 `E:\UnrealEngine6\Engine\Saved\unreal_mcp_proxy.exe.old`（不中断当前运行进程）再执行同步，避免文件占用失败。
 - 更新 UE6 后若 `YanGameMover` 报 `ULayeredMoveLogic` 构造/析构 `LNK2019`，检查 `E:\UnrealEngine6\Engine\Plugins\Experimental\Mover\Source\Mover\Public\LayeredMoveBase.h` 是否仍未导出类符号；需要为 `class MOVER_API ULayeredMoveLogic` 添加类导出并移除类内成员上重复的 `UE_API` 宏。
+- 在主关卡（含 `SM_SkySphere` / `SkyAtmosphere` / `Landscape`）中通过 `ULevelStreamingDynamic` 动态流送独立子空间（如领域展开内景）时，子空间包围天空球材质**禁止勾选 `bIsSky = true`**：`FSkyPassMeshProcessor` 在 `EMeshPass::SkyPass` 中关闭深度写入（`~DepthWrite`），会导致主世界的默认天空盒覆盖子空间天空，且下方穿透主世界地形与高度雾；应使用 `BlendMode = BLEND_Opaque`、`ShadingModel = MSM_Unlit`、`bIsSky = false`、`CastShadow = false` 以在 BasePass 正常写入深度并完全遮挡主世界场景。
+- 在 UE6 中编写全屏压暗/黑影氛围类后处理材质（`MD_PostProcess`）时，**避免放在 `BL_SceneColorBeforeBloom`**：`PostProcessing.cpp` 在 `BeforeBloom` 之后才用降采样 `QuarterResSceneColor` 运行自动曝光（EyeAdaptation），导致强压暗画面会被自动曝光反向拉亮抵消；应放在 `BL_SceneColorAfterTonemapping`，在 `[0, 1]` Tonemap 后空间对普通场景做暗化与暗角，同时按高光/冷蓝特征保留自发光特效穿透。

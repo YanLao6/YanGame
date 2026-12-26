@@ -223,7 +223,7 @@ static void MyCancelStance(UMoverComponent& MoverComp, const FMovementModifierHa
 {
     if (MoverComp.IsModifierActiveOrQueued(Handle))
     {
-        MoverComp.CancelModifierFromHandle(Handle);
+        MoverComp.CancelModifier(Handle);
     }
 }
 ```

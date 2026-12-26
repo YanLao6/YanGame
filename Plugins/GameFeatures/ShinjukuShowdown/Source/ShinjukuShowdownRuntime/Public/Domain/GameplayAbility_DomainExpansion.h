@@ -4,36 +4,40 @@
 #include "Domain/DomainExpansionTypes.h"
 #include "GameplayAbility_DomainExpansion.generated.h"
 
+#define UE_API SHINJUKUSHOWDOWNRUNTIME_API
 
+class APlayerCameraManager;
+class UAbilityTask_PlayCameraShot;
 class UAudioComponent;
 class UCameraShakeBase;
 class UDomainExpansionComponent;
 class UNiagaraComponent;
 class UNiagaraSystem;
-class APlayerCameraManager;
 class USoundBase;
 
-/** 编排领域会话，由协调组件处理异步流送和返回。 */
-UCLASS(Blueprintable)
-class SHINJUKUSHOWDOWNRUNTIME_API UGameplayAbility_DomainExpansion : public UYanGameplayAbility
+/** 编排领域会话，由协调组件处理异步流送、必中结算、押合与返回。 */
+UCLASS(MinimalAPI, Blueprintable)
+class UGameplayAbility_DomainExpansion : public UYanGameplayAbility
 {
 	GENERATED_BODY()
 
 public:
-	UGameplayAbility_DomainExpansion();
+	UE_API UGameplayAbility_DomainExpansion();
 
-	UPROPERTY(EditDefaultsOnly)
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Yan|Domain")
 	FDomainExpansionSettings Domain;
 
 protected:
 	//~Begin UGameplayAbility Interface
-	virtual void ActivateAbility(FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
+	UE_API virtual void ActivateAbility(FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
 		FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData) override;
-	virtual void EndAbility(FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
+	UE_API virtual void EndAbility(FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
 		FGameplayAbilityActivationInfo ActivationInfo, bool bReplicateEndAbility, bool bWasCancelled) override;
 	//~End UGameplayAbility Interface
 
 private:
+	friend class FDomainSoloAndAITargetTest;
+
 	UFUNCTION()
 	void HandleSessionFinished(int32 FinishedSession);
 
@@ -42,47 +46,51 @@ private:
 };
 
 /** GameState 承载的领域对抗，参与者由游戏事件给出。 */
-UCLASS(Blueprintable)
-class SHINJUKUSHOWDOWNRUNTIME_API UGameplayAbility_DomainAdversarial : public UGameplayAbility_DomainExpansion
+UCLASS(MinimalAPI, Blueprintable)
+class UGameplayAbility_DomainAdversarial : public UGameplayAbility_DomainExpansion
 {
 	GENERATED_BODY()
 };
 
-/** 管理领域前摇登记及本地演出。 */
-UCLASS(Blueprintable)
-class SHINJUKUSHOWDOWNRUNTIME_API UGameplayAbility_PreDomainExpansion : public UYanGameplayAbility
+/** 管理领域前摇登记、相机特写及本地演出。 */
+UCLASS(MinimalAPI, Blueprintable)
+class UGameplayAbility_PreDomainExpansion : public UYanGameplayAbility
 {
 	GENERATED_BODY()
 
 public:
-	UGameplayAbility_PreDomainExpansion();
+	UE_API UGameplayAbility_PreDomainExpansion();
 
-	UPROPERTY(EditDefaultsOnly)
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Yan|Domain")
 	TSubclassOf<UGameplayEffect> PreparationEffect;
 
-	UPROPERTY(EditDefaultsOnly)
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Yan|Domain")
 	FGameplayTag HeroTag;
 
-	UPROPERTY(EditDefaultsOnly)
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Yan|Domain")
 	TSubclassOf<UGameplayAbility> ExpansionAbility;
 
-	UPROPERTY(EditDefaultsOnly)
-	float PreparationDuration = 3.0f;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Yan|Domain", meta = (ClampMin = "0.1", ForceUnits = s))
+	float PreparationDuration = 2.0f;
 
-	UPROPERTY(EditDefaultsOnly)
+	/** 前摇期间播放的运镜目录标签（默认指向 Camera.Shot.DomainExpansion）。 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Yan|Domain")
+	FGameplayTag CameraShotTag;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Yan|Domain")
 	TSubclassOf<UCameraShakeBase> CameraMotion;
 
-	UPROPERTY(EditDefaultsOnly)
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Yan|Domain")
 	TObjectPtr<UNiagaraSystem> PreparationVFX;
 
-	UPROPERTY(EditDefaultsOnly)
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Yan|Domain")
 	TObjectPtr<USoundBase> PreparationSound;
 
 protected:
 	//~Begin UGameplayAbility Interface
-	virtual void ActivateAbility(FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
+	UE_API virtual void ActivateAbility(FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
 		FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData) override;
-	virtual void EndAbility(FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
+	UE_API virtual void EndAbility(FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
 		FGameplayAbilityActivationInfo ActivationInfo, bool bReplicateEndAbility, bool bWasCancelled) override;
 	//~End UGameplayAbility Interface
 
@@ -92,15 +100,17 @@ private:
 
 	void WaitForWindow();
 
-	FActiveGameplayEffectHandle PreparationHandle;
+	FActiveGameplayEffectHandle               PreparationHandle;
 	TWeakObjectPtr<UDomainExpansionComponent> Coordinator;
-	TWeakObjectPtr<APawn> Participant;
-	TWeakObjectPtr<UNiagaraComponent> VFX;
-	TWeakObjectPtr<UAudioComponent> Audio;
-	TWeakObjectPtr<APlayerCameraManager> CameraManager;
-	TWeakObjectPtr<UCameraShakeBase> CameraInstance;
-	float Elapsed = 0.0f;
-	bool bWindowElapsed = false;
-	bool bRegistered = false;
+	TWeakObjectPtr<APawn>                     Participant;
+	TWeakObjectPtr<UNiagaraComponent>         VFX;
+	TWeakObjectPtr<UAudioComponent>           Audio;
+	TWeakObjectPtr<APlayerCameraManager>      CameraManager;
+	TWeakObjectPtr<UCameraShakeBase>          CameraInstance;
+	TWeakObjectPtr<UAbilityTask_PlayCameraShot> CameraShotTask;
+	float                                     Elapsed        = 0.0f;
+	bool                                      bWindowElapsed = false;
+	bool                                      bRegistered    = false;
 };
 
+#undef UE_API

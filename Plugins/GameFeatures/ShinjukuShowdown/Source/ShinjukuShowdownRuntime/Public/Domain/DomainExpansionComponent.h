@@ -7,8 +7,8 @@
 
 #define UE_API SHINJUKUSHOWDOWNRUNTIME_API
 
-/** GameState 上的服务器裁决与领域实例生命周期。 */
-UCLASS(MinimalAPI, Blueprintable, meta=(BlueprintSpawnableComponent))
+/** GameState 上的服务器裁决、领域流送会话、必中结算与押合生命周期协调器。 */
+UCLASS(MinimalAPI, Blueprintable, meta = (BlueprintSpawnableComponent))
 class UDomainExpansionComponent : public UActorComponent
 {
 	GENERATED_BODY()
@@ -28,7 +28,7 @@ public:
 	UFUNCTION(BlueprintCallable)
 	UE_API void FinishPreparation(APawn* Pawn, bool bCancelled);
 
-	/** 由已授权激活的领域 Ability 建立流送会话。 */
+	/** 由已授权激活的领域 Ability 建立流送会话（单人测试展开时 Target 可为空）。 */
 	UFUNCTION(BlueprintCallable)
 	UE_API int32 BeginDomain(APawn* DomainOwner, APawn* Target, const FDomainExpansionSettings& Settings);
 
@@ -43,18 +43,56 @@ public:
 	UFUNCTION(BlueprintPure)
 	UE_API bool IsPreparing(APawn* Pawn) const;
 
+	/** 查询指定会话当前所处的生命周期阶段；不存在则返回 Returning。 */
+	UE_API EDomainSessionPhase GetSessionPhase(int32 SessionId) const;
+
+	/** 查询指定会话的押合胜者；未分出胜负时返回 None。 */
+	UE_API EDomainClashWinner GetSessionClashWinner(int32 SessionId) const;
+
+	/** 返回当前仍存活的会话数量。 */
+	UE_API int32 GetActiveSessionCount() const { return Sessions.Num(); }
+
+	/** 计算施术者胶囊体顶部后方指定 World 水平距离处的粒子生成位姿（不受骨骼待机动作影响，纯水平偏移，Pitch/Roll 归零）。 */
+	UFUNCTION(BlueprintPure, Category = "Yan|Domain")
+	static UE_API FTransform ComputeBehindHeadHorizontalTransform(const APawn* Caster, float BehindHeadDistanceCm, float VerticalOffsetCm = 20.0f);
+
+	/** 基于参考世界位姿计算其胶囊体顶部水平后方的粒子生成位姿（施术者失效时的回退定位）。 */
+	static UE_API FTransform ComputeBehindReferenceHorizontalTransform(const FTransform& ReferenceTransform, float BehindHeadDistanceCm, float TopHeightFallbackCm = 90.0f, float VerticalOffsetCm = 20.0f);
+
+	/** 按展开领域前双方的站位与朝向，平移映射计算进入独立领域内景后的落点与朝向（保持相对站位与水平朝向）。 */
+	static UE_API void ComputeInteriorEntryTransforms(
+		const FTransform& SelfPreTransform,
+		const FTransform& TargetPreTransform,
+		bool              bHasTarget,
+		const FVector&    InteriorAnchor,
+		float             MaxHorizontalRadiusCm,
+		FVector&          OutMainWorldAnchor,
+		FTransform&       OutSelfEntry,
+		FTransform&       OutTargetEntry);
+
+	/** 按离开领域前双方在独立内景中的当前站位与朝向，逆向平移映射计算返回主世界的目标位姿。 */
+	static UE_API void ComputeMainWorldReturnTransforms(
+		const FTransform& SelfInteriorTransform,
+		const FTransform& TargetInteriorTransform,
+		bool              bHasTarget,
+		const FVector&    InteriorAnchor,
+		const FVector&    MainWorldAnchor,
+		float             MaxHorizontalRadiusCm,
+		FTransform&       OutSelfReturn,
+		FTransform&       OutTargetReturn);
+
 	UPROPERTY(BlueprintAssignable)
 	FDomainSessionFinished OnSessionFinished;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	TSubclassOf<UGameplayAbility> AdversarialAbility;
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, meta=(ClampMin="1"))
-	float MatchDistance = 2000.f;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, meta = (ClampMin = "1"))
+	float MatchDistance = 2000.0f;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	FVector InstanceOrigin = FVector(0, 0, 100000);
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, meta=(ClampMin="10000"))
-	float InstanceSpacing = 50000.f;
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, meta=(ClampMin="1"))
-	float LoadTimeout = 30.f;
+	FVector InstanceOrigin = FVector(0.0, 0.0, 100000.0);
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, meta = (ClampMin = "10000"))
+	float InstanceSpacing = 50000.0f;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, meta = (ClampMin = "1"))
+	float LoadTimeout = 30.0f;
 
 	UE_API void ClientReady(APlayerController* Player, int32 SessionId, int32 Slot, bool bSuccess, bool bReturned);
 
@@ -66,6 +104,11 @@ public:
 
 private:
 	friend class FDomainRemovalTest;
+	friend class FDomainOpenRadiusAndSliceTest;
+	friend class FDomainClashAndDominanceTest;
+	friend class FDomainTransitionStageTimingTest;
+	friend class FDomainSpatialContinuityTest;
+	friend class FDomainDeferredExteriorSpawnTest;
 
 	UPROPERTY()
 	TArray<FDomainExpansionSession> Sessions;
@@ -85,6 +128,66 @@ private:
 	void  ActivateSession(FDomainExpansionSession& Session);
 	void  RemoveAttributeListeners(FDomainExpansionSession& Session);
 	void  UpdateViewers(FDomainExpansionSession& Session);
+
+	// 带有独立内景的领域延迟至双方进入内景后再在主世界生成外部结界（黑球/神龛）
+	static bool ShouldDeferExteriorSpawn(const FDomainExpansionSettings& Settings);
+
+	// 按主世界记录位姿流送外部结界槽位（Slot 0 / 可选 Slot 1），返回是否加载成功
+	bool SpawnExteriorInstances(FDomainExpansionSession& Session, bool bSyncViewers);
+
+	// 同步并驱动指定外部槽位（服务端与全部客户端观战者/参与者）的表现阶段与裂纹强度
+	void NotifyExteriorSlotPhase(FDomainExpansionSession& Session, int32 Slot, EDomainExteriorPhase Phase, float CrackAlpha, bool bForceSync = false);
+
+	// 坍塌并立即关闭指定外部槽位碰撞；bAllSlots 为 true 时坍塌会话全部外部槽位
+	void CollapseExteriorSlots(FDomainExpansionSession& Session, int32 SpecificSlot = INDEX_NONE);
+
+	// 施加/解除无量空处必中禁锢（Mover 移速归零 + 客户端移动与视角锁）
+	void ApplySureHitImmobilize(FDomainExpansionSession& Session, APawn* TargetPawn);
+	void ClearSureHitImmobilize(FDomainExpansionSession& Session);
+
+	// 驱动开放领域按物理半径实时更新范围内敌方 GE、周期必中斩击与建筑切割
+	void TickOpenDomain(FDomainExpansionSession& Session, APawn* Caster, UAbilitySystemComponent* CasterASC, const FVector& Center, const TArray<TSubclassOf<UGameplayEffect>>& ActiveTargetEffects, double Now);
+	void ClearOpenDomainTargets(FDomainExpansionSession& Session);
+
+	// 切割开放领域半径内随机选取的可斩击建筑块
+	void SliceBuildingsInRadius(FDomainExpansionSession& Session, const FVector& Center);
+
+	// 结算领域押合期间的持续外侧削弱、裂纹同步与胜负切换
+	void TickAdversarialClash(FDomainExpansionSession& Session, float DeltaTime, double Now);
+
+	// 押合中分出胜负后切换至胜者压制阶段或直接返程
+	void ResolveClashOutcome(FDomainExpansionSession& Session, double Now);
+
+	// 领域结束时应用收尾 GE 与术式熔断
+	void ApplySessionEndEffectsAndBurnout(FDomainExpansionSession& Session);
+
+	// 播放传送过渡镜头淡入淡出（仅面向拥有本地 PlayerController 的参与者）
+	void PlayTransitionFadeForParticipants(const FDomainExpansionSession& Session, bool bFadeToColor);
+
+	// 统一触发领域开场或结束阶段的黑影滤镜与脑后水平粒子演出（参与者含滤镜，观战者同步粒子）
+	bool TriggerTransitionStage(FDomainExpansionSession& Session, EDomainTransitionStage Stage, double Now);
+
+	// 角色已离开独立领域关卡回到主世界后触发结束阶段黑影滤镜与脑后粒子演出
+	bool TryTriggerPostReturnClosePresentation(FDomainExpansionSession& Session, double Now);
+
+	// 根据是否存在待落地触发结束演出的会话动态调整组件 Tick 频率
+	void RefreshComponentTickInterval();
+
+	// 返回指定阶段对应的过渡演出配置
+	static const FDomainTransitionStageConfig& GetTransitionStageConfig(const FDomainExpansionSettings& Settings, EDomainTransitionStage Stage);
+
+	// 从独立内景关卡的 ADomainEntryPoint 提取内景中心锚点与安全落点高度
+	static bool FindInteriorAnchor(ULevelStreamingDynamic* InteriorLevel, FVector& OutInteriorAnchor);
+
+	// 将内景逆映射得到的主世界目标位姿做防穿墙扫掠、贴地修正与防重叠校验，异常时回退至安全原位并保留朝向
+	FTransform ResolveSafeMainWorldReturnTransform(
+		APawn*                       Pawn,
+		const FTransform&            DesiredTransform,
+		const FTransform&            SafeFallbackTransform,
+		const TArray<const AActor*>& IgnoredActors) const;
+
+	// 在即将退出独立领域内景时，基于当前内景站位与朝向刷新主世界安全返程位姿
+	void UpdateDynamicReturnTransformsFromInterior(FDomainExpansionSession& Session);
 };
 
 #undef UE_API

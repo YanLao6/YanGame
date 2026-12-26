@@ -708,7 +708,7 @@ static void MyClearSlow(UMoverComponent& MoverComp, const FMovementModifierHandl
 {
     if (MoverComp.IsModifierActiveOrQueued(SlowHandle))
     {
-        MoverComp.CancelModifierFromHandle(SlowHandle);
+        MoverComp.CancelModifier(SlowHandle);
     }
 }
 ```

@@ -153,6 +153,8 @@ If an item is uncertain, `Read` the relevant declaration or a narrow range aroun
 8. `lint_files` weak warnings about that narrow `#define protected public` shim are acceptable when the protected hook is the API under test. Do not rewrite the test into an indirect path that stops exercising the hook just to silence them.
 9. For a domain-specific test pattern, read the matching reference only when needed; keep the core workflow focused on the requested behavior, real API, required state, and observable boundaries.
 10. Never attach `EAutomationTestFlags::SmokeFilter` to tests that call `UWorld::CreateWorld` or depend on `GEngine`/engine subsystems: smoke tests execute automatically during `FEngineLoop::FinalizePreInit` while `GEngine` is still null, crashing editor/commandlet startup on `UWorld::InitializeNewWorld`. Use `EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter` (or `EngineFilter`) instead.
+11. In standalone test worlds created via `UWorld::CreateWorld` (where `World->InitializeActorsForPlay` is not called), `World->SpawnActor<APlayerController>()` does not invoke `AController::PostInitializeComponents()`, so `World->GetPlayerControllerIterator()` remains empty until the test explicitly calls `World->AddController(PC)`.
+12. Never pass a bare `NewObject<UNiagaraSystem>()` directly into `UNiagaraFunctionLibrary::SpawnSystemAtLocation()` / `UNiagaraComponent::Activate()` in UE6: without compiled spawn/update scripts (`SystemSpawnScript` / `SystemUpdateScript`), `UNiagaraScript::ComputeVMCompilationId()` hits an out-of-bounds assertion crash. Guard runtime spawns with `System->IsValid()` and/or use a valid compiled Niagara asset in integration tests.
 
 ## References
 
