@@ -24,6 +24,7 @@ namespace
 	using namespace UE::Geometry;
 
 	constexpr double PlaneCutToleranceCm = 1e-3;
+	constexpr double CapLoopPlaneToleranceCm = 1.5;
 	constexpr double CoincidentMergeToleranceCm = 0.05;
 	constexpr double StaticMeshWeldGridScale = 100.0; // 0.01 cm 精度焊合硬边共位置顶点
 
@@ -86,41 +87,58 @@ namespace
 		return 0.5 * FMath::Abs(CrossZ);
 	}
 
-	// 统计子块在锚定高度带内的底部支撑面积及接触状态
+	// 统计子块在锚定高度带内的底部支撑面积及接触状态；在允许开放底面模型时补充底边顶点包络支撑面积
 	bool EvaluateAnchorSupport(
 		const FDynamicMesh3& SubMesh,
 		const double AnchorPlaneZ,
 		const double AnchorHeightCm,
 		const double ReferenceBaseAreaCm2,
-		const double MinAnchorContactRatio)
+		const double MinAnchorContactRatio,
+		const bool bAllowOpenBaseFallback)
 	{
 		const double AnchorThresholdZ = AnchorPlaneZ + AnchorHeightCm;
 		double AnchoredAreaCm2 = 0.0;
 		bool bHasVertexOnAnchor = false;
+		double MinAnchorX = TNumericLimits<double>::Max();
+		double MaxAnchorX = TNumericLimits<double>::Lowest();
+		double MinAnchorY = TNumericLimits<double>::Max();
+		double MaxAnchorY = TNumericLimits<double>::Lowest();
+		int32 AnchorVertexCount = 0;
 
-		for (const int32 TID : SubMesh.TriangleIndicesItr())
+		for (const int32 VID : SubMesh.VertexIndicesItr())
 		{
-			FVector3d V0, V1, V2;
-			SubMesh.GetTriVertices(TID, V0, V1, V2);
-
-			const bool bV0In = (V0.Z <= AnchorThresholdZ);
-			const bool bV1In = (V1.Z <= AnchorThresholdZ);
-			const bool bV2In = (V2.Z <= AnchorThresholdZ);
-			if (bV0In || bV1In || bV2In)
+			const FVector3d V = SubMesh.GetVertex(VID);
+			if (V.Z <= AnchorThresholdZ)
 			{
 				bHasVertexOnAnchor = true;
-			}
-
-			// 三个顶点均落在锚定高度带内的底面三角形（且法线偏向下方或近似水平）贡献真实底面支撑面积
-			if (bV0In && bV1In && bV2In)
-			{
-				AnchoredAreaCm2 += ComputeTriangleXYArea(V0, V1, V2);
+				++AnchorVertexCount;
+				MinAnchorX = FMath::Min(MinAnchorX, V.X);
+				MaxAnchorX = FMath::Max(MaxAnchorX, V.X);
+				MinAnchorY = FMath::Min(MinAnchorY, V.Y);
+				MaxAnchorY = FMath::Max(MaxAnchorY, V.Y);
 			}
 		}
 
 		if (!bHasVertexOnAnchor)
 		{
 			return false;
+		}
+
+		for (const int32 TID : SubMesh.TriangleIndicesItr())
+		{
+			FVector3d V0, V1, V2;
+			SubMesh.GetTriVertices(TID, V0, V1, V2);
+
+			if (V0.Z <= AnchorThresholdZ && V1.Z <= AnchorThresholdZ && V2.Z <= AnchorThresholdZ)
+			{
+				AnchoredAreaCm2 += ComputeTriangleXYArea(V0, V1, V2);
+			}
+		}
+
+		// 对于底面敞口的真实美术模型，底面无封口三角形，使用底边环在水平面上的包络面积估算支撑投影
+		if (bAllowOpenBaseFallback && AnchoredAreaCm2 < 1.0 && AnchorVertexCount >= 3 && MaxAnchorX > MinAnchorX && MaxAnchorY > MinAnchorY)
+		{
+			AnchoredAreaCm2 = (MaxAnchorX - MinAnchorX) * (MaxAnchorY - MinAnchorY);
 		}
 
 		const double SafeRefArea = FMath::Max(ReferenceBaseAreaCm2, 1.0);
@@ -139,6 +157,32 @@ namespace
 			MaxProj = FMath::Max(MaxProj, Proj);
 		}
 		return (MaxProj > MinProj) ? (MaxProj - MinProj) : 0.0;
+	}
+
+	// 判断边界环是否完全落在本次切平面容差带内（用于过滤源美术模型自带的底面敞口等非切口边界环）
+	bool IsBoundaryLoopOnCutPlane(
+		const FDynamicMesh3& Mesh,
+		const FEdgeLoop& Loop,
+		const FVector3d& PlaneOrigin,
+		const FVector3d& PlaneNormal)
+	{
+		if (Loop.GetVertexCount() < 3)
+		{
+			return false;
+		}
+		for (const int32 VID : Loop.Vertices)
+		{
+			if (!Mesh.IsVertex(VID))
+			{
+				return false;
+			}
+			const double Dist = FMath::Abs((Mesh.GetVertex(VID) - PlaneOrigin).Dot(PlaneNormal));
+			if (Dist > CapLoopPlaneToleranceCm)
+			{
+				return false;
+			}
+		}
+		return true;
 	}
 
 	// 判断边界环主体位于切平面的哪一侧，从而确定封口外法线的正确朝向
@@ -186,16 +230,21 @@ namespace
 		return 1.0;
 	}
 
-	// 对子块网格中同一平面上的开放切口边界环执行 Constrained Delaunay 平面封口并设置截面材质与 UV
+	// 对子块网格中落在切平面上的开放切口边界环执行 Constrained Delaunay 平面封口并设置截面材质与 UV
 	bool CapSubMeshCutLoops(
 		FDynamicMesh3& SubMesh,
 		const FVector3d& PlaneOrigin,
 		const FVector3d& PlaneNormal,
 		const int32 CapMaterialID,
-		const double CapUVWorldDimensionCm)
+		const double CapUVWorldDimensionCm,
+		const bool bAllowOpenSourceFallback)
 	{
 		FMeshBoundaryLoops BoundaryLoops(&SubMesh, /*bAutoCompute=*/true);
-		if (BoundaryLoops.bAborted || BoundaryLoops.GetSpanCount() > 0)
+		if (BoundaryLoops.bAborted)
+		{
+			return bAllowOpenSourceFallback;
+		}
+		if (!bAllowOpenSourceFallback && BoundaryLoops.GetSpanCount() > 0)
 		{
 			return false;
 		}
@@ -210,7 +259,17 @@ namespace
 		{
 			if (Loop.GetVertexCount() < 3)
 			{
-				return false;
+				if (!bAllowOpenSourceFallback)
+				{
+					return false;
+				}
+				continue;
+			}
+
+			// 仅对切平面产生的切口环执行封口，绝不误把源模型自带的底面敞口等非切口洞按切面法线错误封死
+			if (!IsBoundaryLoopOnCutPlane(SubMesh, Loop, PlaneOrigin, PlaneNormal))
+			{
+				continue;
 			}
 
 			const double NormalSign = DetermineLoopCapNormalSign(SubMesh, Loop, PlaneOrigin, PlaneNormal);
@@ -258,12 +317,142 @@ namespace
 				}
 			}
 
-			return bFilled;
+			return bFilled || bAllowOpenSourceFallback;
 		};
 
 		const bool bPosOk = FillGroup(PositiveSideLoops, PlaneNormal);
 		const bool bNegOk = FillGroup(NegativeSideLoops, -PlaneNormal);
 		return bPosOk && bNegOk;
+	}
+
+	// 将单个 StaticMesh LOD0 渲染缓冲按变换追加进目标 FDynamicMesh3（带共位置顶点焊合与材质偏移）
+	bool AppendStaticMeshToDynamicMesh(
+		const UStaticMesh& StaticMesh,
+		const FTransform& RelativeTransform,
+		const int32 MaterialSlotOffset,
+		FDynamicMesh3& InOutMesh,
+		TMap<FIntVector, int32>& InOutQuantizedPosToVID,
+		int32& OutSkippedNonManifold)
+	{
+		if (!StaticMesh.bAllowCPUAccess)
+		{
+			UE_LOGF(LogMeshSliceSolver, Warning,
+				"FMeshSliceSolver rejected StaticMesh without CPU access. StaticMesh=%ls",
+				*StaticMesh.GetName());
+			return false;
+		}
+
+		const FStaticMeshRenderData* RenderData = StaticMesh.GetRenderData();
+		if (RenderData == nullptr || RenderData->LODResources.Num() == 0)
+		{
+			UE_LOGF(LogMeshSliceSolver, Warning,
+				"FMeshSliceSolver missing LODResources. StaticMesh=%ls",
+				*StaticMesh.GetName());
+			return false;
+		}
+
+		const FStaticMeshLODResources& LOD0 = RenderData->LODResources[0];
+		const FPositionVertexBuffer& PosBuffer = LOD0.VertexBuffers.PositionVertexBuffer;
+		const FStaticMeshVertexBuffer& VertBuffer = LOD0.VertexBuffers.StaticMeshVertexBuffer;
+		const int32 NumRenderVerts = static_cast<int32>(PosBuffer.GetNumVertices());
+		if (NumRenderVerts < 3 || LOD0.Sections.IsEmpty())
+		{
+			return false;
+		}
+
+		FDynamicMeshNormalOverlay* Normals = InOutMesh.Attributes()->PrimaryNormals();
+		FDynamicMeshUVOverlay* UVs = InOutMesh.Attributes()->PrimaryUV();
+		FDynamicMeshMaterialAttribute* MatAttr = InOutMesh.Attributes()->GetMaterialID();
+
+		const bool bIdentityTransform = RelativeTransform.Equals(FTransform::Identity, 1e-4);
+		const bool bFlipWinding = (RelativeTransform.GetDeterminant() < 0.0);
+
+		TArray<int32> RenderVertToMeshVID;
+		TArray<int32> RenderVertToNormalElem;
+		TArray<int32> RenderVertToUVElem;
+		RenderVertToMeshVID.SetNumUninitialized(NumRenderVerts);
+		RenderVertToNormalElem.SetNumUninitialized(NumRenderVerts);
+		RenderVertToUVElem.SetNumUninitialized(NumRenderVerts);
+
+		const bool bHasUVs = (VertBuffer.GetNumTexCoords() > 0);
+		for (int32 VIdx = 0; VIdx < NumRenderVerts; ++VIdx)
+		{
+			const FVector3f RawPos = PosBuffer.VertexPosition(VIdx);
+			const FVector PosDouble = bIdentityTransform
+				? FVector(RawPos.X, RawPos.Y, RawPos.Z)
+				: RelativeTransform.TransformPosition(FVector(RawPos.X, RawPos.Y, RawPos.Z));
+
+			const FIntVector Key(
+				FMath::RoundToInt(PosDouble.X * StaticMeshWeldGridScale),
+				FMath::RoundToInt(PosDouble.Y * StaticMeshWeldGridScale),
+				FMath::RoundToInt(PosDouble.Z * StaticMeshWeldGridScale));
+
+			int32* ExistingVID = InOutQuantizedPosToVID.Find(Key);
+			int32 MeshVID = FDynamicMesh3::InvalidID;
+			if (ExistingVID != nullptr)
+			{
+				MeshVID = *ExistingVID;
+			}
+			else
+			{
+				MeshVID = InOutMesh.AppendVertex(FVector3d(PosDouble.X, PosDouble.Y, PosDouble.Z));
+				InOutQuantizedPosToVID.Add(Key, MeshVID);
+			}
+
+			const FVector3f RawNormal = VertBuffer.VertexTangentZ(VIdx);
+			const FVector3f FinalNormal = bIdentityTransform
+				? RawNormal
+				: static_cast<FVector3f>(RelativeTransform.TransformVectorNoScale(FVector(RawNormal.X, RawNormal.Y, RawNormal.Z)).GetSafeNormal());
+
+			RenderVertToMeshVID[VIdx] = MeshVID;
+			RenderVertToNormalElem[VIdx] = Normals->AppendElement(FinalNormal);
+			const FVector2f UV = bHasUVs ? VertBuffer.GetVertexUV(VIdx, 0) : FVector2f::Zero();
+			RenderVertToUVElem[VIdx] = UVs->AppendElement(UV);
+		}
+
+		const FIndexArrayView Indices = LOD0.IndexBuffer.GetArrayView();
+		for (const FStaticMeshSection& Section : LOD0.Sections)
+		{
+			const int32 GroupID = InOutMesh.AllocateTriangleGroup();
+			const uint32 FirstIdx = Section.FirstIndex;
+			const uint32 EndIdx = FirstIdx + Section.NumTriangles * 3;
+			if (EndIdx > static_cast<uint32>(Indices.Num()))
+			{
+				continue;
+			}
+
+			for (uint32 Idx = FirstIdx; Idx + 2 < EndIdx; Idx += 3)
+			{
+				const int32 R0 = static_cast<int32>(Indices[Idx]);
+				const int32 R1 = static_cast<int32>(Indices[bFlipWinding ? (Idx + 2) : (Idx + 1)]);
+				const int32 R2 = static_cast<int32>(Indices[bFlipWinding ? (Idx + 1) : (Idx + 2)]);
+				if (R0 >= NumRenderVerts || R1 >= NumRenderVerts || R2 >= NumRenderVerts)
+				{
+					continue;
+				}
+
+				const int32 V0 = RenderVertToMeshVID[R0];
+				const int32 V1 = RenderVertToMeshVID[R1];
+				const int32 V2 = RenderVertToMeshVID[R2];
+				if (V0 == V1 || V1 == V2 || V2 == V0)
+				{
+					continue;
+				}
+
+				const int32 NewTID = InOutMesh.AppendTriangle(V0, V1, V2, GroupID);
+				if (NewTID < 0)
+				{
+					++OutSkippedNonManifold;
+					continue;
+				}
+
+				Normals->SetTriangle(NewTID, FIndex3i(RenderVertToNormalElem[R0], RenderVertToNormalElem[R1], RenderVertToNormalElem[R2]));
+				UVs->SetTriangle(NewTID, FIndex3i(RenderVertToUVElem[R0], RenderVertToUVElem[R1], RenderVertToUVElem[R2]));
+				MatAttr->SetValue(NewTID, Section.MaterialIndex + MaterialSlotOffset);
+			}
+		}
+
+		return true;
 	}
 }
 
@@ -334,32 +523,24 @@ void FMeshSliceSolver::BuildBoxMesh(const FVector& HalfExtents, const int32 Mate
 
 bool FMeshSliceSolver::BuildDynamicMeshFromStaticMesh(const UStaticMesh& StaticMesh, UE::Geometry::FDynamicMesh3& OutMesh)
 {
+	FStaticMeshMergeEntry SingleEntry;
+	SingleEntry.StaticMesh = &StaticMesh;
+	SingleEntry.RelativeTransform = FTransform::Identity;
+	SingleEntry.MaterialSlotOffset = 0;
+
+	TArray<FStaticMeshMergeEntry> Entries;
+	Entries.Add(SingleEntry);
+	return BuildDynamicMeshFromStaticMeshList(Entries, OutMesh);
+}
+
+bool FMeshSliceSolver::BuildDynamicMeshFromStaticMeshList(
+	const TArray<FStaticMeshMergeEntry>& Entries,
+	UE::Geometry::FDynamicMesh3& OutMesh)
+{
 	using namespace UE::Geometry;
 
 	OutMesh.Clear();
-
-	if (!StaticMesh.bAllowCPUAccess)
-	{
-		UE_LOGF(LogMeshSliceSolver, Warning,
-			"FMeshSliceSolver::BuildDynamicMeshFromStaticMesh rejected asset without CPU access. StaticMesh=%ls",
-			*StaticMesh.GetName());
-		return false;
-	}
-
-	const FStaticMeshRenderData* RenderData = StaticMesh.GetRenderData();
-	if (RenderData == nullptr || RenderData->LODResources.Num() == 0)
-	{
-		UE_LOGF(LogMeshSliceSolver, Warning,
-			"FMeshSliceSolver::BuildDynamicMeshFromStaticMesh missing LODResources. StaticMesh=%ls",
-			*StaticMesh.GetName());
-		return false;
-	}
-
-	const FStaticMeshLODResources& LOD0 = RenderData->LODResources[0];
-	const FPositionVertexBuffer& PosBuffer = LOD0.VertexBuffers.PositionVertexBuffer;
-	const FStaticMeshVertexBuffer& VertBuffer = LOD0.VertexBuffers.StaticMeshVertexBuffer;
-	const int32 NumRenderVerts = static_cast<int32>(PosBuffer.GetNumVertices());
-	if (NumRenderVerts < 3 || LOD0.Sections.IsEmpty())
+	if (Entries.IsEmpty())
 	{
 		return false;
 	}
@@ -368,94 +549,25 @@ bool FMeshSliceSolver::BuildDynamicMeshFromStaticMesh(const UStaticMesh& StaticM
 	OutMesh.EnableAttributes();
 	OutMesh.Attributes()->EnableMaterialID();
 
-	FDynamicMeshNormalOverlay* Normals = OutMesh.Attributes()->PrimaryNormals();
-	FDynamicMeshUVOverlay* UVs = OutMesh.Attributes()->PrimaryUV();
-	FDynamicMeshMaterialAttribute* MatAttr = OutMesh.Attributes()->GetMaterialID();
-
-	// 按 0.01 cm 精度焊合硬边/UV 接缝处的共位置顶点，使静态网格还原为拓扑连通流形
 	TMap<FIntVector, int32> QuantizedPosToVID;
-	QuantizedPosToVID.Reserve(NumRenderVerts);
+	int32 SkippedNonManifold = 0;
+	bool bAnyAdded = false;
 
-	TArray<int32> RenderVertToMeshVID;
-	TArray<int32> RenderVertToNormalElem;
-	TArray<int32> RenderVertToUVElem;
-	RenderVertToMeshVID.SetNumUninitialized(NumRenderVerts);
-	RenderVertToNormalElem.SetNumUninitialized(NumRenderVerts);
-	RenderVertToUVElem.SetNumUninitialized(NumRenderVerts);
-
-	const bool bHasUVs = (VertBuffer.GetNumTexCoords() > 0);
-	for (int32 VIdx = 0; VIdx < NumRenderVerts; ++VIdx)
+	for (const FStaticMeshMergeEntry& Entry : Entries)
 	{
-		const FVector3f RawPos = PosBuffer.VertexPosition(VIdx);
-		const FIntVector Key(
-			FMath::RoundToInt(static_cast<double>(RawPos.X) * StaticMeshWeldGridScale),
-			FMath::RoundToInt(static_cast<double>(RawPos.Y) * StaticMeshWeldGridScale),
-			FMath::RoundToInt(static_cast<double>(RawPos.Z) * StaticMeshWeldGridScale));
-
-		int32* ExistingVID = QuantizedPosToVID.Find(Key);
-		int32 MeshVID = FDynamicMesh3::InvalidID;
-		if (ExistingVID != nullptr)
-		{
-			MeshVID = *ExistingVID;
-		}
-		else
-		{
-			MeshVID = OutMesh.AppendVertex(FVector3d(RawPos.X, RawPos.Y, RawPos.Z));
-			QuantizedPosToVID.Add(Key, MeshVID);
-		}
-
-		RenderVertToMeshVID[VIdx] = MeshVID;
-		RenderVertToNormalElem[VIdx] = Normals->AppendElement(VertBuffer.VertexTangentZ(VIdx));
-		const FVector2f UV = bHasUVs ? VertBuffer.GetVertexUV(VIdx, 0) : FVector2f::Zero();
-		RenderVertToUVElem[VIdx] = UVs->AppendElement(UV);
-	}
-
-	const FIndexArrayView Indices = LOD0.IndexBuffer.GetArrayView();
-	int32 SkippedNonManifoldTriangles = 0;
-
-	for (const FStaticMeshSection& Section : LOD0.Sections)
-	{
-		const int32 GroupID = OutMesh.AllocateTriangleGroup();
-		const uint32 FirstIdx = Section.FirstIndex;
-		const uint32 EndIdx = FirstIdx + Section.NumTriangles * 3;
-		if (EndIdx > static_cast<uint32>(Indices.Num()))
+		if (Entry.StaticMesh == nullptr)
 		{
 			continue;
 		}
-
-		for (uint32 Idx = FirstIdx; Idx + 2 < EndIdx; Idx += 3)
+		if (AppendStaticMeshToDynamicMesh(*Entry.StaticMesh, Entry.RelativeTransform, Entry.MaterialSlotOffset, OutMesh, QuantizedPosToVID, SkippedNonManifold))
 		{
-			const int32 R0 = static_cast<int32>(Indices[Idx]);
-			const int32 R1 = static_cast<int32>(Indices[Idx + 1]);
-			const int32 R2 = static_cast<int32>(Indices[Idx + 2]);
-			if (R0 >= NumRenderVerts || R1 >= NumRenderVerts || R2 >= NumRenderVerts)
-			{
-				continue;
-			}
-
-			const int32 V0 = RenderVertToMeshVID[R0];
-			const int32 V1 = RenderVertToMeshVID[R1];
-			const int32 V2 = RenderVertToMeshVID[R2];
-			if (V0 == V1 || V1 == V2 || V2 == V0)
-			{
-				continue;
-			}
-
-			const int32 NewTID = OutMesh.AppendTriangle(V0, V1, V2, GroupID);
-			if (NewTID < 0)
-			{
-				++SkippedNonManifoldTriangles;
-				continue;
-			}
-
-			Normals->SetTriangle(NewTID, FIndex3i(RenderVertToNormalElem[R0], RenderVertToNormalElem[R1], RenderVertToNormalElem[R2]));
-			UVs->SetTriangle(NewTID, FIndex3i(RenderVertToUVElem[R0], RenderVertToUVElem[R1], RenderVertToUVElem[R2]));
-			MatAttr->SetValue(NewTID, Section.MaterialIndex);
+			bAnyAdded = true;
 		}
 	}
 
-	if (OutMesh.TriangleCount() == 0)
+	if (!bAnyAdded || OutMesh.TriangleCount() == 0)
 	{
+		OutMesh.Clear();
 		return false;
 	}
 
@@ -467,11 +579,11 @@ bool FMeshSliceSolver::BuildDynamicMeshFromStaticMesh(const UStaticMesh& StaticM
 		Merger.Apply();
 	}
 
-	if (SkippedNonManifoldTriangles > 0)
+	if (SkippedNonManifold > 0)
 	{
 		UE_LOGF(LogMeshSliceSolver, Verbose,
-			"FMeshSliceSolver::BuildDynamicMeshFromStaticMesh skipped %d non-manifold triangles on %ls (Closed=%d).",
-			SkippedNonManifoldTriangles, *StaticMesh.GetName(), OutMesh.IsClosed() ? 1 : 0);
+			"FMeshSliceSolver::BuildDynamicMeshFromStaticMeshList skipped %d non-manifold triangles (Closed=%d).",
+			SkippedNonManifold, OutMesh.IsClosed() ? 1 : 0);
 	}
 
 	return true;
@@ -805,14 +917,14 @@ bool FMeshSliceSolver::ExecuteBoundedSlice(
 		Merger.Apply();
 
 		// 平面三角化封口并赋截面材质与 UV
-		if (!CapSubMeshCutLoops(SubMesh, PlaneOrigin, PlaneNormal, Config.CapMaterialID, Config.CapUVWorldDimensionCm))
+		if (!CapSubMeshCutLoops(SubMesh, PlaneOrigin, PlaneNormal, Config.CapMaterialID, Config.CapUVWorldDimensionCm, Config.bAllowOpenSourceMeshFallback))
 		{
 			UE_LOGF(LogMeshSliceSolver, Verbose, "FMeshSliceSolver::ExecuteBoundedSlice failed to cap boundary loops on a sub-mesh.");
 			continue;
 		}
 
-		// 若封口后仍存在未闭合非流形破口，则丢弃该异常子块
-		if (!SubMesh.IsClosed())
+		const bool bSubMeshClosed = SubMesh.IsClosed();
+		if (!bSubMeshClosed && !Config.bAllowOpenSourceMeshFallback)
 		{
 			UE_LOGF(LogMeshSliceSolver, Verbose, "FMeshSliceSolver::ExecuteBoundedSlice discarded non-watertight sub-mesh.");
 			continue;
@@ -823,13 +935,34 @@ bool FMeshSliceSolver::ExecuteBoundedSlice(
 		FVector BoundsMax = FVector::ZeroVector;
 		ComputeMeshMetrics(SubMesh, VolumeCm3, BoundsMin, BoundsMax);
 
+		const FVector BoundsExtent = BoundsMax - BoundsMin;
+		// 开放源网格的有符号散度体积可能失真，改用简化凸包体积或包围盒有效占比兜底估算
+		if (!bSubMeshClosed && Config.bAllowOpenSourceMeshFallback)
+		{
+			const double BoxVol = FMath::Max(static_cast<double>(BoundsExtent.X), 0.0)
+				* FMath::Max(static_cast<double>(BoundsExtent.Y), 0.0)
+				* FMath::Max(static_cast<double>(BoundsExtent.Z), 0.0);
+
+			FMeshConvexHull HullVolumeBuilder(&SubMesh);
+			HullVolumeBuilder.bPostSimplify = true;
+			HullVolumeBuilder.SimplifyOptions.MaxTargetFaceCount = 16;
+			if (HullVolumeBuilder.Compute() && HullVolumeBuilder.ConvexHull.TriangleCount() >= 4)
+			{
+				const FVector2d HullMetrics = TMeshQueries<FDynamicMesh3>::GetVolumeArea(HullVolumeBuilder.ConvexHull);
+				VolumeCm3 = FMath::Abs(HullMetrics.X);
+			}
+			else
+			{
+				VolumeCm3 = BoxVol * 0.65;
+			}
+		}
+
 		// 过滤极小数值退化薄片
 		if (VolumeCm3 < Config.DegenerateVolumeCm3)
 		{
 			continue;
 		}
 
-		const FVector BoundsExtent = BoundsMax - BoundsMin;
 		const double PlaneNormalSpan = ComputeProjectionSpanAlongAxis(SubMesh, PlaneNormal);
 		const double MinThickness = FMath::Min(static_cast<double>(BoundsExtent.GetMin()), PlaneNormalSpan);
 
@@ -839,7 +972,13 @@ bool FMeshSliceSolver::ExecuteBoundedSlice(
 			&& (NextGeneration < Config.MaxSliceGeneration);
 
 		const bool bPieceAnchored = bSourceIsAnchored
-			&& EvaluateAnchorSupport(SubMesh, AnchorPlaneZ, Config.AnchorHeightCm, ReferenceBaseAreaCm2, Config.MinAnchorContactRatio);
+			&& EvaluateAnchorSupport(
+				SubMesh,
+				AnchorPlaneZ,
+				Config.AnchorHeightCm,
+				ReferenceBaseAreaCm2,
+				Config.MinAnchorContactRatio,
+				Config.bAllowOpenSourceMeshFallback);
 
 		if (!bPieceAnchored)
 		{
@@ -910,4 +1049,150 @@ bool FMeshSliceSolver::ExecuteBoundedSlice(
 
 	OutResults = MoveTemp(CandidateResults);
 	return true;
+}
+
+bool FMeshSliceSolver::ExecuteCosmeticPlaneSplit(
+	const UE::Geometry::FDynamicMesh3& SourceMesh,
+	const FBoundedSliceRequest& Request,
+	const double AnchorHeightCm,
+	FCosmeticSplitResult& OutResult)
+{
+	using namespace UE::Geometry;
+
+	OutResult = FCosmeticSplitResult();
+	if (SourceMesh.TriangleCount() == 0 || !Request.IsValid())
+	{
+		return false;
+	}
+
+	const FVector3d PlaneOrigin(Request.LocalPlaneOrigin.X, Request.LocalPlaneOrigin.Y, Request.LocalPlaneOrigin.Z);
+	FVector3d PlaneNormal(Request.LocalPlaneNormal.X, Request.LocalPlaneNormal.Y, Request.LocalPlaneNormal.Z);
+	if (!PlaneNormal.Normalize())
+	{
+		return false;
+	}
+
+	// 确保正法线朝向局部上方或切面较高一侧，使正侧默认为上半截飞散块
+	if (PlaneNormal.Z < -0.05)
+	{
+		PlaneNormal = -PlaneNormal;
+	}
+
+	FDynamicMesh3 WorkingMesh = SourceMesh;
+	if (!WorkingMesh.HasTriangleGroups())
+	{
+		WorkingMesh.EnableTriangleGroups();
+	}
+	if (!WorkingMesh.HasAttributes())
+	{
+		WorkingMesh.EnableAttributes();
+	}
+
+	// 在整个轻小街具上执行无界平面割边（不依赖封闭流形，天然兼容树冠 Alpha 叶片、细长灯柱、栏杆）
+	const FName TempCosmeticSideName(TEXT("SukunaCosmeticTempSide"));
+	TDynamicMeshScalarTriangleAttribute<int32>* SideAttrib = new TDynamicMeshScalarTriangleAttribute<int32>(&WorkingMesh);
+	SideAttrib->Initialize(0);
+	WorkingMesh.Attributes()->AttachAttribute(TempCosmeticSideName, SideAttrib);
+
+	FMeshPlaneCut PlaneCut(&WorkingMesh, PlaneOrigin, PlaneNormal);
+	PlaneCut.PlaneTolerance = PlaneCutToleranceCm;
+	PlaneCut.bCollapseDegenerateEdgesOnCut = true;
+	PlaneCut.CutWithoutDelete(
+		/*bSplitVerticesAtPlane=*/true,
+		/*OffsetSeparatedPortion=*/0.0f,
+		SideAttrib,
+		1,
+		false,
+		false);
+
+	WorkingMesh.Attributes()->RemoveAttribute(TempCosmeticSideName);
+
+	const FAxisAlignedBox3d SourceBounds = WorkingMesh.GetBounds(false);
+	const double StumpZThreshold = SourceBounds.Min.Z + FMath::Max(AnchorHeightCm, 10.0);
+
+	// 按每个三角形重心相对切平面的符号分成负侧 (0) 与正侧 (1)
+	TArray<int32> TriSide;
+	TriSide.Init(INDEX_NONE, WorkingMesh.MaxTriangleID());
+
+	int32 NegCount = 0;
+	int32 PosCount = 0;
+	int32 NegAnchoredVerts = 0;
+	int32 PosAnchoredVerts = 0;
+
+	for (const int32 TID : WorkingMesh.TriangleIndicesItr())
+	{
+		FVector3d V0, V1, V2;
+		WorkingMesh.GetTriVertices(TID, V0, V1, V2);
+		const FVector3d Centroid = (V0 + V1 + V2) / 3.0;
+		const double SignedDist = (Centroid - PlaneOrigin).Dot(PlaneNormal);
+		const int32 Side = (SignedDist >= 0.0) ? 1 : 0;
+
+		if (TriSide.IsValidIndex(TID))
+		{
+			TriSide[TID] = Side;
+		}
+
+		const bool bTouchesAnchor = (V0.Z <= StumpZThreshold || V1.Z <= StumpZThreshold || V2.Z <= StumpZThreshold);
+		if (Side == 0)
+		{
+			++NegCount;
+			if (bTouchesAnchor)
+			{
+				++NegAnchoredVerts;
+			}
+		}
+		else
+		{
+			++PosCount;
+			if (bTouchesAnchor)
+			{
+				++PosAnchoredVerts;
+			}
+		}
+	}
+
+	// 若整块物体均落在切平面同一侧（刀面刚好擦顶或砍在树根下方），整体作为飞散体飞出，保证击中必有视觉反馈
+	if (NegCount == 0 || PosCount == 0)
+	{
+		OutResult.FlyingMesh = MoveTemp(WorkingMesh);
+		const FAxisAlignedBox3d FlyBounds = OutResult.FlyingMesh.GetBounds(false);
+		OutResult.FlyingLocalCenter = FVector(FlyBounds.Center().X, FlyBounds.Center().Y, FlyBounds.Center().Z);
+		OutResult.bHasStump = false;
+		OutResult.bHasFlying = (OutResult.FlyingMesh.TriangleCount() > 0);
+		return OutResult.bHasFlying;
+	}
+
+	// 包含更多底部接触点的半侧保留为原地残桩，另一半飞散
+	const int32 StumpSide = (NegAnchoredVerts >= PosAnchoredVerts) ? 0 : 1;
+
+	TArray<TUniquePtr<FDynamicMesh3>> SplitMeshes;
+	FDynamicMeshEditor::SplitMesh(
+		&WorkingMesh,
+		SplitMeshes,
+		/*bDeleteFromSource=*/false,
+		[&TriSide, StumpSide](const int32 TID) -> int32
+		{
+			if (!TriSide.IsValidIndex(TID) || TriSide[TID] == INDEX_NONE)
+			{
+				return INDEX_NONE;
+			}
+			// 索引 0 为 Stump，索引 1 为 Flying
+			return (TriSide[TID] == StumpSide) ? 0 : 1;
+		});
+
+	if (SplitMeshes.IsValidIndex(0) && SplitMeshes[0].IsValid() && SplitMeshes[0]->TriangleCount() > 0)
+	{
+		OutResult.StumpMesh = MoveTemp(*SplitMeshes[0]);
+		OutResult.bHasStump = true;
+	}
+
+	if (SplitMeshes.IsValidIndex(1) && SplitMeshes[1].IsValid() && SplitMeshes[1]->TriangleCount() > 0)
+	{
+		OutResult.FlyingMesh = MoveTemp(*SplitMeshes[1]);
+		const FAxisAlignedBox3d FlyBounds = OutResult.FlyingMesh.GetBounds(false);
+		OutResult.FlyingLocalCenter = FVector(FlyBounds.Center().X, FlyBounds.Center().Y, FlyBounds.Center().Z);
+		OutResult.bHasFlying = true;
+	}
+
+	return OutResult.bHasFlying || OutResult.bHasStump;
 }

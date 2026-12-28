@@ -10,8 +10,12 @@
 
 #define UE_API SHINJUKUSHOWDOWNRUNTIME_API
 
+class AActor;
 class ASliceableBuildingActor;
+class ASliceableWorldDestructionManager;
+class UStaticMesh;
 struct FSliceOperationLog;
+struct FWorldDestructionLog;
 
 /** 建筑被斩击分离后的子块物理与交互分级。 */
 UENUM(BlueprintType)
@@ -23,6 +27,36 @@ enum class ESlicePieceGrade : uint8
 	Debris,
 	/** 极小数值退化薄片：丢弃不计入有效分离块。 */
 	Degenerate
+};
+
+/** 大地图场景资产的宿傩斩击四级破坏分类。 */
+UENUM(BlueprintType)
+enum class ESliceSurfaceTier : uint8
+{
+	/** 任意角度真切割：命中后按需实体化为 ASliceableBuildingActor，未切穿则无损回滚。 */
+	Tier1_InteractiveSlice,
+	/** 摩天楼分层结构：普通斩击仅在建筑表面留斩痕贴图，仅当特殊技能开启断楼权限时才触发整段上层塔体滑落坍塌。 */
+	Tier2_SkyscraperSection,
+	/** 轻小街具与植被：射线可穿透，隐藏原实例并在客户端按刀面高速一劈两半（残桩+飞散）。 */
+	Tier3_CosmeticProp,
+	/** 不可切基底与远景：保持静态碰撞不变，沿刀面交线留下持久化斩痕 Decal 与碎石视觉。 */
+	Tier4_SurfaceScar,
+	/** 完全忽略，不参与破坏与斩痕结算。 */
+	Ignore
+};
+
+/** 全局破坏管理器通过 FastArray 复制的确定性世界破坏事件类型。 */
+UENUM()
+enum class EWorldDestructionEventType : uint8
+{
+	/** 隐藏原静态网格或 ISM 实例（通常伴随按需生成的 ASliceableBuildingActor）。 */
+	HideSourceTarget,
+	/** 摩天楼塔体在指定切面发生整段上层错位滑落坍塌。 */
+	SkyscraperCollapse,
+	/** 轻小街具或植被按真实刀面在客户端高速劈成残桩与飞散上半截。 */
+	CosmeticPropSplit,
+	/** 不可切表面或未切穿墙面留下持久化宿傩斩痕 Decal。 */
+	SurfaceScar
 };
 
 /** 世界空间中的有界宿傩斩击参数，用于向可斩击目标提交切割请求。 */
@@ -58,6 +92,18 @@ struct FWorldBoundedSlash
 	/** 切下脱离地基块时附加的沿法线微小分离速度（cm/s）。 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	float SeparationSpeed = 45.0f;
+
+	/** 本次斩击的蓄力归一化进度 [0, 1]，用于演出缩放与特殊技能判定。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	float ChargeAlpha = 0.0f;
+
+	/** 是否具备直接斩断 Tier 2 摩天楼整段塔体的特殊技能权限（普通斩击默认关闭）。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	bool bCanCollapseSkyscrapers = false;
+
+	/** 是否忽略大地图普通斩击的单物体最大尺寸上限（普通斩击默认关闭）。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	bool bIgnoreMaxTargetSize = false;
 };
 
 /**
@@ -141,6 +187,9 @@ struct FMeshSliceSolverConfig
 	/** 当源块处于地基锚定态时，是否要求至少存在一个脱离地基的子块才判定切割有效。 */
 	bool bRequireUnanchoredPieceFromAnchoredSource = true;
 
+	/** 是否兼容带开放底面或轻微非流形边的真实美术建筑资产（仅封口切平面环并启用稳健体积估算）。 */
+	bool bAllowOpenSourceMeshFallback = false;
+
 	/** 切口新生成封口面使用的材质槽索引。 */
 	int32 CapMaterialID = 1;
 
@@ -188,6 +237,33 @@ struct FSlicedPieceResult
 		}
 		return Bits;
 	}
+};
+
+/** Tier 3 轻小街具与树木高速双半劈开结果（无封闭流形与凸包约束）。 */
+struct FCosmeticSplitResult
+{
+	/** 留在原地的底部残桩网格（若整块被切飞则为空）。 */
+	UE::Geometry::FDynamicMesh3 StumpMesh;
+
+	/** 沿刀面飞散的上半截或整块网格。 */
+	UE::Geometry::FDynamicMesh3 FlyingMesh;
+
+	/** 飞散半截在局部空间中的几何中心，用于绕质心翻滚与尾段缩容。 */
+	FVector FlyingLocalCenter = FVector::ZeroVector;
+
+	/** 是否成功产出了留在原地的底部残桩。 */
+	bool bHasStump = false;
+
+	/** 是否成功产出了飞散半截。 */
+	bool bHasFlying = false;
+};
+
+/** 组合多个 StaticMesh 构建统一动态网格时使用的单组件输入描述。 */
+struct FStaticMeshMergeEntry
+{
+	const UStaticMesh* StaticMesh = nullptr;
+	FTransform RelativeTransform = FTransform::Identity;
+	int32 MaterialSlotOffset = 0;
 };
 
 /** 单条已生效的确定性切割操作记录，通过 FastArray 增量复制给所有客户端。 */
@@ -264,6 +340,106 @@ struct FSliceOperationLog : public FFastArraySerializer
 
 template <>
 struct TStructOpsTypeTraits<FSliceOperationLog> : public TStructOpsTypeTraitsBase2<FSliceOperationLog>
+{
+	enum
+	{
+		WithNetDeltaSerializer = true
+	};
+};
+
+/** 跨网络稳定寻址关卡中任意 StaticMeshComponent 或 InstancedStaticMeshComponent 实例的句柄。 */
+USTRUCT()
+struct FWorldSliceTargetRef
+{
+	GENERATED_BODY()
+
+	/** 关卡静态放置的宿主 Actor（经 NetGUID 稳定同步）。 */
+	UPROPERTY()
+	TObjectPtr<AActor> TargetActor = nullptr;
+
+	/** 宿主 Actor 内的目标组件名。 */
+	UPROPERTY()
+	FName ComponentName = NAME_None;
+
+	/** 当组件为 UInstancedStaticMeshComponent 时的实例索引；普通 StaticMeshComponent 为 INDEX_NONE。 */
+	UPROPERTY()
+	int32 InstanceIndex = INDEX_NONE;
+
+	bool IsValid() const
+	{
+		return TargetActor != nullptr && !ComponentName.IsNone();
+	}
+
+	bool operator==(const FWorldSliceTargetRef& Other) const
+	{
+		return TargetActor == Other.TargetActor
+			&& ComponentName == Other.ComponentName
+			&& InstanceIndex == Other.InstanceIndex;
+	}
+};
+
+/** 全局破坏管理器复制的单条确定性世界破坏事件记录。 */
+USTRUCT()
+struct FWorldDestructionEventRecord : public FFastArraySerializerItem
+{
+	GENERATED_BODY()
+
+	/** 全局单调递增事件序号。 */
+	UPROPERTY()
+	int32 EventId = 0;
+
+	/** 事件类型（隐藏原物 / 摩天楼塔体坍塌 / 轻小劈砍 / 地表斩痕）。 */
+	UPROPERTY()
+	EWorldDestructionEventType EventType = EWorldDestructionEventType::SurfaceScar;
+
+	/** 受影响的世界目标句柄（SurfaceScar 类型可为空）。 */
+	UPROPERTY()
+	FWorldSliceTargetRef TargetRef;
+
+	/** 世界空间基准位置（切面原点或斩痕中心）。 */
+	UPROPERTY()
+	FVector_NetQuantize10 WorldLocation = FVector::ZeroVector;
+
+	/** 世界空间切面单位法线或斩痕表面法线。 */
+	UPROPERTY()
+	FVector_NetQuantizeNormal WorldNormal = FVector::UpVector;
+
+	/** 世界空间推进方向或斩痕延伸主轴。 */
+	UPROPERTY()
+	FVector_NetQuantizeNormal WorldForward = FVector::ForwardVector;
+
+	/** 附加标量 0（例如斩痕长度 cm 或刀面滑落速度 cm/s）。 */
+	UPROPERTY()
+	uint16 Param0 = 0;
+
+	/** 附加标量 1（例如斩痕宽度 cm 或刀面分离速度 cm/s）。 */
+	UPROPERTY()
+	uint16 Param1 = 0;
+
+	UE_API void PostReplicatedAdd(const FWorldDestructionLog& InArraySerializer);
+	UE_API void PostReplicatedChange(const FWorldDestructionLog& InArraySerializer);
+};
+
+/** 全局世界破坏日志增量网络同步容器，单 Manager 即可驱动整张大型城市地图。 */
+USTRUCT()
+struct FWorldDestructionLog : public FFastArraySerializer
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	TArray<FWorldDestructionEventRecord> Items;
+
+	UPROPERTY(NotReplicated)
+	TWeakObjectPtr<ASliceableWorldDestructionManager> OwnerManager;
+
+	bool NetDeltaSerialize(FNetDeltaSerializeInfo& DeltaParms)
+	{
+		return FFastArraySerializer::FastArrayDeltaSerialize<FWorldDestructionEventRecord, FWorldDestructionLog>(Items, DeltaParms, *this);
+	}
+};
+
+template <>
+struct TStructOpsTypeTraits<FWorldDestructionLog> : public TStructOpsTypeTraitsBase2<FWorldDestructionLog>
 {
 	enum
 	{

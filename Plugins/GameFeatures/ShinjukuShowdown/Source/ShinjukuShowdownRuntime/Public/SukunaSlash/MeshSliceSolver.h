@@ -26,6 +26,11 @@ public:
 	 */
 	static UE_API bool BuildDynamicMeshFromStaticMesh(const UStaticMesh& StaticMesh, UE::Geometry::FDynamicMesh3& OutMesh);
 
+	/**
+	 * 将多个 StaticMesh 按各自相对变换合并提取为单一动态网格，用于摩天楼同层结构+玻璃一体化切割。
+	 */
+	static UE_API bool BuildDynamicMeshFromStaticMeshList(const TArray<FStaticMeshMergeEntry>& Entries, UE::Geometry::FDynamicMesh3& OutMesh);
+
 	/** 将世界空间有界斩击参数变换至目标块局部空间，并就地量化为与网络复制一致的确定性值。 */
 	static UE_API bool TransformWorldSlashToLocalRequest(const FWorldBoundedSlash& WorldSlash, const FTransform& PieceWorldTransform, FBoundedSliceRequest& OutLocalRequest);
 
@@ -40,16 +45,6 @@ public:
 	 *
 	 * 若刀面未将网格切出至少两个有效独立封闭块，或锚定源块切分后不存在脱离地基的子块，
 	 * 则返回 false 且清空 OutResults，表示本次切割完全无效。
-	 *
-	 * @param SourceMesh 源块局部空间封闭网格（只读，不会被修改）
-	 * @param SourceGeneration 源块当前递归代数（整栋原始建筑为 0）
-	 * @param bSourceIsAnchored 源块当前是否锚定在地基上
-	 * @param AnchorPlaneZ 源块局部空间的地基基准底面 Z 坐标
-	 * @param ReferenceBaseAreaCm2 原始整栋建筑的底面投影参考面积（cm²），用于锚定占比判定
-	 * @param Request 源块局部空间量化有界切割请求
-	 * @param Config 求解器阈值与凸包配置
-	 * @param OutResults 按确定性顺序排列的有效子块结果数组；仅返回 true 时保证 Num() >= 2
-	 * @return true 表示有效切离；false 表示不能切除出去、完全无效
 	 */
 	static UE_API bool ExecuteBoundedSlice(
 		const UE::Geometry::FDynamicMesh3& SourceMesh,
@@ -60,6 +55,18 @@ public:
 		const FBoundedSliceRequest& Request,
 		const FMeshSliceSolverConfig& Config,
 		TArray<FSlicedPieceResult>& OutResults);
+
+	/**
+	 * 面向 Tier 3 轻小街具与非封闭植被的高速双半劈开求解器。
+	 *
+	 * 不要求封闭流形、不构建凸包，直接沿切平面将网格拆为留在原地的残桩（Stump）与飞散上半截（Flying），
+	 * 适用于路灯、护栏、绿篱、带 Alpha 叶卡的日漫榉树等轻小物体。
+	 */
+	static UE_API bool ExecuteCosmeticPlaneSplit(
+		const UE::Geometry::FDynamicMesh3& SourceMesh,
+		const FBoundedSliceRequest& Request,
+		double AnchorHeightCm,
+		FCosmeticSplitResult& OutResult);
 };
 
 #undef UE_API

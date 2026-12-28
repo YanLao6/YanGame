@@ -1,6 +1,9 @@
 #include "SukunaSlash/GameplayAbility_SukunaSlash.h"
 
 #include "AbilitySystemComponent.h"
+#include "Components/InstancedStaticMeshComponent.h"
+#include "Components/PrimitiveComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "DrawDebugHelpers.h"
 #include "Engine/World.h"
 #include "GameFramework/Controller.h"
@@ -9,6 +12,8 @@
 #include "Messages/VerbMessageHelpers.h"
 #include "SukunaSlash/SliceableBuildingActor.h"
 #include "SukunaSlash/SliceableTargetInterface.h"
+#include "SukunaSlash/SliceableWorldDestructionManager.h"
+#include "SukunaSlash/SliceableWorldProfile.h"
 #include "SukunaSlash/SukunaSlashGameplayTags.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(GameplayAbility_SukunaSlash)
@@ -35,6 +40,8 @@ namespace SukunaSlashConsoleVariables
 namespace
 {
 	constexpr int32 MaxBuildingPenetrationsPerRay = 6;
+	constexpr int32 MaxCosmeticPenetrationsPerRay = 8;
+	constexpr double CosmeticStepThroughCm = 90.0;
 
 	bool IsPawnHit(const FHitResult& Hit)
 	{
@@ -45,6 +52,22 @@ namespace
 		const AActor* HitActor = Hit.HitObjectHandle.FetchActor();
 		return (HitActor != nullptr) && (Cast<APawn>(HitActor->GetAttachParentActor()) != nullptr);
 	}
+
+	struct FWorldComponentHitKey
+	{
+		TWeakObjectPtr<UPrimitiveComponent> Component;
+		int32 InstanceIndex = INDEX_NONE;
+
+		bool operator==(const FWorldComponentHitKey& Other) const
+		{
+			return Component == Other.Component && InstanceIndex == Other.InstanceIndex;
+		}
+
+		friend uint32 GetTypeHash(const FWorldComponentHitKey& Key)
+		{
+			return HashCombineFast(GetTypeHash(Key.Component), GetTypeHash(Key.InstanceIndex));
+		}
+	};
 }
 
 UGameplayAbility_SukunaSlash::UGameplayAbility_SukunaSlash(const FObjectInitializer& ObjectInitializer)
@@ -56,6 +79,7 @@ UGameplayAbility_SukunaSlash::UGameplayAbility_SukunaSlash(const FObjectInitiali
 
 	SlashArcCueTag = SukunaSlashGameplayTags::GameplayCue_ShinjukuShowdown_SukunaSlash_SlashArc;
 	CutCrackCueTag = SukunaSlashGameplayTags::GameplayCue_ShinjukuShowdown_SukunaSlash_CutCrack;
+	SurfaceScarCueTag = SukunaSlashGameplayTags::GameplayCue_ShinjukuShowdown_SukunaSlash_SurfaceScar;
 
 	FGameplayTagContainer AssetTags;
 	AssetTags.AddTag(SukunaSlashGameplayTags::Ability_ShinjukuShowdown_SukunaSlash);
@@ -227,7 +251,6 @@ bool UGameplayAbility_SukunaSlash::TickSampleRotation(const float DeltaTime)
 				const float PreviewHalfWidth = ComputeCutWidthForCharge(ChargeAlpha) * 0.5f;
 				const float PreviewDepth = ComputeCutDepthForCharge(ChargeAlpha);
 
-				// 探测正前方落点，在落点处绘制有界刀面引导矩形；未命中时在前方 800cm 绘制
 				FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(SukunaSlashPreview), false, GetAvatarActorFromActorInfo());
 				FHitResult CenterHit;
 				const bool bHit = World->LineTraceSingleByChannel(CenterHit, Origin, Origin + AimDir * MaxSlashRange, ECC_Visibility, QueryParams);
@@ -347,12 +370,10 @@ void UGameplayAbility_SukunaSlash::SubmitLocalSlashTargetData()
 
 	if (HasAuthority(&CurrentActivationInfo))
 	{
-		// ListenServer / Standalone 本地直接进入权威结算
 		HandleTargetDataReceived(DataHandle, FGameplayTag());
 	}
 	else
 	{
-		// 客户端上传紧凑的斩击几何数据至服务端，由服务端校验并执行权威切割
 		ASC->ServerSetReplicatedTargetData(
 			CurrentSpecHandle,
 			CurrentActivationInfo.GetActivationPredictionKey(),
@@ -440,7 +461,8 @@ void UGameplayAbility_SukunaSlash::ExecuteAuthoritativeSlash(const FSlashAbility
 	const float HalfWidth = CutWidth * 0.5f;
 	const float CutDepth = ComputeCutDepthForCharge(ChargeAlpha);
 
-	// 扇区多射线探测：按建筑目标聚合最靠近入射面的交点，同时收集路径上的敌方 Pawn
+	ASliceableWorldDestructionManager* WorldManager = ASliceableWorldDestructionManager::FindInWorld(World);
+
 	struct FSliceableHitRecord
 	{
 		AActor* Actor = nullptr;
@@ -448,7 +470,27 @@ void UGameplayAbility_SukunaSlash::ExecuteAuthoritativeSlash(const FSlashAbility
 		FVector FirstImpactPoint = FVector::ZeroVector;
 	};
 
+	struct FWorldComponentHitRecord
+	{
+		TWeakObjectPtr<UPrimitiveComponent> Component;
+		int32 InstanceIndex = INDEX_NONE;
+		ESliceSurfaceTier Tier = ESliceSurfaceTier::Tier4_SurfaceScar;
+		double MinForwardDist = TNumericLimits<double>::Max();
+		FVector FirstImpactPoint = FVector::ZeroVector;
+		FVector FirstImpactNormal = FVector::UpVector;
+	};
+
+	struct FSurfaceScarSample
+	{
+		FVector Point = FVector::ZeroVector;
+		FVector Normal = FVector::UpVector;
+		double ForwardDist = 0.0;
+	};
+
 	TMap<TWeakObjectPtr<AActor>, FSliceableHitRecord> SliceableHits;
+	TMap<FWorldComponentHitKey, FWorldComponentHitRecord> WorldComponentHits;
+	TMap<TWeakObjectPtr<AActor>, FWorldComponentHitRecord> SkyscraperActorHits;
+	TArray<FSurfaceScarSample> SurfaceScarSamples;
 	TArray<FHitResult> PawnHits;
 	TSet<AActor*> DamagedPawns;
 
@@ -457,31 +499,44 @@ void UGameplayAbility_SukunaSlash::ExecuteAuthoritativeSlash(const FSlashAbility
 	{
 		const float Alpha = (RayCount > 1) ? ((static_cast<float>(RayIdx) / static_cast<float>(RayCount - 1)) * 2.0f - 1.0f) : 0.0f;
 		const FVector LateralOffset = SlashDir * (HalfWidth * Alpha);
-		const FVector RayStart = SlashOrigin + LateralOffset;
-		const FVector RayEnd = RayStart + AimDir * MaxSlashRange;
+		const FVector RayOrigin = SlashOrigin + LateralOffset;
+		const FVector RayEnd = RayOrigin + AimDir * MaxSlashRange;
 
+		FVector CurrentStart = RayOrigin;
 		TArray<AActor*> IgnoredActors;
+		TArray<UPrimitiveComponent*> IgnoredComponents;
 		IgnoredActors.Add(AvatarPawn);
 
 		double FirstBuildingDistAlongRay = TNumericLimits<double>::Max();
 		int32 BuildingPenetrations = 0;
+		int32 CosmeticPenetrations = 0;
 		int32 PawnPenetrations = 0;
+		FWorldComponentHitKey LastCosmeticKey;
 
-		while (BuildingPenetrations <= MaxBuildingPenetrationsPerRay && PawnPenetrations <= MaxPawnPenetrations)
+		while (BuildingPenetrations <= MaxBuildingPenetrationsPerRay
+			&& CosmeticPenetrations <= MaxCosmeticPenetrationsPerRay
+			&& PawnPenetrations <= MaxPawnPenetrations)
 		{
+			if (FVector::DotProduct(RayEnd - CurrentStart, AimDir) <= 10.0)
+			{
+				break;
+			}
+
 			FCollisionQueryParams TraceParams(SCENE_QUERY_STAT(SukunaSlashRay), /*bTraceComplex=*/false);
 			TraceParams.bReturnPhysicalMaterial = true;
 			TraceParams.AddIgnoredActors(IgnoredActors);
+			TraceParams.AddIgnoredComponents(IgnoredComponents);
 
 			FHitResult Hit;
-			const bool bHit = World->LineTraceSingleByChannel(Hit, RayStart, RayEnd, ECC_Visibility, TraceParams);
+			const bool bHit = World->LineTraceSingleByChannel(Hit, CurrentStart, RayEnd, ECC_Visibility, TraceParams);
 			if (!bHit || !Hit.bBlockingHit)
 			{
 				break;
 			}
 
 			AActor* HitActor = Hit.GetActor();
-			if (HitActor == nullptr)
+			UPrimitiveComponent* HitComp = Hit.GetComponent();
+			if (HitActor == nullptr || HitComp == nullptr)
 			{
 				break;
 			}
@@ -498,6 +553,7 @@ void UGameplayAbility_SukunaSlash::ExecuteAuthoritativeSlash(const FSlashAbility
 				continue;
 			}
 
+			// 1. 直接命中的可斩击建筑或动态大块刚体（兼容独立测试关与已按需实体化建筑）
 			if (ISliceableTargetInterface* Sliceable = Cast<ISliceableTargetInterface>(HitActor);
 				Sliceable != nullptr && Sliceable->CanBeSliced())
 			{
@@ -508,7 +564,6 @@ void UGameplayAbility_SukunaSlash::ExecuteAuthoritativeSlash(const FSlashAbility
 				}
 				else if (DistAlongRay - FirstBuildingDistAlongRay > static_cast<double>(CutDepth))
 				{
-					// 超出首栋建筑入射点后的最大穿透深度，停止向后穿透
 					break;
 				}
 
@@ -525,7 +580,117 @@ void UGameplayAbility_SukunaSlash::ExecuteAuthoritativeSlash(const FSlashAbility
 				continue;
 			}
 
-			// 命中不可切割的普通静态墙体或地面，终止该条射线
+			// 2. 命中大地图普通 StaticMesh / ISM / HISM：交由全局破坏管理器按 Tier 1~4 分流
+			if (WorldManager != nullptr && HitComp->IsA<UStaticMeshComponent>())
+			{
+				const USliceableBuildingProfile* UnusedOverride = nullptr;
+				const ESliceSurfaceTier Tier = WorldManager->ClassifyHitComponent(HitComp, UnusedOverride);
+				const int32 InstanceIdx = HitComp->IsA<UInstancedStaticMeshComponent>() ? Hit.Item : INDEX_NONE;
+				const double DistAlongRay = FVector::DotProduct(Hit.ImpactPoint - SlashOrigin, AimDir);
+
+				if (Tier == ESliceSurfaceTier::Tier3_CosmeticProp)
+				{
+					FWorldComponentHitKey CompKey;
+					CompKey.Component = HitComp;
+					CompKey.InstanceIndex = InstanceIdx;
+
+					if (!WorldComponentHits.Contains(CompKey))
+					{
+						FWorldComponentHitRecord& Record = WorldComponentHits.Add(CompKey);
+						Record.Component = HitComp;
+						Record.InstanceIndex = InstanceIdx;
+						Record.Tier = Tier;
+						Record.MinForwardDist = DistAlongRay;
+						Record.FirstImpactPoint = Hit.ImpactPoint;
+						Record.FirstImpactNormal = Hit.ImpactNormal;
+					}
+
+					// 轻小街具与树木允许刀光穿透继续斩向后方建筑；若步进后仍打中同一实例则跳过该组件防卡死
+					if (CompKey == LastCosmeticKey)
+					{
+						IgnoredComponents.Add(HitComp);
+					}
+					else
+					{
+						LastCosmeticKey = CompKey;
+						CurrentStart = Hit.ImpactPoint + AimDir * CosmeticStepThroughCm;
+					}
+					++CosmeticPenetrations;
+					continue;
+				}
+
+				if (Tier == ESliceSurfaceTier::Tier2_SkyscraperSection)
+				{
+					// 单次挥刀对同一栋摩天楼严格合并为 1 次命中，避免扇区多条射线把 1 刀轻斩累计成多刀瞬间坍塌
+					FWorldComponentHitRecord& TowerRecord = SkyscraperActorHits.FindOrAdd(HitActor);
+					const bool bIncomingIsInstancedFloor = (InstanceIdx != INDEX_NONE);
+					const bool bExistingIsInstancedFloor = (TowerRecord.InstanceIndex != INDEX_NONE);
+					const bool bShouldReplace =
+						!TowerRecord.Component.IsValid()
+						|| (bIncomingIsInstancedFloor && !bExistingIsInstancedFloor)
+						|| (bIncomingIsInstancedFloor == bExistingIsInstancedFloor && DistAlongRay < TowerRecord.MinForwardDist);
+
+					if (bShouldReplace)
+					{
+						TowerRecord.Component = HitComp;
+						TowerRecord.InstanceIndex = InstanceIdx;
+						TowerRecord.Tier = Tier;
+						TowerRecord.MinForwardDist = DistAlongRay;
+						TowerRecord.FirstImpactPoint = Hit.ImpactPoint;
+						TowerRecord.FirstImpactNormal = Hit.ImpactNormal;
+					}
+					break;
+				}
+
+				if (Tier == ESliceSurfaceTier::Tier1_InteractiveSlice)
+				{
+					if (FirstBuildingDistAlongRay == TNumericLimits<double>::Max())
+					{
+						FirstBuildingDistAlongRay = DistAlongRay;
+					}
+					else if (DistAlongRay - FirstBuildingDistAlongRay > static_cast<double>(CutDepth))
+					{
+						break;
+					}
+
+					FWorldComponentHitKey CompKey;
+					CompKey.Component = HitComp;
+					CompKey.InstanceIndex = InstanceIdx;
+
+					FWorldComponentHitRecord& Record = WorldComponentHits.FindOrAdd(CompKey);
+					Record.Component = HitComp;
+					Record.InstanceIndex = InstanceIdx;
+					Record.Tier = Tier;
+					if (DistAlongRay < Record.MinForwardDist)
+					{
+						Record.MinForwardDist = DistAlongRay;
+						Record.FirstImpactPoint = Hit.ImpactPoint;
+						Record.FirstImpactNormal = Hit.ImpactNormal;
+					}
+
+					if (InstanceIdx == INDEX_NONE)
+					{
+						IgnoredComponents.Add(HitComp);
+					}
+					else
+					{
+						CurrentStart = Hit.ImpactPoint + AimDir * CosmeticStepThroughCm;
+					}
+					++BuildingPenetrations;
+					continue;
+				}
+
+				if (Tier == ESliceSurfaceTier::Tier4_SurfaceScar)
+				{
+					FSurfaceScarSample& Sample = SurfaceScarSamples.Emplace_GetRef();
+					Sample.Point = Hit.ImpactPoint;
+					Sample.Normal = Hit.ImpactNormal;
+					Sample.ForwardDist = DistAlongRay;
+					break;
+				}
+			}
+
+			// 未启用世界破坏管理器或命中 Ignore 物体，终止当前射线
 			break;
 		}
 	}
@@ -548,8 +713,7 @@ void UGameplayAbility_SukunaSlash::ExecuteAuthoritativeSlash(const FSlashAbility
 		}
 	}
 
-	// 2. 向所有命中的可斩击目标提交有界切割请求
-	// 所有目标共享同一主切平面（过 SlashOrigin、法线 PlaneNormal），仅深度起点对齐各目标自身入射前沿
+	// 2. 向所有已实体化的可斩击建筑目标提交有界切割请求
 	int32 SubmittedTargetCount = 0;
 	FVector CueRepresentativePoint = SlashOrigin + AimDir * FMath::Min(800.0f, MaxSlashRange);
 	double ClosestImpactDist = TNumericLimits<double>::Max();
@@ -563,7 +727,6 @@ void UGameplayAbility_SukunaSlash::ExecuteAuthoritativeSlash(const FSlashAbility
 			continue;
 		}
 
-		// 将有界刀面起点置为：主切平面中轴线上位于该建筑最近入射前沿处的点
 		const double ForwardDist = FMath::Max(Pair.Value.MinForwardDist, 0.0);
 		const FVector BoundedCutOrigin = SlashOrigin + AimDir * ForwardDist;
 
@@ -575,6 +738,9 @@ void UGameplayAbility_SukunaSlash::ExecuteAuthoritativeSlash(const FSlashAbility
 		WorldSlash.DepthCm = CutDepth;
 		WorldSlash.ShearSlideSpeed = ShearSlideSpeed;
 		WorldSlash.SeparationSpeed = SeparationSpeed;
+		WorldSlash.ChargeAlpha = ChargeAlpha;
+		WorldSlash.bCanCollapseSkyscrapers = bAllowSkyscraperCollapse;
+		WorldSlash.bIgnoreMaxTargetSize = bIgnoreTargetSizeLimit;
 
 		if (Sliceable->TrySubmitWorldSlice(WorldSlash))
 		{
@@ -587,7 +753,107 @@ void UGameplayAbility_SukunaSlash::ExecuteAuthoritativeSlash(const FSlashAbility
 		}
 	}
 
-	// 3. 触发刀光弧线与切痕 GameplayCue（供所有客户端播放音效、刀光与粒子反馈）
+	// 3. 向大地图全局破坏管理器提交 Tier 1 / Tier 2 / Tier 3 命中目标
+	int32 WorldDestructionCount = 0;
+	if (WorldManager != nullptr)
+	{
+		// 将按栋去重后的摩天楼命中并入提交列表
+		for (const TPair<TWeakObjectPtr<AActor>, FWorldComponentHitRecord>& TowerPair : SkyscraperActorHits)
+		{
+			FWorldComponentHitKey Key;
+			Key.Component = TowerPair.Value.Component;
+			Key.InstanceIndex = TowerPair.Value.InstanceIndex;
+			WorldComponentHits.Add(Key, TowerPair.Value);
+		}
+
+		for (const TPair<FWorldComponentHitKey, FWorldComponentHitRecord>& Pair : WorldComponentHits)
+		{
+			UPrimitiveComponent* TargetComp = Pair.Value.Component.Get();
+			if (!IsValid(TargetComp))
+			{
+				continue;
+			}
+
+			const double ForwardDist = FMath::Max(Pair.Value.MinForwardDist, 0.0);
+			const FVector BoundedCutOrigin = SlashOrigin + AimDir * ForwardDist;
+
+			FWorldBoundedSlash WorldSlash;
+			WorldSlash.CutOrigin = BoundedCutOrigin;
+			WorldSlash.PlaneNormal = PlaneNormal;
+			WorldSlash.CutForward = AimDir;
+			WorldSlash.HalfWidthCm = HalfWidth;
+			WorldSlash.DepthCm = CutDepth;
+			WorldSlash.ShearSlideSpeed = ShearSlideSpeed;
+			WorldSlash.SeparationSpeed = SeparationSpeed;
+			WorldSlash.ChargeAlpha = ChargeAlpha;
+			WorldSlash.bCanCollapseSkyscrapers = bAllowSkyscraperCollapse;
+			WorldSlash.bIgnoreMaxTargetSize = bIgnoreTargetSizeLimit;
+
+			if (WorldManager->HandleWorldComponentSlash(
+				TargetComp,
+				Pair.Value.InstanceIndex,
+				WorldSlash,
+				Pair.Value.FirstImpactPoint,
+				Pair.Value.FirstImpactNormal))
+			{
+				++WorldDestructionCount;
+				if (ForwardDist < ClosestImpactDist)
+				{
+					ClosestImpactDist = ForwardDist;
+					CueRepresentativePoint = Pair.Value.FirstImpactPoint;
+				}
+			}
+		}
+
+		// 4. 聚合 Tier 4 地表/道路/桥梁射线采样点，生成一条沿刀面交线贴合的连贯宿傩斩痕
+		if (!SurfaceScarSamples.IsEmpty())
+		{
+			FVector AvgPoint = FVector::ZeroVector;
+			FVector AvgNormal = FVector::ZeroVector;
+			double MinLateral = TNumericLimits<double>::Max();
+			double MaxLateral = TNumericLimits<double>::Lowest();
+			double ClosestScarDist = TNumericLimits<double>::Max();
+
+			for (const FSurfaceScarSample& Sample : SurfaceScarSamples)
+			{
+				AvgPoint += Sample.Point;
+				AvgNormal += Sample.Normal;
+				const double LateralProj = FVector::DotProduct(Sample.Point - SlashOrigin, SlashDir);
+				MinLateral = FMath::Min(MinLateral, LateralProj);
+				MaxLateral = FMath::Max(MaxLateral, LateralProj);
+				ClosestScarDist = FMath::Min(ClosestScarDist, Sample.ForwardDist);
+			}
+
+			AvgPoint /= static_cast<double>(SurfaceScarSamples.Num());
+			AvgNormal = AvgNormal.GetSafeNormal();
+			if (AvgNormal.IsNearlyZero())
+			{
+				AvgNormal = FVector::UpVector;
+			}
+
+			const USliceableWorldProfile* WorldProf = WorldManager->GetEffectiveProfile();
+			const float SpanLength = static_cast<float>(FMath::Max(MaxLateral - MinLateral, 180.0));
+			const float ScarLength = FMath::Clamp(SpanLength + 120.0f, 180.0f, CutWidth);
+			const float ScarWidth = (WorldProf != nullptr) ? WorldProf->DefaultScarWidthCm : 42.0f;
+
+			// 取刀面与命中表面的真实 3D 交线作为斩痕延伸主轴，避免竖斩地面时投影退化
+			FVector SurfaceScarAxis = FVector::CrossProduct(PlaneNormal, AvgNormal).GetSafeNormal();
+			if (SurfaceScarAxis.IsNearlyZero())
+			{
+				SurfaceScarAxis = SlashDir;
+			}
+
+			WorldManager->RecordSurfaceScar(AvgPoint, AvgNormal, SurfaceScarAxis, ScarLength, ScarWidth);
+
+			if (ClosestScarDist < ClosestImpactDist)
+			{
+				ClosestImpactDist = ClosestScarDist;
+				CueRepresentativePoint = AvgPoint;
+			}
+		}
+	}
+
+	// 5. 触发刀光弧线、切口裂痕与地表斩痕 GameplayCue
 	if (SourceASC != nullptr)
 	{
 		if (SlashArcCueTag.IsValid())
@@ -599,7 +865,7 @@ void UGameplayAbility_SukunaSlash::ExecuteAuthoritativeSlash(const FSlashAbility
 			SourceASC->ExecuteGameplayCue(SlashArcCueTag, CueParams);
 		}
 
-		if (SubmittedTargetCount > 0 && CutCrackCueTag.IsValid())
+		if ((SubmittedTargetCount > 0 || WorldDestructionCount > 0) && CutCrackCueTag.IsValid())
 		{
 			FGameplayCueParameters CrackParams;
 			CrackParams.Location = CueRepresentativePoint;
@@ -607,12 +873,23 @@ void UGameplayAbility_SukunaSlash::ExecuteAuthoritativeSlash(const FSlashAbility
 			CrackParams.RawMagnitude = CutWidth;
 			SourceASC->ExecuteGameplayCue(CutCrackCueTag, CrackParams);
 		}
+
+		if (!SurfaceScarSamples.IsEmpty() && SurfaceScarCueTag.IsValid())
+		{
+			FGameplayCueParameters ScarParams;
+			ScarParams.Location = SurfaceScarSamples[SurfaceScarSamples.Num() / 2].Point;
+			ScarParams.Normal = SurfaceScarSamples[SurfaceScarSamples.Num() / 2].Normal;
+			ScarParams.RawMagnitude = ChargeAlpha;
+			SourceASC->ExecuteGameplayCue(SurfaceScarCueTag, ScarParams);
+		}
 	}
 
 #if ENABLE_DRAW_DEBUG
 	if (SukunaSlashConsoleVariables::DrawReleasedSlashDuration > 0.0f)
 	{
-		const FVector AnchorPoint = (SubmittedTargetCount > 0) ? CueRepresentativePoint : (SlashOrigin + AimDir * 800.0f);
+		const FVector AnchorPoint = (SubmittedTargetCount > 0 || WorldDestructionCount > 0 || !SurfaceScarSamples.IsEmpty())
+			? CueRepresentativePoint
+			: (SlashOrigin + AimDir * 800.0f);
 		const FVector FL = AnchorPoint - SlashDir * HalfWidth;
 		const FVector FR = AnchorPoint + SlashDir * HalfWidth;
 		const FVector BL = FL + AimDir * CutDepth;
@@ -626,8 +903,8 @@ void UGameplayAbility_SukunaSlash::ExecuteAuthoritativeSlash(const FSlashAbility
 #endif
 
 	UE_LOGF(LogSukunaSlashAbility, Log,
-		"UGameplayAbility_SukunaSlash executed. Avatar=%ls Charge=%.2f Width=%.0f Depth=%.0f SliceTargets=%d PawnHits=%d",
-		*AvatarPawn->GetName(), ChargeAlpha, CutWidth, CutDepth, SubmittedTargetCount, PawnHits.Num());
+		"UGameplayAbility_SukunaSlash executed. Avatar=%ls Charge=%.2f Width=%.0f Depth=%.0f SliceTargets=%d WorldTargets=%d Scars=%d PawnHits=%d",
+		*AvatarPawn->GetName(), ChargeAlpha, CutWidth, CutDepth, SubmittedTargetCount, WorldDestructionCount, SurfaceScarSamples.Num(), PawnHits.Num());
 }
 
 void UGameplayAbility_SukunaSlash::UnbindTargetDataDelegate()

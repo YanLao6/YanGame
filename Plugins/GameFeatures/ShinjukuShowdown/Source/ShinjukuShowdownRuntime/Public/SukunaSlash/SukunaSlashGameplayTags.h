@@ -14,6 +14,8 @@ namespace SukunaSlashGameplayTags
 	UE_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(GameplayCue_ShinjukuShowdown_SukunaSlash_SlashArc);
 	UE_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(GameplayCue_ShinjukuShowdown_SukunaSlash_CutCrack);
 	UE_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(GameplayCue_ShinjukuShowdown_SukunaSlash_DebrisBurst);
+	UE_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(GameplayCue_ShinjukuShowdown_SukunaSlash_SurfaceScar);
+	UE_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(GameplayCue_ShinjukuShowdown_SukunaSlash_SkyscraperCollapse);
 }
 
 #undef UE_API

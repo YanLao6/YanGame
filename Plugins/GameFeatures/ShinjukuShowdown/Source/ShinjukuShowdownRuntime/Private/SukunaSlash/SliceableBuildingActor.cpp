@@ -8,6 +8,7 @@
 #include "SukunaSlash/MeshSliceSolver.h"
 #include "SukunaSlash/SliceableBuildingPieceActor.h"
 #include "SukunaSlash/SliceableBuildingProfile.h"
+#include "SukunaSlash/SliceableWorldDestructionManager.h"
 #include "Tasks/Task.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SliceableBuildingActor)
@@ -49,12 +50,17 @@ void ASliceableBuildingActor::BeginPlay()
 	Super::BeginPlay();
 
 	OperationLog.OwnerBuilding = this;
-	if (!InitializeBaseBuildingMesh())
+	ApplyNetworkRelevancyFromProfile();
+
+	if (!bBaseMeshInitialized)
 	{
-		UE_LOGF(LogSliceableBuilding, Error,
-			"ASliceableBuildingActor::BeginPlay failed to initialize base mesh. Actor=%ls",
-			*GetName());
-		return;
+		if (!InitializeBaseBuildingMesh())
+		{
+			UE_LOGF(LogSliceableBuilding, Error,
+				"ASliceableBuildingActor::BeginPlay failed to initialize base mesh. Actor=%ls",
+				*GetName());
+			return;
+		}
 	}
 
 	if (!HasAuthority())
@@ -131,6 +137,29 @@ void ASliceableBuildingActor::GetLifetimeReplicatedProps(TArray<FLifetimePropert
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 
 	DOREPLIFETIME(ASliceableBuildingActor, OperationLog);
+	DOREPLIFETIME_CONDITION(ASliceableBuildingActor, SourceStaticMesh, COND_InitialOnly);
+	DOREPLIFETIME_CONDITION(ASliceableBuildingActor, OverrideExteriorMaterials, COND_InitialOnly);
+	DOREPLIFETIME_CONDITION(ASliceableBuildingActor, BuildingProfile, COND_InitialOnly);
+}
+
+void ASliceableBuildingActor::OnRep_ReplicatedSourceSetup()
+{
+	if (HasAuthority())
+	{
+		return;
+	}
+
+	ApplyNetworkRelevancyFromProfile();
+
+	// 按需实体化的动态建筑在客户端收到初始源网格/材质/配置后，若尚未初始化或之前回退成了默认盒体则重建基础拓扑
+	if (LastReplayedClientOperationId == 0)
+	{
+		bBaseMeshInitialized = false;
+		if (InitializeBaseBuildingMesh())
+		{
+			ReplayPendingClientOperations();
+		}
+	}
 }
 
 bool ASliceableBuildingActor::CanBeSliced() const
@@ -236,9 +265,42 @@ bool ASliceableBuildingActor::TryProvideClientPieceGeometry(const int32 InPieceI
 	return false;
 }
 
+bool ASliceableBuildingActor::InitializeFromPromotedSlice(
+	UStaticMesh* InSourceStaticMesh,
+	const TArray<UMaterialInterface*>& InOverrideMaterials,
+	USliceableBuildingProfile* InProfile,
+	const FBoundedSliceRequest& FirstQuantizedRequest,
+	TArray<FSlicedPieceResult>&& FirstSliceResults)
+{
+	if (!HasAuthority() || InSourceStaticMesh == nullptr || FirstSliceResults.Num() < 2)
+	{
+		return false;
+	}
+
+	SourceStaticMesh = InSourceStaticMesh;
+	BuildingProfile = InProfile;
+	OverrideExteriorMaterials.Reset(InOverrideMaterials.Num());
+	for (UMaterialInterface* Mat : InOverrideMaterials)
+	{
+		OverrideExteriorMaterials.Add(Mat);
+	}
+
+	OperationLog.OwnerBuilding = this;
+	ApplyNetworkRelevancyFromProfile();
+
+	if (!InitializeBaseBuildingMesh())
+	{
+		return false;
+	}
+
+	CommitServerSliceResult(/*SourcePieceId=*/0, FirstQuantizedRequest, GetActorTransform(), MoveTemp(FirstSliceResults));
+	return true;
+}
+
 void ASliceableBuildingActor::InitializeProceduralBoxForTest(const FVector& HalfExtents, USliceableBuildingProfile* InProfile)
 {
 	SourceStaticMesh = nullptr;
+	OverrideExteriorMaterials.Reset();
 	DefaultBoxHalfExtents = HalfExtents;
 	BuildingProfile = InProfile;
 	OperationLog.OwnerBuilding = this;
@@ -253,7 +315,31 @@ void ASliceableBuildingActor::InitializeProceduralBoxForTest(const FVector& Half
 	LastReplayedClientOperationId = 0;
 	bBaseMeshInitialized = false;
 
+	ApplyNetworkRelevancyFromProfile();
 	InitializeBaseBuildingMesh();
+}
+
+void ASliceableBuildingActor::InitializeProceduralMeshForTest(
+	UE::Geometry::FDynamicMesh3&& InBaseMesh,
+	USliceableBuildingProfile* InProfile)
+{
+	SourceStaticMesh = nullptr;
+	OverrideExteriorMaterials.Reset();
+	BuildingProfile = InProfile;
+	OperationLog.OwnerBuilding = this;
+
+	ActivePieces.Reset();
+	PendingClientPieces.Reset();
+	PendingServerSlices.Reset();
+	OperationLog.Items.Reset();
+	AnchoredPieceId = 0;
+	NextPieceId = 1;
+	NextOperationId = 1;
+	LastReplayedClientOperationId = 0;
+	bBaseMeshInitialized = false;
+
+	ApplyNetworkRelevancyFromProfile();
+	FinalizeBaseBuildingMesh(MoveTemp(InBaseMesh));
 }
 
 void ASliceableBuildingActor::GetActiveDynamicPieces(TArray<ASliceableBuildingPieceActor*>& OutPieces) const
@@ -280,6 +366,16 @@ const USliceableBuildingProfile* ASliceableBuildingActor::GetEffectiveProfile() 
 	return GetDefault<USliceableBuildingProfile>();
 }
 
+void ASliceableBuildingActor::ApplyNetworkRelevancyFromProfile()
+{
+	const USliceableBuildingProfile* Profile = GetEffectiveProfile();
+	if (Profile != nullptr && Profile->bUseSpatialNetRelevancy)
+	{
+		bAlwaysRelevant = false;
+		SetNetCullDistanceSquared(FMath::Square(Profile->NetCullDistanceCm));
+	}
+}
+
 bool ASliceableBuildingActor::InitializeBaseBuildingMesh()
 {
 	UE::Geometry::FDynamicMesh3 BaseMesh;
@@ -302,6 +398,11 @@ bool ASliceableBuildingActor::InitializeBaseBuildingMesh()
 		}
 	}
 
+	return FinalizeBaseBuildingMesh(MoveTemp(BaseMesh));
+}
+
+bool ASliceableBuildingActor::FinalizeBaseBuildingMesh(UE::Geometry::FDynamicMesh3&& BaseMesh)
+{
 	TArray<UMaterialInterface*> RawMaterials;
 	CapMaterialID = BuildMaterialSet(RawMaterials);
 	CachedMaterials.Reset(RawMaterials.Num());
@@ -345,9 +446,23 @@ int32 ASliceableBuildingActor::BuildMaterialSet(TArray<UMaterialInterface*>& Out
 
 	if (IsValid(SourceStaticMesh))
 	{
-		for (const FStaticMaterial& StaticMat : SourceStaticMesh->GetStaticMaterials())
+		const TArray<FStaticMaterial>& StaticMats = SourceStaticMesh->GetStaticMaterials();
+		OutMaterials.Reserve(StaticMats.Num() + 1);
+		for (int32 SlotIdx = 0; SlotIdx < StaticMats.Num(); ++SlotIdx)
 		{
-			OutMaterials.Add(StaticMat.MaterialInterface);
+			UMaterialInterface* ChosenMat = StaticMats[SlotIdx].MaterialInterface;
+			if (OverrideExteriorMaterials.IsValidIndex(SlotIdx) && OverrideExteriorMaterials[SlotIdx] != nullptr)
+			{
+				ChosenMat = OverrideExteriorMaterials[SlotIdx];
+			}
+			OutMaterials.Add(ChosenMat);
+		}
+	}
+	else if (!OverrideExteriorMaterials.IsEmpty())
+	{
+		for (UMaterialInterface* Mat : OverrideExteriorMaterials)
+		{
+			OutMaterials.Add(Mat);
 		}
 	}
 
@@ -536,6 +651,7 @@ void ASliceableBuildingActor::CommitServerSliceResult(
 
 	bool bFoundNewAnchoredRoot = false;
 	UClass* SpawnPieceClass = (PieceActorClass != nullptr) ? PieceActorClass.Get() : ASliceableBuildingPieceActor::StaticClass();
+	ASliceableWorldDestructionManager* WorldDestructionManager = ASliceableWorldDestructionManager::FindInWorld(GetWorld());
 
 	// 3. 分发所有产出子块：锚定块留原地、Interactive 脱离块生成 Chaos 刚体、Debris 仅客户端视觉飞散
 	for (int32 ChildIdx = 0; ChildIdx < Results.Num(); ++ChildIdx)
@@ -620,6 +736,11 @@ void ASliceableBuildingActor::CommitServerSliceResult(
 			SlideDelay);
 
 		ActivePieces.Add(ChildPieceId, MoveTemp(NewDynamic));
+
+		if (WorldDestructionManager != nullptr)
+		{
+			WorldDestructionManager->RegisterGlobalDynamicPiece(PieceActor);
+		}
 	}
 
 	if (bSourceWasAnchored && !bFoundNewAnchoredRoot)
@@ -636,17 +757,17 @@ void ASliceableBuildingActor::CommitServerSliceResult(
 
 void ASliceableBuildingActor::ReplayPendingClientOperations()
 {
-	if (HasAuthority() || !bBaseMeshInitialized)
+	if (HasAuthority() || !bBaseMeshInitialized || bClientReplayInFlight)
 	{
 		return;
 	}
 
-	TArray<const FSliceOperationRecord*> PendingRecords;
+	TArray<FSliceOperationRecord> PendingRecords;
 	for (const FSliceOperationRecord& Record : OperationLog.Items)
 	{
 		if (Record.OperationId > LastReplayedClientOperationId)
 		{
-			PendingRecords.Add(&Record);
+			PendingRecords.Add(Record);
 		}
 	}
 
@@ -660,48 +781,181 @@ void ASliceableBuildingActor::ReplayPendingClientOperations()
 		return A.OperationId < B.OperationId;
 	});
 
-	// 若单次积压多条切割记录（晚加入 JIP 或相关性重新进入），跳过 Debris 视觉特效以快速静默重建战场
 	const bool bIsFastForwardReplay = (PendingRecords.Num() > 1);
-	for (const FSliceOperationRecord* RecordPtr : PendingRecords)
-	{
-		ApplySingleClientOperation(*RecordPtr, bIsFastForwardReplay);
-		LastReplayedClientOperationId = RecordPtr->OperationId;
-	}
-}
+	const USliceableBuildingProfile* Profile = GetEffectiveProfile();
+	const FMeshSliceSolverConfig SolverConfig = Profile->BuildSolverConfig(CapMaterialID);
+	const double LocalAnchorZ = AnchorBaseZ;
+	const double LocalRefBaseArea = ReferenceBaseAreaCm2;
 
-void ASliceableBuildingActor::ApplySingleClientOperation(const FSliceOperationRecord& Record, const bool bIsFastForwardReplay)
-{
-	const FActivePieceState* SourcePiece = ActivePieces.Find(Record.SourcePieceId);
-	if (SourcePiece == nullptr)
+	// 同步测试模式直接在当前线程重放
+	if (!bUseAsyncSlicing)
 	{
-		UE_LOGF(LogSliceableBuilding, Warning,
-			"ASliceableBuildingActor client replay missing SourcePieceId=%d for OpId=%d on %ls.",
-			Record.SourcePieceId, Record.OperationId, *GetName());
+		for (const FSliceOperationRecord& Record : PendingRecords)
+		{
+			const FActivePieceState* SourcePiece = ActivePieces.Find(Record.SourcePieceId);
+			if (SourcePiece == nullptr)
+			{
+				LastReplayedClientOperationId = Record.OperationId;
+				continue;
+			}
+
+			FTransform SourceWorldTransform = GetActorTransform();
+			GetPieceWorldTransform(Record.SourcePieceId, SourceWorldTransform);
+
+			TArray<FSlicedPieceResult> Results;
+			const bool bCutOk = FMeshSliceSolver::ExecuteBoundedSlice(
+				SourcePiece->Mesh,
+				SourcePiece->Generation,
+				SourcePiece->bIsAnchored,
+				LocalAnchorZ,
+				LocalRefBaseArea,
+				Record.Request,
+				SolverConfig,
+				Results);
+
+			if (bCutOk && Results.Num() >= 2)
+			{
+				CommitClientOperationOutcome(Record, SourceWorldTransform, MoveTemp(Results), bIsFastForwardReplay);
+			}
+			LastReplayedClientOperationId = Record.OperationId;
+		}
 		return;
 	}
 
-	FTransform SourceWorldTransform = GetActorTransform();
-	GetPieceWorldTransform(Record.SourcePieceId, SourceWorldTransform);
-
-	const USliceableBuildingProfile* Profile = GetEffectiveProfile();
-	const FMeshSliceSolverConfig SolverConfig = Profile->BuildSolverConfig(CapMaterialID);
-
-	TArray<FSlicedPieceResult> Results;
-	const bool bCutOk = FMeshSliceSolver::ExecuteBoundedSlice(
-		SourcePiece->Mesh,
-		SourcePiece->Generation,
-		SourcePiece->bIsAnchored,
-		AnchorBaseZ,
-		ReferenceBaseAreaCm2,
-		Record.Request,
-		SolverConfig,
-		Results);
-
-	if (!bCutOk || Results.Num() < 2)
+	// 实战模式：将所有积压日志（含晚加入 JIP 多条记录）整批推入后台工作线程连续重放，主线程零卡顿
+	struct FWorkerPieceSnapshot
 	{
-		UE_LOGF(LogSliceableBuilding, Warning,
-			"ASliceableBuildingActor client deterministic replay diverged on OpId=%d Building=%ls.",
-			Record.OperationId, *GetName());
+		int32 Generation = 0;
+		bool bIsAnchored = false;
+		UE::Geometry::FDynamicMesh3 Mesh;
+	};
+
+	TMap<int32, FWorkerPieceSnapshot> PieceSnapshots;
+	PieceSnapshots.Reserve(ActivePieces.Num());
+	for (const TPair<int32, FActivePieceState>& Pair : ActivePieces)
+	{
+		FWorkerPieceSnapshot Snap;
+		Snap.Generation = Pair.Value.Generation;
+		Snap.bIsAnchored = Pair.Value.bIsAnchored;
+		Snap.Mesh = Pair.Value.Mesh;
+		PieceSnapshots.Add(Pair.Key, MoveTemp(Snap));
+	}
+
+	TMap<int32, FTransform> KnownTransforms;
+	for (const TPair<int32, FActivePieceState>& Pair : ActivePieces)
+	{
+		FTransform PieceTM = GetActorTransform();
+		GetPieceWorldTransform(Pair.Key, PieceTM);
+		KnownTransforms.Add(Pair.Key, PieceTM);
+	}
+	const FTransform BuildingWorldTransform = GetActorTransform();
+
+	bClientReplayInFlight = true;
+	TWeakObjectPtr<ASliceableBuildingActor> WeakThis(this);
+
+	UE::Tasks::Launch(
+		UE_SOURCE_LOCATION,
+		[WeakThis, PendingRecords = MoveTemp(PendingRecords), PieceSnapshots = MoveTemp(PieceSnapshots), KnownTransforms = MoveTemp(KnownTransforms), BuildingWorldTransform, SolverConfig, LocalAnchorZ, LocalRefBaseArea, bIsFastForwardReplay]() mutable
+		{
+			TArray<FClientAsyncOperationOutcome> Outcomes;
+			Outcomes.Reserve(PendingRecords.Num());
+
+			for (const FSliceOperationRecord& Record : PendingRecords)
+			{
+				FClientAsyncOperationOutcome& Outcome = Outcomes.Emplace_GetRef();
+				Outcome.Record = Record;
+				if (const FTransform* KnownTM = KnownTransforms.Find(Record.SourcePieceId))
+				{
+					Outcome.SourceWorldTransform = *KnownTM;
+				}
+				else
+				{
+					Outcome.SourceWorldTransform = BuildingWorldTransform;
+				}
+
+				const FWorkerPieceSnapshot* SourceSnap = PieceSnapshots.Find(Record.SourcePieceId);
+				if (SourceSnap == nullptr)
+				{
+					continue;
+				}
+
+				TArray<FSlicedPieceResult> Results;
+				const bool bCutOk = FMeshSliceSolver::ExecuteBoundedSlice(
+					SourceSnap->Mesh,
+					SourceSnap->Generation,
+					SourceSnap->bIsAnchored,
+					LocalAnchorZ,
+					LocalRefBaseArea,
+					Record.Request,
+					SolverConfig,
+					Results);
+
+				if (!bCutOk || Results.Num() < 2)
+				{
+					continue;
+				}
+
+				// 在工作线程内同步推演 PieceSnapshots，支持连续多条 JIP 递归切割日志一口气重放完成
+				PieceSnapshots.Remove(Record.SourcePieceId);
+				for (int32 ChildIdx = 0; ChildIdx < Results.Num(); ++ChildIdx)
+				{
+					const bool bAuthInteractive = (ChildIdx < 4) ? Record.IsChildInteractive(ChildIdx) : (Results[ChildIdx].Grade == ESlicePieceGrade::Interactive);
+					const bool bAuthAnchored = (ChildIdx < 4) ? Record.IsChildAnchored(ChildIdx) : Results[ChildIdx].bIsAnchored;
+					if (!bAuthInteractive)
+					{
+						continue;
+					}
+
+					const int32 ChildPieceId = Record.FirstChildPieceId + ChildIdx;
+					FWorkerPieceSnapshot NextSnap;
+					NextSnap.Generation = Results[ChildIdx].Generation;
+					NextSnap.bIsAnchored = bAuthAnchored;
+					NextSnap.Mesh = Results[ChildIdx].Mesh;
+					PieceSnapshots.Add(ChildPieceId, MoveTemp(NextSnap));
+				}
+
+				Outcome.bCutSucceeded = true;
+				Outcome.Results = MoveTemp(Results);
+			}
+
+			AsyncTask(ENamedThreads::GameThread, [WeakThis, Outcomes = MoveTemp(Outcomes), bIsFastForwardReplay]() mutable
+			{
+				ASliceableBuildingActor* Building = WeakThis.Get();
+				if (!IsValid(Building))
+				{
+					return;
+				}
+
+				Building->bClientReplayInFlight = false;
+				for (FClientAsyncOperationOutcome& Outcome : Outcomes)
+				{
+					if (Outcome.Record.OperationId <= Building->LastReplayedClientOperationId)
+					{
+						continue;
+					}
+					if (Outcome.bCutSucceeded && Outcome.Results.Num() >= 2)
+					{
+						Building->CommitClientOperationOutcome(Outcome.Record, Outcome.SourceWorldTransform, MoveTemp(Outcome.Results), bIsFastForwardReplay);
+					}
+					Building->LastReplayedClientOperationId = Outcome.Record.OperationId;
+				}
+
+				// 若后台计算期间又到达了新的复制日志，继续排空队列
+				Building->ReplayPendingClientOperations();
+			});
+		},
+		LowLevelTasks::ETaskPriority::BackgroundNormal);
+}
+
+void ASliceableBuildingActor::CommitClientOperationOutcome(
+	const FSliceOperationRecord& Record,
+	const FTransform& SourceWorldTransform,
+	TArray<FSlicedPieceResult>&& Results,
+	const bool bIsFastForwardReplay)
+{
+	const FActivePieceState* SourcePiece = ActivePieces.Find(Record.SourcePieceId);
+	if (SourcePiece == nullptr || Results.Num() < 2)
+	{
 		return;
 	}
 
@@ -721,7 +975,6 @@ void ASliceableBuildingActor::ApplySingleClientOperation(const FSliceOperationRe
 		FSlicedPieceResult& PieceResult = Results[ChildIdx];
 		const int32 ChildPieceId = Record.FirstChildPieceId + ChildIdx;
 
-		// 以服务端编码的权威分级为准（容错极端浮点边界）
 		const bool bAuthoritativeInteractive = (ChildIdx < 4) ? Record.IsChildInteractive(ChildIdx) : (PieceResult.Grade == ESlicePieceGrade::Interactive);
 		const bool bAuthoritativeAnchored = (ChildIdx < 4) ? Record.IsChildAnchored(ChildIdx) : PieceResult.bIsAnchored;
 
@@ -752,7 +1005,6 @@ void ASliceableBuildingActor::ApplySingleClientOperation(const FSliceOperationRe
 			continue;
 		}
 
-		// 客户端为脱离地基的 Interactive 大块缓存网格，供已复制或即将复制的 ASliceableBuildingPieceActor 认领
 		const float MassKg = ComputePieceMassKg(PieceResult.VolumeCm3);
 
 		FActivePieceState NewDynamic;
@@ -814,6 +1066,7 @@ void ASliceableBuildingActor::SpawnClientDebrisVisual(
 	{
 		MaterialList.Add(Mat);
 	}
+
 	// 将 Debris 网格顶点平移至自身几何中心，确保翻滚与尾段缩容围绕质心自然进行
 	const UE::Math::TVector<double> CenterOffset(LocalCenter.X, LocalCenter.Y, LocalCenter.Z);
 	for (const int32 VID : DebrisMesh.VertexIndicesItr())

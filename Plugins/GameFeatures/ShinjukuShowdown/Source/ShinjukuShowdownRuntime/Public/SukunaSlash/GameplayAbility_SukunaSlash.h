@@ -101,6 +101,14 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Yan|SukunaSlash|Physics", meta = (ClampMin = "0.0"))
 	float SeparationSpeed = 50.0f;
 
+	/** 是否具备直接斩断 Tier 2 摩天楼整段塔体的特殊权限（普通斩击默认关闭，供未来特殊技能子类开启）。 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Yan|SukunaSlash|Destruction")
+	bool bAllowSkyscraperCollapse = false;
+
+	/** 是否忽略大地图普通斩击的单物体最大尺寸上限（普通斩击默认关闭）。 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Yan|SukunaSlash|Destruction")
+	bool bIgnoreTargetSizeLimit = false;
+
 	/** 服务端防作弊校验：允许客户端上报斩击起点偏离服务端角色位置的最大距离（cm）。 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Yan|SukunaSlash|Validation", meta = (ForceUnits = cm, ClampMin = "50.0"))
 	float MaxAllowedOriginDeviationCm = 350.0f;
@@ -116,6 +124,10 @@ protected:
 	/** 有效切开建筑时在切口处触发的红痕/裂响 GameplayCue 标签。 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Yan|SukunaSlash|Effects")
 	FGameplayTag CutCrackCueTag;
+
+	/** 斩击扫过不可切地面或墙面留下斩痕时触发的 GameplayCue 标签。 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Yan|SukunaSlash|Effects")
+	FGameplayTag SurfaceScarCueTag;
 
 	/** 蓄力期间是否在本地绘制实时有界斩击切面引导框，便于玩家把握倾角与蓄力范围。 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Yan|SukunaSlash|Preview")

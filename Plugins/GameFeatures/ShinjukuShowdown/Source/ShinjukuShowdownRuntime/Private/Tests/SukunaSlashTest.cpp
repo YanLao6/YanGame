@@ -3,6 +3,10 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Components/DynamicMeshComponent.h"
+#include "Components/InstancedStaticMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/StaticMeshActor.h"
 #include "Engine/World.h"
 #include "Misc/ScopeExit.h"
 #include "Serialization/MemoryReader.h"
@@ -11,6 +15,8 @@
 #include "SukunaSlash/SliceableBuildingActor.h"
 #include "SukunaSlash/SliceableBuildingPieceActor.h"
 #include "SukunaSlash/SliceableBuildingProfile.h"
+#include "SukunaSlash/SliceableWorldDestructionManager.h"
+#include "SukunaSlash/SliceableWorldProfile.h"
 #include "SukunaSlash/SukunaSlashTypes.h"
 
 namespace
@@ -615,6 +621,391 @@ bool FSukunaSlashBuildingActorIntegrationTest::RunTest(const FString& Parameters
 		Building->GetActiveDynamicPieces(AfterPieces);
 		TestEqual(TEXT("降级为 Debris 的小块不应新增服务端 Interactive 刚体 Actor"), AfterPieces.Num(), PieceCountBefore);
 		TestTrue(TEXT("客户端应生成至少 1 个无碰撞视觉 Debris 碎屑"), Building->GetActiveDebrisVisualCount() >= 1);
+	}
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FSukunaSlashOpenSourceMeshRobustCutTest,
+	"YanGame.ShinjukuShowdown.SukunaSlash.OpenSourceMeshRobustCut",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FSukunaSlashOpenSourceMeshRobustCutTest::RunTest(const FString& Parameters)
+{
+	// 构造一个底面敞口（删除底面 -Z 两个三角形）的非封闭建筑模型，模拟真实美术建筑资产
+	const FVector HalfExtents(200.0, 200.0, 500.0);
+	UE::Geometry::FDynamicMesh3 OpenBottomMesh;
+	BuildGroundedBoxMesh(HalfExtents, OpenBottomMesh);
+
+	TArray<int32> BottomTris;
+	for (const int32 TID : OpenBottomMesh.TriangleIndicesItr())
+	{
+		FVector3d V0, V1, V2;
+		OpenBottomMesh.GetTriVertices(TID, V0, V1, V2);
+		if (V0.Z < 1.0 && V1.Z < 1.0 && V2.Z < 1.0)
+		{
+			BottomTris.Add(TID);
+		}
+	}
+	for (const int32 TID : BottomTris)
+	{
+		OpenBottomMesh.RemoveTriangle(TID);
+	}
+	TestFalse(TEXT("删除底面后源网格应为非封闭流形"), OpenBottomMesh.IsClosed());
+
+	const double BaseArea = (HalfExtents.X * 2.0) * (HalfExtents.Y * 2.0);
+	FBoundedSliceRequest MidRequest;
+	MidRequest.LocalPlaneOrigin = FVector(-200.0, 0.0, 500.0);
+	MidRequest.LocalPlaneNormal = FVector(0.0, -0.35, 0.94).GetSafeNormal();
+	MidRequest.LocalCutForward = FVector::ForwardVector;
+	MidRequest.HalfWidthCm = 800;
+	MidRequest.DepthCm = 600;
+	MidRequest.QuantizeInPlace();
+
+	// 1. 严格模式（默认）：敞口底座块因非封闭被过滤 -> 无法产出 2 块，判定无效
+	{
+		FMeshSliceSolverConfig StrictConfig = MakeDefaultTestConfig();
+		StrictConfig.bAllowOpenSourceMeshFallback = false;
+
+		TArray<FSlicedPieceResult> Results;
+		const bool bCut = FMeshSliceSolver::ExecuteBoundedSlice(
+			OpenBottomMesh, 0, true, 0.0, BaseArea, MidRequest, StrictConfig, Results);
+		TestFalse(TEXT("严格流形模式下敞口模型底座应被拒绝"), bCut);
+	}
+
+	// 2. 开启真实美术开放网格稳健模式：仅封口切平面环并稳健估算体积 -> 应成功切出 2 块有效大块
+	{
+		FMeshSliceSolverConfig RobustConfig = MakeDefaultTestConfig();
+		RobustConfig.bAllowOpenSourceMeshFallback = true;
+
+		TArray<FSlicedPieceResult> Results;
+		const bool bCut = FMeshSliceSolver::ExecuteBoundedSlice(
+			OpenBottomMesh, 0, true, 0.0, BaseArea, MidRequest, RobustConfig, Results);
+		TestTrue(TEXT("开启开放网格稳健模式后敞口建筑应成功切离"), bCut);
+		TestEqual(TEXT("敞口建筑斜斩应产出 2 块"), Results.Num(), 2);
+
+		int32 AnchoredCount = 0;
+		int32 UnanchoredCount = 0;
+		for (const FSlicedPieceResult& Piece : Results)
+		{
+			TestEqual(TEXT("切出的大块应为 Interactive 级"), Piece.Grade, ESlicePieceGrade::Interactive);
+			TestTrue(TEXT("Interactive 大块应具备有效凸包"), Piece.ConvexCollision.ConvexElems.Num() > 0);
+			TestTrue(TEXT("稳健体积估算应大于零"), Piece.VolumeCm3 > RobustConfig.MinInteractiveVolumeCm3);
+			if (Piece.bIsAnchored)
+			{
+				++AnchoredCount;
+			}
+			else
+			{
+				++UnanchoredCount;
+			}
+		}
+		TestEqual(TEXT("敞口建筑底座应仍判定为锚定"), AnchoredCount, 1);
+		TestEqual(TEXT("敞口建筑上半截应判定为脱离地基"), UnanchoredCount, 1);
+	}
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FSukunaSlashTier3CosmeticSplitTest,
+	"YanGame.ShinjukuShowdown.SukunaSlash.Tier3CosmeticSplit",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FSukunaSlashTier3CosmeticSplitTest::RunTest(const FString& Parameters)
+{
+	// 构造一棵模拟日漫榉树的非封闭多岛网格：下方树干盒体 + 顶部两张独立开放叶卡
+	UE::Geometry::FDynamicMesh3 TreeMesh;
+	BuildGroundedBoxMesh(FVector(20.0, 20.0, 250.0), TreeMesh);
+
+	// 顶部悬空双面叶卡（与树干拓扑完全不相连且开放）
+	const int32 L0 = TreeMesh.AppendVertex(FVector3d(-120.0, -120.0, 420.0));
+	const int32 L1 = TreeMesh.AppendVertex(FVector3d( 120.0, -120.0, 440.0));
+	const int32 L2 = TreeMesh.AppendVertex(FVector3d( 120.0,  120.0, 560.0));
+	const int32 L3 = TreeMesh.AppendVertex(FVector3d(-120.0,  120.0, 540.0));
+	TreeMesh.AppendTriangle(L0, L1, L2);
+	TreeMesh.AppendTriangle(L0, L2, L3);
+
+	TestFalse(TEXT("带开放叶卡的树木网格应为非封闭"), TreeMesh.IsClosed());
+
+	FBoundedSliceRequest TreeCut;
+	TreeCut.LocalPlaneOrigin = FVector(0.0, 0.0, 180.0);
+	TreeCut.LocalPlaneNormal = FVector(0.25, 0.0, 0.97).GetSafeNormal();
+	TreeCut.LocalCutForward = FVector::ForwardVector;
+	TreeCut.HalfWidthCm = 400;
+	TreeCut.DepthCm = 400;
+	TreeCut.QuantizeInPlace();
+
+	FCosmeticSplitResult SplitResult;
+	const bool bSplitOk = FMeshSliceSolver::ExecuteCosmeticPlaneSplit(TreeMesh, TreeCut, /*AnchorHeightCm=*/35.0, SplitResult);
+	TestTrue(TEXT("Tier 3 轻小网格双半劈开应成功"), bSplitOk);
+	TestTrue(TEXT("斜劈树干中段应产出留在原地的树桩"), SplitResult.bHasStump);
+	TestTrue(TEXT("斜劈树干中段应产出飞散的上半截树冠"), SplitResult.bHasFlying);
+	TestTrue(TEXT("树桩三角形数量应大于 0"), SplitResult.StumpMesh.TriangleCount() > 0);
+	TestTrue(TEXT("飞散上半截三角形数量应大于 0"), SplitResult.FlyingMesh.TriangleCount() > 0);
+
+	// 树桩最高点应显著低于飞散树冠最高点
+	const UE::Geometry::FAxisAlignedBox3d StumpBounds = SplitResult.StumpMesh.GetBounds(false);
+	const UE::Geometry::FAxisAlignedBox3d FlyingBounds = SplitResult.FlyingMesh.GetBounds(false);
+	TestTrue(TEXT("飞散树冠应位于残桩上方"), FlyingBounds.Max.Z > StumpBounds.Max.Z);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FSukunaSlashWorldProfileClassificationTest,
+	"YanGame.ShinjukuShowdown.SukunaSlash.WorldProfileClassification",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FSukunaSlashWorldProfileClassificationTest::RunTest(const FString& Parameters)
+{
+	USliceableWorldProfile* WorldProfile = NewObject<USliceableWorldProfile>();
+	USliceableBuildingProfile* CustomTier1Profile = NewObject<USliceableBuildingProfile>();
+	WorldProfile->DefaultFallbackTier = ESliceSurfaceTier::Tier4_SurfaceScar;
+
+	FSliceWorldAssetRule SkyscraperRule;
+	SkyscraperRule.NameContains = TEXT("BP_B2a");
+	SkyscraperRule.Tier = ESliceSurfaceTier::Tier2_SkyscraperSection;
+	WorldProfile->AssetRules.Add(SkyscraperRule);
+
+	FSliceWorldAssetRule PierRule;
+	PierRule.NameContains = TEXT("TominColonnadePier");
+	PierRule.Tier = ESliceSurfaceTier::Tier1_InteractiveSlice;
+	PierRule.BuildingProfileOverride = CustomTier1Profile;
+	WorldProfile->AssetRules.Add(PierRule);
+
+	FSliceWorldAssetRule TreeRule;
+	TreeRule.NameContains = TEXT("ZelkovaTree");
+	TreeRule.Tier = ESliceSurfaceTier::Tier3_CosmeticProp;
+	WorldProfile->AssetRules.Add(TreeRule);
+
+	const USliceableBuildingProfile* OutOverride = nullptr;
+	TestEqual(TEXT("都厅蓝图名称应匹配为 Tier 2 摩天楼"),
+		WorldProfile->ResolveSurfaceTier(nullptr, FName(TEXT("HISM_StructLow")), TEXT("BP_B2a_MetroHall_Building"), OutOverride),
+		ESliceSurfaceTier::Tier2_SkyscraperSection);
+
+	OutOverride = nullptr;
+	TestEqual(TEXT("都民广场巨柱组件名应匹配为 Tier 1 可切割"),
+		WorldProfile->ResolveSurfaceTier(nullptr, FName(TEXT("ISM_SM_PCG_TominColonnadePier_0")), TEXT("PCGVol_TominPlaza"), OutOverride),
+		ESliceSurfaceTier::Tier1_InteractiveSlice);
+	TestEqual(TEXT("Tier 1 规则的 Profile 覆写应正确返回"), OutOverride, const_cast<const USliceableBuildingProfile*>(CustomTier1Profile));
+
+	OutOverride = nullptr;
+	TestEqual(TEXT("榉树组件名应匹配为 Tier 3 轻小劈砍"),
+		WorldProfile->ResolveSurfaceTier(nullptr, FName(TEXT("ISM_SM_PCG_ZelkovaTree_A_0")), TEXT("PCGVol_Park"), OutOverride),
+		ESliceSurfaceTier::Tier3_CosmeticProp);
+
+	OutOverride = nullptr;
+	TestEqual(TEXT("未命中规则的路面网格应回退为 Tier 4 斩痕"),
+		WorldProfile->ResolveSurfaceTier(nullptr, FName(TEXT("StaticMeshComponent0")), TEXT("SM_Shinjuku_Roads_Detailed"), OutOverride),
+		ESliceSurfaceTier::Tier4_SurfaceScar);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FSukunaSlashWorldDestructionTiersAndBudgetsTest,
+	"YanGame.ShinjukuShowdown.SukunaSlash.WorldDestructionTiersAndBudgets",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FSukunaSlashWorldDestructionTiersAndBudgetsTest::RunTest(const FString& Parameters)
+{
+	UWorld* World = CreateSukunaSlashTestWorld();
+	TestNotNull(TEXT("应成功创建世界破坏管理器测试世界"), World);
+	if (World == nullptr)
+	{
+		return false;
+	}
+	ON_SCOPE_EXIT
+	{
+		DestroySukunaSlashTestWorld(World);
+	};
+
+	USliceableWorldProfile* WorldProfile = NewObject<USliceableWorldProfile>(World);
+	WorldProfile->MaxActiveSlashScars = 4;
+	WorldProfile->GlobalMaxActiveDynamicPieces = 3;
+	WorldProfile->MaxSliceableTargetSizeCm = 1200.0f;
+	WorldProfile->SkyscraperSlideDelaySeconds = 0.0f;
+
+	FSliceWorldAssetRule TreeRule;
+	TreeRule.NameContains = TEXT("HISM_Trees");
+	TreeRule.Tier = ESliceSurfaceTier::Tier3_CosmeticProp;
+	WorldProfile->AssetRules.Add(TreeRule);
+
+	FSliceWorldAssetRule TowerRule;
+	TowerRule.NameContains = TEXT("TestTower");
+	TowerRule.Tier = ESliceSurfaceTier::Tier2_SkyscraperSection;
+	WorldProfile->AssetRules.Add(TowerRule);
+
+	FSliceWorldAssetRule OversizedTier1Rule;
+	OversizedTier1Rule.NameContains = TEXT("OversizedDeck");
+	OversizedTier1Rule.Tier = ESliceSurfaceTier::Tier1_InteractiveSlice;
+	WorldProfile->AssetRules.Add(OversizedTier1Rule);
+
+	FActorSpawnParameters SpawnParams;
+	SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	ASliceableWorldDestructionManager* Manager = World->SpawnActor<ASliceableWorldDestructionManager>(FVector::ZeroVector, FRotator::ZeroRotator, SpawnParams);
+	TestNotNull(TEXT("应成功生成全局世界破坏管理器"), Manager);
+	if (Manager == nullptr)
+	{
+		return false;
+	}
+
+	Manager->WorldProfile = WorldProfile;
+	Manager->bUseAsyncProcessing = false;
+	TestEqual(TEXT("FindInWorld 应能定位唯一管理器"), ASliceableWorldDestructionManager::FindInWorld(World), Manager);
+
+	// 1. Tier 4 斩痕 Decal 池上限测试（环形复用不泄漏）
+	for (int32 i = 0; i < 7; ++i)
+	{
+		Manager->RecordSurfaceScar(
+			FVector(i * 100.0, 0.0, 0.0),
+			FVector::UpVector,
+			FVector::ForwardVector,
+			500.0f,
+			40.0f);
+	}
+	TestEqual(TEXT("斩痕 Decal 数量必须被限制在 MaxActiveSlashScars 上限内"), Manager->GetActiveSlashScarCount(), 4);
+
+	// 2. Tier 3 ISM 轻小街具原地隐藏且实例总数与后续索引保持稳定
+	{
+		AActor* StreetActor = World->SpawnActor<AActor>(FVector::ZeroVector, FRotator::ZeroRotator, SpawnParams);
+		UInstancedStaticMeshComponent* TreeISM = NewObject<UInstancedStaticMeshComponent>(StreetActor, FName(TEXT("HISM_Trees")));
+		StreetActor->SetRootComponent(TreeISM);
+		TreeISM->RegisterComponent();
+		TreeISM->AddInstance(FTransform(FVector(0.0, 0.0, 0.0)));
+		TreeISM->AddInstance(FTransform(FVector(500.0, 0.0, 0.0)));
+		TreeISM->AddInstance(FTransform(FVector(1000.0, 0.0, 0.0)));
+
+		FWorldBoundedSlash TreeSlash;
+		TreeSlash.CutOrigin = FVector(500.0, -200.0, 150.0);
+		TreeSlash.PlaneNormal = FVector::UpVector;
+		TreeSlash.CutForward = FVector::RightVector;
+		TreeSlash.HalfWidthCm = 400.0f;
+		TreeSlash.DepthCm = 500.0f;
+
+		const bool bHandled = Manager->HandleWorldComponentSlash(TreeISM, /*InstanceIndex=*/1, TreeSlash, FVector(500.0, 0.0, 150.0), FVector::LeftVector);
+		TestTrue(TEXT("Tier 3 树木实例应被成功受理"), bHandled);
+		TestTrue(TEXT("被斩中的实例 1 应被标记隐藏"), Manager->IsTargetHidden(TreeISM, 1));
+		TestFalse(TEXT("相邻实例 0 与 2 不应受影响"), Manager->IsTargetHidden(TreeISM, 0) || Manager->IsTargetHidden(TreeISM, 2));
+		TestEqual(TEXT("原地零缩放隐藏绝不能减少实例总数以免索引漂移"), TreeISM->GetInstanceCount(), 3);
+	}
+
+	// 3. Tier 2 摩天楼权限门控：普通斩击无论满蓄力还是连砍多刀均只留斩痕不倒楼；仅特殊技能允许整段断塌
+	{
+		AActor* TowerActor = World->SpawnActor<AActor>(FVector::ZeroVector, FRotator::ZeroRotator, SpawnParams);
+		USceneComponent* RootScene = NewObject<USceneComponent>(TowerActor, FName(TEXT("TestTowerRoot")));
+		TowerActor->SetRootComponent(RootScene);
+		RootScene->RegisterComponent();
+
+		UInstancedStaticMeshComponent* StructISM = NewObject<UInstancedStaticMeshComponent>(TowerActor, FName(TEXT("TestTower_HISM_Struct")));
+		StructISM->SetupAttachment(RootScene);
+		StructISM->RegisterComponent();
+
+		UInstancedStaticMeshComponent* GlassISM = NewObject<UInstancedStaticMeshComponent>(TowerActor, FName(TEXT("TestTower_HISM_Glass")));
+		GlassISM->SetupAttachment(RootScene);
+		GlassISM->RegisterComponent();
+
+		// 构造 5 层楼（Z = 0, 500, 1000, 1500, 2000）
+		for (int32 FloorIdx = 0; FloorIdx < 5; ++FloorIdx)
+		{
+			const FTransform FloorTM(FVector(0.0, 0.0, FloorIdx * 500.0));
+			StructISM->AddInstance(FloorTM);
+			GlassISM->AddInstance(FloorTM);
+		}
+
+		UStaticMeshComponent* BaseSMC = NewObject<UStaticMeshComponent>(TowerActor, FName(TEXT("TestTower_SMC_Base")));
+		BaseSMC->SetupAttachment(RootScene);
+		BaseSMC->SetRelativeLocation(FVector(0.0, 0.0, -100.0));
+		BaseSMC->RegisterComponent();
+
+		UStaticMeshComponent* RoofSMC = NewObject<UStaticMeshComponent>(TowerActor, FName(TEXT("TestTower_SMC_Roof")));
+		RoofSMC->SetupAttachment(RootScene);
+		RoofSMC->SetRelativeLocation(FVector(0.0, 0.0, 2500.0));
+		RoofSMC->RegisterComponent();
+
+		// 3a. 普通斩击（bCanCollapseSkyscrapers=false）即便满蓄力连砍 5 刀：绝不隐藏大楼、绝不坍塌，仅记录斩痕贴图
+		FWorldBoundedSlash StandardTowerSlash;
+		StandardTowerSlash.CutOrigin = FVector(-1000.0, 0.0, 1100.0);
+		StandardTowerSlash.PlaneNormal = FVector(0.2, 0.0, 0.98).GetSafeNormal();
+		StandardTowerSlash.CutForward = FVector::ForwardVector;
+		StandardTowerSlash.HalfWidthCm = 1200.0f;
+		StandardTowerSlash.DepthCm = 1000.0f;
+		StandardTowerSlash.ChargeAlpha = 1.0f;
+		StandardTowerSlash.bCanCollapseSkyscrapers = false;
+
+		const int32 EventsBeforeStandardHits = Manager->GetDestructionEventCount();
+		for (int32 HitIdx = 0; HitIdx < 5; ++HitIdx)
+		{
+			Manager->HandleWorldComponentSlash(StructISM, /*InstanceIndex=*/2, StandardTowerSlash, FVector(-200.0, 0.0, 1100.0), FVector::BackwardVector);
+		}
+		TestEqual(TEXT("普通斩击无论满蓄力或连砍多刀均不应触发摩天楼坍塌"), Manager->GetActiveCollapsingTowerCount(), 0);
+		TestFalse(TEXT("普通斩击不应隐藏摩天楼楼层结构"), Manager->IsTargetHidden(StructISM, 2));
+		TestFalse(TEXT("普通斩击不应隐藏摩天楼屋顶"), Manager->IsTargetHidden(RoofSMC, INDEX_NONE));
+		TestEqual(TEXT("5 次普通斩击应记录 5 条表面斩痕事件"), Manager->GetDestructionEventCount(), EventsBeforeStandardHits + 5);
+
+		// 3b. 专属特殊技能（bCanCollapseSkyscrapers=true）：联动隐藏第 2~4 层 Struct+Glass 与 Roof，永久保留 SMC_Base，并生成 1 个坍塌塔体
+		FWorldBoundedSlash SpecialTowerSlash = StandardTowerSlash;
+		SpecialTowerSlash.bCanCollapseSkyscrapers = true;
+		Manager->HandleWorldComponentSlash(StructISM, /*InstanceIndex=*/2, SpecialTowerSlash, FVector(-200.0, 0.0, 1100.0), FVector::BackwardVector);
+
+		TestEqual(TEXT("具备断楼权限的特殊技能应生成 1 个摩天楼上层坍塌滑落体"), Manager->GetActiveCollapsingTowerCount(), 1);
+		TestFalse(TEXT("地基底座 SMC_Base 必须永久保留原地不被隐藏"), Manager->IsTargetHidden(BaseSMC, INDEX_NONE));
+		TestFalse(TEXT("切口下方的 0、1 层应完好留在原地"), Manager->IsTargetHidden(StructISM, 0) || Manager->IsTargetHidden(StructISM, 1));
+		TestTrue(TEXT("切口所在及上方 2、3、4 层结构应全部隐藏"),
+			Manager->IsTargetHidden(StructISM, 2) && Manager->IsTargetHidden(StructISM, 3) && Manager->IsTargetHidden(StructISM, 4));
+		TestTrue(TEXT("配对的 2、3、4 层玻璃幕墙也必须同步隐藏"),
+			Manager->IsTargetHidden(GlassISM, 2) && Manager->IsTargetHidden(GlassISM, 3) && Manager->IsTargetHidden(GlassISM, 4));
+		TestTrue(TEXT("塔顶屋顶组件必须随上层塔体同步隐藏"), Manager->IsTargetHidden(RoofSMC, INDEX_NONE));
+
+		// 3c. 推进 0.6 秒（错位滑移阶段）：验证坍塌塔体存在且未瞬间消失沉底
+		Manager->Tick(0.6f);
+		TestEqual(TEXT("错位滑移期间坍塌塔体应持续处于活跃演出状态"), Manager->GetActiveCollapsingTowerCount(), 1);
+	}
+
+	// 4. Tier 1 超大尺寸物体护栏测试：超过 MaxSliceableTargetSizeCm 的大型物体直接留斩痕贴图，不实体化切割
+	{
+		FWorldBoundedSlash NormalSlash;
+		NormalSlash.HalfWidthCm = 800.0f;
+		NormalSlash.DepthCm = 600.0f;
+		NormalSlash.bIgnoreMaxTargetSize = false;
+
+		const FBox SmallPierBox(FVector(-150.0, -150.0, 0.0), FVector(150.0, 150.0, 900.0));
+		const FBox HugeDeckBox(FVector(-1200.0, -300.0, 0.0), FVector(1200.0, 300.0, 200.0));
+		TestTrue(TEXT("9m 高柱体应位于 12m 普通切割上限内"), WorldProfile->IsTargetBoundsWithinSliceSizeLimit(SmallPierBox, NormalSlash));
+		TestFalse(TEXT("24m 长桥面超过 12m 上限时应被普通斩击跳过切割"), WorldProfile->IsTargetBoundsWithinSliceSizeLimit(HugeDeckBox, NormalSlash));
+
+		FWorldBoundedSlash SpecialLargeSlash = NormalSlash;
+		SpecialLargeSlash.bIgnoreMaxTargetSize = true;
+		TestTrue(TEXT("显式忽略尺寸上限的特殊技能应允许切割超大目标"), WorldProfile->IsTargetBoundsWithinSliceSizeLimit(HugeDeckBox, SpecialLargeSlash));
+
+		AActor* DeckActor = World->SpawnActor<AActor>(FVector::ZeroVector, FRotator::ZeroRotator, SpawnParams);
+		UStaticMeshComponent* DeckSMC = NewObject<UStaticMeshComponent>(DeckActor, FName(TEXT("OversizedDeck_SMC")));
+		DeckActor->SetRootComponent(DeckSMC);
+
+		UStaticMesh* TransientDeckMesh = NewObject<UStaticMesh>(World);
+		TransientDeckMesh->bAllowCPUAccess = true;
+		TransientDeckMesh->SetExtendedBounds(FBoxSphereBounds(HugeDeckBox));
+		DeckSMC->SetStaticMesh(TransientDeckMesh);
+		DeckSMC->RegisterComponent();
+
+		const int32 EventsBeforeOversizedHit = Manager->GetDestructionEventCount();
+		const bool bHandled = Manager->HandleWorldComponentSlash(DeckSMC, INDEX_NONE, NormalSlash, FVector(0.0, 0.0, 100.0), FVector::UpVector);
+		TestTrue(TEXT("超大 Tier 1 物体应被受理并降级为贴斩痕"), bHandled);
+		TestFalse(TEXT("超大 Tier 1 物体绝不应被隐藏实体化"), Manager->IsTargetHidden(DeckSMC, INDEX_NONE));
+		TestEqual(TEXT("超大 Tier 1 物体被命中后应新增 1 条斩痕事件"), Manager->GetDestructionEventCount(), EventsBeforeOversizedHit + 1);
+	}
+
+	// 5. 全局活跃动态刚体硬上限淘汰测试
+	{
+		for (int32 i = 0; i < 5; ++i)
+		{
+			ASliceableBuildingPieceActor* Piece = World->SpawnActor<ASliceableBuildingPieceActor>(FVector(i * 300.0, 0.0, 200.0), FRotator::ZeroRotator, SpawnParams);
+			Manager->RegisterGlobalDynamicPiece(Piece);
+		}
+		TestTrue(TEXT("全局活跃动态刚体总数必须被压制在 GlobalMaxActiveDynamicPieces 以内"),
+			Manager->GetGlobalActiveDynamicPieceCount() <= 3);
 	}
 
 	return true;

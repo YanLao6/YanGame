@@ -51,6 +51,10 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Yan|SukunaSlash|Anchor")
 	bool bRequireUnanchoredPieceFromAnchoredSource = true;
 
+	/** 兼容带底面开口或细微非流形边的真实美术资产：仅封口切平面边界环并启用稳健体积估算。 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Yan|SukunaSlash|Topology")
+	bool bAllowOpenSourceMeshFallback = false;
+
 	/** 切口新生成截面使用的材质；留空时复用建筑最后一个材质槽。 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Yan|SukunaSlash|Visual")
 	TObjectPtr<UMaterialInterface> CutCapMaterial;
@@ -90,6 +94,14 @@ public:
 	/** 单栋建筑同时允许存活的活跃 Interactive 动态大块上限；超限时淘汰最早休眠的小块。 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Yan|SukunaSlash|Budget", meta = (ClampMin = "1", ClampMax = "64"))
 	int32 MaxActiveDynamicPiecesPerBuilding = 16;
+
+	/** 大地图启用空间网络相关性裁剪，关闭全图常驻相关以降低服务端复制负载。 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Yan|SukunaSlash|Network")
+	bool bUseSpatialNetRelevancy = false;
+
+	/** 启用空间网络相关性时的网络剔除距离（cm）。 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Yan|SukunaSlash|Network", meta = (ForceUnits = cm, ClampMin = "2000.0", EditCondition = "bUseSpatialNetRelevancy"))
+	float NetCullDistanceCm = 35000.0f;
 
 	/** 根据当前 DataAsset 生成线程安全的纯值求解器配置。 */
 	UE_API FMeshSliceSolverConfig BuildSolverConfig(int32 InCapMaterialID) const;

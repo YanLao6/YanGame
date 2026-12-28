@@ -20,7 +20,7 @@ class UStaticMesh;
  *
  * 初始根据静态网格 SourceStaticMesh（需开启 bAllowCPUAccess）或默认盒体构建局部封闭流形，
  * 持有锚定地基部分的 UDynamicMeshComponent、通过 FSliceOperationLog 向客户端同步切割指令，
- * 并统一调度后台异步切割、活跃 Interactive 大块刚体以及纯客户端无碰撞 Debris 碎屑表现。
+ * 并统一调度服务端/客户端双端后台异步切割、活跃 Interactive 大块刚体以及纯客户端无碰撞 Debris 碎屑表现。
  */
 UCLASS(Blueprintable, MinimalAPI)
 class ASliceableBuildingActor : public AActor, public ISliceableTargetInterface
@@ -48,14 +48,31 @@ public:
 	/** 由建筑本身或其子块 ASliceableBuildingPieceActor 转发调用，在权威端对指定 PieceId 提交有界切割。 */
 	UE_API bool SubmitWorldSliceForPiece(int32 TargetPieceId, const FWorldBoundedSlash& WorldSlash);
 
-	/** 客户端由 FSliceOperationRecord 回调驱动，按顺序重放服务端已确认的切割指令。 */
+	/** 客户端由 FSliceOperationRecord 回调驱动，按顺序异步重放服务端已确认的切割指令。 */
 	UE_API void NotifyOperationLogUpdated();
 
 	/** 供 ASliceableBuildingPieceActor 在客户端认领其对应 PieceId 的确定性本地几何与碰撞。 */
 	UE_API bool TryProvideClientPieceGeometry(int32 InPieceId, ASliceableBuildingPieceActor* PieceActor);
 
+	/**
+	 * 由全局破坏管理器在按需实体化（Lazy Promotion）并完成后台首刀试切后直接初始化并提交结果。
+	 *
+	 * 避免试切成功后二次重复求切，同时将源网格、组件覆写材质与配置资产作为初始属性同步至客户端。
+	 */
+	UE_API bool InitializeFromPromotedSlice(
+		UStaticMesh* InSourceStaticMesh,
+		const TArray<UMaterialInterface*>& InOverrideMaterials,
+		USliceableBuildingProfile* InProfile,
+		const FBoundedSliceRequest& FirstQuantizedRequest,
+		TArray<FSlicedPieceResult>&& FirstSliceResults);
+
 	/** 仅在测试或同步调用点使用：在当前线程立即基于自定义盒体初始化建筑（无需 StaticMesh 资产）。 */
 	UE_API void InitializeProceduralBoxForTest(const FVector& HalfExtents, USliceableBuildingProfile* InProfile);
+
+	/** 仅在测试或同步调用点使用：在当前线程立即基于自定义动态网格初始化建筑。 */
+	UE_API void InitializeProceduralMeshForTest(
+		UE::Geometry::FDynamicMesh3&& InBaseMesh,
+		USliceableBuildingProfile* InProfile);
 
 	/** 获取锚定底座组件。 */
 	UDynamicMeshComponent* GetAnchoredMeshComponent() const
@@ -78,6 +95,12 @@ public:
 		return ActiveDebrisItems.Num();
 	}
 
+	/** 返回客户端已重放完成的最新操作序号。 */
+	int32 GetLastReplayedClientOperationId() const
+	{
+		return LastReplayedClientOperationId;
+	}
+
 	/** 获取当前生效的配置资产（未显式指定时使用默认 CDO 兜底）。 */
 	UE_API const USliceableBuildingProfile* GetEffectiveProfile() const;
 
@@ -86,8 +109,12 @@ public:
 	bool bUseAsyncSlicing = true;
 
 	/** 建筑原始静态网格（必须开启 Allow CPU Access 且尽量为封闭流形）；留空时回退为 DefaultBoxHalfExtents 盒体。 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan|SukunaSlash|Building")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, ReplicatedUsing = OnRep_ReplicatedSourceSetup, Category = "Yan|SukunaSlash|Building")
 	TObjectPtr<UStaticMesh> SourceStaticMesh;
+
+	/** 运行时按需实体化继承自原组件的覆写材质列表（按槽索引覆写静态网格默认材质）。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, ReplicatedUsing = OnRep_ReplicatedSourceSetup, Category = "Yan|SukunaSlash|Building")
+	TArray<TObjectPtr<UMaterialInterface>> OverrideExteriorMaterials;
 
 	/** SourceStaticMesh 未配置时用于快速搭建测试建筑的盒体半尺寸（cm）。 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan|SukunaSlash|Building")
@@ -98,7 +125,7 @@ public:
 	TObjectPtr<UMaterialInterface> DefaultExteriorMaterial;
 
 	/** 建筑切割阈值、锚定高度、截面材质与物理表现配置资产。 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan|SukunaSlash|Building")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, ReplicatedUsing = OnRep_ReplicatedSourceSetup, Category = "Yan|SukunaSlash|Building")
 	TObjectPtr<USliceableBuildingProfile> BuildingProfile;
 
 	/** 脱离地基大块刚体生成的 Actor 类；留空时默认使用 ASliceableBuildingPieceActor。 */
@@ -112,6 +139,9 @@ protected:
 	/** 服务器权威维护并增量复制到所有客户端的确定性切割日志。 */
 	UPROPERTY(Replicated)
 	FSliceOperationLog OperationLog;
+
+	UFUNCTION()
+	UE_API void OnRep_ReplicatedSourceSetup();
 
 private:
 	// 运行时缓存的单个可切割块数据（仅对仍处于 Interactive 级的活跃块保留）
@@ -151,8 +181,23 @@ private:
 		float MassKg = 100.0f;
 	};
 
+	// 后台线程客户端单条重放结果包
+	struct FClientAsyncOperationOutcome
+	{
+		FSliceOperationRecord Record;
+		FTransform SourceWorldTransform = FTransform::Identity;
+		bool bCutSucceeded = false;
+		TArray<FSlicedPieceResult> Results;
+	};
+
 	// 从 SourceStaticMesh 或默认盒体构建初始拓扑、材质列表与地基参考参数
 	bool InitializeBaseBuildingMesh();
+
+	// 公共初始化核心：基于外部或构建好的 BaseMesh 建立材质表、地基锚定与根状态
+	bool FinalizeBaseBuildingMesh(UE::Geometry::FDynamicMesh3&& BaseMesh);
+
+	// 按生效 Profile 应用空间相关性或全图相关设置
+	void ApplyNetworkRelevancyFromProfile();
 
 	// 构建含截面材质在内的完整材质数组，返回截面材质槽索引
 	int32 BuildMaterialSet(TArray<UMaterialInterface*>& OutMaterials) const;
@@ -167,11 +212,15 @@ private:
 		const FTransform& SourceWorldTransform,
 		TArray<FSlicedPieceResult>&& Results);
 
-	// 客户端按 OperationId 顺序重放尚未应用的日志记录
+	// 客户端按 OperationId 顺序调度未应用的日志重放（支持后台异步批量计算）
 	void ReplayPendingClientOperations();
 
-	// 在客户端应用单条已确认的切割记录
-	void ApplySingleClientOperation(const FSliceOperationRecord& Record, bool bIsFastForwardReplay);
+	// 客户端单条结果提交至主线程组件与待认领几何表
+	void CommitClientOperationOutcome(
+		const FSliceOperationRecord& Record,
+		const FTransform& SourceWorldTransform,
+		TArray<FSlicedPieceResult>&& Results,
+		bool bIsFastForwardReplay);
 
 	// 纯客户端生成一个无碰撞、不可再斩击的 Debris 视觉飞散组件
 	void SpawnClientDebrisVisual(
@@ -216,6 +265,7 @@ private:
 
 	bool bBaseMeshInitialized = false;
 	bool bServerSliceInFlight = false;
+	bool bClientReplayInFlight = false;
 };
 
 #undef UE_API

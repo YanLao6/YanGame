@@ -4,6 +4,7 @@
 #include "Serialization/MemoryWriter.h"
 #include "SukunaSlash/SliceableBuildingActor.h"
 #include "SukunaSlash/SliceableBuildingProfile.h"
+#include "SukunaSlash/SliceableWorldDestructionManager.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SukunaSlashTypes)
 
@@ -76,6 +77,22 @@ void FSliceOperationRecord::PostReplicatedChange(const FSliceOperationLog& InArr
 	}
 }
 
+void FWorldDestructionEventRecord::PostReplicatedAdd(const FWorldDestructionLog& InArraySerializer)
+{
+	if (ASliceableWorldDestructionManager* Manager = InArraySerializer.OwnerManager.Get())
+	{
+		Manager->NotifyDestructionLogUpdated();
+	}
+}
+
+void FWorldDestructionEventRecord::PostReplicatedChange(const FWorldDestructionLog& InArraySerializer)
+{
+	if (ASliceableWorldDestructionManager* Manager = InArraySerializer.OwnerManager.Get())
+	{
+		Manager->NotifyDestructionLogUpdated();
+	}
+}
+
 FMeshSliceSolverConfig USliceableBuildingProfile::BuildSolverConfig(const int32 InCapMaterialID) const
 {
 	FMeshSliceSolverConfig Config;
@@ -86,6 +103,7 @@ FMeshSliceSolverConfig USliceableBuildingProfile::BuildSolverConfig(const int32 
 	Config.AnchorHeightCm = AnchorHeightCm;
 	Config.MinAnchorContactRatio = MinAnchorContactRatio;
 	Config.bRequireUnanchoredPieceFromAnchoredSource = bRequireUnanchoredPieceFromAnchoredSource;
+	Config.bAllowOpenSourceMeshFallback = bAllowOpenSourceMeshFallback;
 	Config.CapMaterialID = InCapMaterialID;
 	Config.CapUVWorldDimensionCm = CapUVWorldDimensionCm;
 	Config.ConvexHullTargetFaceCount = ConvexHullTargetFaceCount;
