@@ -1,13 +1,17 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Chaos/ChaosEngineInterface.h"
 #include "Engine/DataAsset.h"
+#include "SukunaSlash/SukunaSlashTypes.h"
 
 #include "ChaosDestructionProfile.generated.h"
 
 #define UE_API SHINJUKUSHOWDOWNRUNTIME_API
 
 class UMaterialInterface;
+class UNiagaraSystem;
+class UStaticMesh;
 
 /**
  * 宿傩 Chaos 破坏系统全局配置数据资产。
@@ -97,8 +101,63 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Yan|SukunaSlash|Scar", meta = (ForceUnits = cm, ClampMin = "10.0"))
 	float DefaultScarProjectionDepthCm = 90.0f;
 
+	/** 默认 GPU 二级碎屑与切口烟尘 Niagara 系统（走 GPU Distance Field 碰撞与世界 GPU PhysicsField 采样）。 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Yan|SukunaSlash|SecondaryDebris")
+	TObjectPtr<UNiagaraSystem> DefaultSecondaryDebrisSystem;
+
+	/** 按物理表面类型区分的二级碎屑 Niagara 系统覆写表（混凝土、木质、玻璃等）。 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Yan|SukunaSlash|SecondaryDebris")
+	TMap<TEnumAsByte<EPhysicalSurface>, TObjectPtr<UNiagaraSystem>> SurfaceSecondaryDebrisOverrides;
+
+	/** 单帧允许触发的最大二级碎屑爆发次数，防止连斩或大楼坍塌时挤占单帧提交预算。 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Yan|SukunaSlash|SecondaryDebris", meta = (ClampMin = "1", ClampMax = "64"))
+	int32 MaxSecondaryDebrisBurstsPerFrame = 8;
+
+	/** 切缝每米长度默认生成的二级碎块基数。 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Yan|SukunaSlash|SecondaryDebris", meta = (ClampMin = "1.0", ClampMax = "200.0"))
+	float SeamDebrisCountPerMeter = 16.0f;
+
+	/** 单次切缝爆发的最小二级碎块数。 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Yan|SukunaSlash|SecondaryDebris", meta = (ClampMin = "1", ClampMax = "256"))
+	int32 MinSeamDebrisCount = 12;
+
+	/** 单次切缝爆发的最大二级碎块数。 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Yan|SukunaSlash|SecondaryDebris", meta = (ClampMin = "1", ClampMax = "512"))
+	int32 MaxSeamDebrisCount = 64;
+
+	/** 超过该距离的二级碎屑爆发将自动跳过以节省远景 GPU 开销（cm）。 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Yan|SukunaSlash|SecondaryDebris", meta = (ForceUnits = cm, ClampMin = "500.0"))
+	float MaxSecondaryDebrisDistanceCm = 12000.0f;
+
+	/** 向 UWorld::PhysicsField 注入瞬态 GPU 向量速度场时的速度倍率（驱动飞行中 GPU 二级碎屑受斩击风压影响）。 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Yan|SukunaSlash|SecondaryDebris", meta = (ClampMin = "0.0", ClampMax = "10.0"))
+	float GPUPhysicsFieldImpulseMultiplier = 1.0f;
+
+	/** 注入瞬态 GPU 物理场盒体在切面边界之外扩展的包络余量（cm）。 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Yan|SukunaSlash|SecondaryDebris", meta = (ForceUnits = cm, ClampMin = "0.0", ClampMax = "500.0"))
+	float GPUPhysicsFieldBoundsPaddingCm = 80.0f;
+
+	/** 是否为常驻 AChaosDestructibleActor 启用逐一级碎块隐藏静态网格距离场代理（服务 Lumen 间接光照与 GPU 距离场碰撞）。 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Yan|SukunaSlash|DistanceField")
+	bool bEnableDistanceFieldProxy = true;
+
+	/** 默认用于逐碎块实例化距离场代理的 100cm 单位立方体静态网格（须开启 Mesh Distance Field）。 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Yan|SukunaSlash|DistanceField")
+	TObjectPtr<UStaticMesh> DefaultUnitBoxProxyMesh;
+
+	/** 一级碎块脱离静止结构时的辅助距离场实例同步策略。 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Yan|SukunaSlash|DistanceField")
+	EChaosDistanceFieldSyncMode DistanceFieldSyncMode = EChaosDistanceFieldSyncMode::HideOnDetach;
+
+	/** 生成距离场代理实例时保留一级碎块所需的最小包围盒最大边长（cm），过滤过小碎粒减少距离场噪点。 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Yan|SukunaSlash|DistanceField", meta = (ForceUnits = cm, ClampMin = "1.0", ClampMax = "200.0"))
+	float MinChunkExtentCmForProxy = 20.0f;
+
 	/** 根据蓄力进度 [0, 1] 插值计算本次斩击的外部断裂应力。 */
 	UE_API float EvaluateExternalStrain(float ChargeAlpha) const;
+
+	/** 根据物理表面类型解析对应的二级碎屑 Niagara 系统，无覆写时回退默认系统。 */
+	UE_API UNiagaraSystem* ResolveSecondaryDebrisSystem(EPhysicalSurface SurfaceType) const;
 };
 
 #undef UE_API

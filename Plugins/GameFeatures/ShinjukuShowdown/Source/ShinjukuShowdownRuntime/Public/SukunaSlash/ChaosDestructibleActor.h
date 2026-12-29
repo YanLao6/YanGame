@@ -9,13 +9,18 @@
 
 #define UE_API SHINJUKUSHOWDOWNRUNTIME_API
 
+class UChaosDistanceFieldProxyComponent;
+class UChaosDistanceFieldProxyDataAsset;
+struct FChaosBreakEvent;
+
 /**
  * 关卡常驻 Chaos 可破坏建筑与街具 Actor。
  *
  * 继承自 AGeometryCollectionActor 并实现 ISliceableTargetInterface：
  * - 平时保持初始网络休眠（DORM_Initial）与碰撞免疫误碎，受击瞬间由权威端唤醒并走 Chaos 原生复制；
  * - BeginPlay 按 AnchorMode 自动锚定底部或四边外框，使普通窄刃斩击可在大墙/摩天楼外墙直接轰出 3D 切缝而不整体倒塌；
- * - 特殊技能显式开启断楼权限时，可调用 ReleaseAnchorsForCollapse 解锁锚点以触发整段塔体崩塌。
+ * - 维护逐一级碎块隐藏静态网格距离场代理组件，在切开或破碎时双端本地实时更新 Lumen 与 GPU 距离场，并触发 GPU 二级碎屑；
+ * - 特殊技能显式开启断楼权限时，可调用 ReleaseAllStructuralAnchors 解锁锚点以触发整段塔体崩塌。
  */
 UCLASS(Blueprintable, MinimalAPI)
 class AChaosDestructibleActor : public AGeometryCollectionActor, public ISliceableTargetInterface
@@ -28,6 +33,7 @@ public:
 	//~Begin AActor Interface
 	UE_API virtual void PreRegisterAllComponents() override;
 	UE_API virtual void BeginPlay() override;
+	UE_API virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	UE_API virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 	//~End AActor Interface
 
@@ -48,6 +54,19 @@ public:
 
 	/** 客户端在 FChaosConnectionCutRecord 复制回调时触发，按序重放新增断边记录。 */
 	UE_API void NotifyConnectionCutLogUpdated();
+
+	/** 切口集群分裂产生脱离动态碎块时，通知本 Actor 更新逐块隐藏静态网格距离场代理。 */
+	UE_API void NotifyChunksDetachedFromCut(TConstArrayView<int32> DetachedTransformIndices);
+
+	/** 重建本 Actor 的隐藏静态网格距离场代理实例池（在更换 RestCollection 或配置后调用）。 */
+	UFUNCTION(BlueprintCallable, Category = "Yan|SukunaSlash|DistanceField")
+	UE_API void RebuildDistanceFieldProxies();
+
+	/** 返回逐一级碎块隐藏距离场代理组件。 */
+	UChaosDistanceFieldProxyComponent* GetDistanceFieldProxyComponent() const
+	{
+		return DistanceFieldProxyComponent;
+	}
 
 	/** 返回已记录的断连切割次数（供诊断与自动化测试校验）。 */
 	int32 GetRecordedConnectionCutCount() const
@@ -100,16 +119,35 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan|SukunaSlash|Chaos")
 	bool bAllowSlashRayPenetration = false;
 
+	/** 是否为本 Actor 启用逐一级碎块隐藏静态网格距离场代理。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan|SukunaSlash|DistanceField")
+	bool bEnableDistanceFieldProxy = true;
+
+	/** 可选的逐块简化代理网格与近似表面反射材质覆写资产；留空时自动按一级碎块包围盒实例化默认单位盒。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan|SukunaSlash|DistanceField")
+	TObjectPtr<UChaosDistanceFieldProxyDataAsset> DistanceFieldProxyDataAsset;
+
 	/** 空间网络剔除距离（cm）。 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan|SukunaSlash|Network", meta = (ForceUnits = cm, ClampMin = "5000.0"))
 	float SpatialNetCullDistanceCm = 35000.0f;
 
 protected:
+	/** 逐一级碎块隐藏静态网格距离场代理组件。 */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Yan|SukunaSlash|DistanceField")
+	TObjectPtr<UChaosDistanceFieldProxyComponent> DistanceFieldProxyComponent;
+
 	/** 权威端维护并增量复制到各客户端的切口连接断开日志。 */
 	UPROPERTY(Replicated)
 	FChaosConnectionCutLog ConnectionCutLog;
 
 private:
+	// 响应 Chaos 常规碎块断裂事件，同步隐藏对应距离场代理并派发 GPU 二级碎屑
+	UFUNCTION()
+	void HandleChaosBreakEvent(const FChaosBreakEvent& BreakEvent);
+
+	// 解析本 Actor 破坏物理表面材质类型
+	EPhysicalSurface ResolveDestructibleSurfaceType() const;
+
 	// 从 RestCollection 同步断裂阈值与损伤模型，并强制关闭伤害传播以防单刀连锁震碎整块
 	void SyncDamageDefaultsFromRestCollection();
 

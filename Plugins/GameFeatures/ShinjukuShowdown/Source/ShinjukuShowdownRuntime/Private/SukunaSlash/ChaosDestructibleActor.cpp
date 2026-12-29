@@ -4,9 +4,15 @@
 #include "Engine/World.h"
 #include "GeometryCollection/GeometryCollectionComponent.h"
 #include "GeometryCollection/GeometryCollectionObject.h"
+#include "Materials/MaterialInterface.h"
 #include "Net/UnrealNetwork.h"
 #include "PBDRigidsSolver.h"
+#include "PhysicalMaterials/PhysicalMaterial.h"
+#include "Physics/Experimental/ChaosEventType.h"
 #include "PhysicsProxy/GeometryCollectionPhysicsProxy.h"
+#include "SukunaSlash/ChaosDestructionProfile.h"
+#include "SukunaSlash/ChaosDistanceFieldProxyComponent.h"
+#include "SukunaSlash/ChaosDistanceFieldProxyDataAsset.h"
 #include "SukunaSlash/ChaosSlashDestructionSubsystem.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ChaosDestructibleActor)
@@ -31,7 +37,11 @@ AChaosDestructibleActor::AChaosDestructibleActor(const FObjectInitializer& Objec
 		GCComp->SetEnableReplication(true);
 		GCComp->SetReplicationAbandonAfterLevel(1);
 		GCComp->bEnableDamageFromCollision = false;
+		GCComp->SetUseRootProxyForNavigation(true);
 		GCComp->SetNotifyBreaks(true);
+
+		DistanceFieldProxyComponent = CreateDefaultSubobject<UChaosDistanceFieldProxyComponent>(TEXT("DistanceFieldProxyComponent"));
+		DistanceFieldProxyComponent->SetupAttachment(GCComp);
 	}
 }
 
@@ -43,6 +53,7 @@ void AChaosDestructibleActor::PreRegisterAllComponents()
 	{
 		GCComp->ObjectType = EObjectStateTypeEnum::Chaos_Object_Sleeping;
 		GCComp->BodyInstance.bStartAwake = false;
+		GCComp->SetUseRootProxyForNavigation(true);
 	}
 
 	SyncDamageDefaultsFromRestCollection();
@@ -61,15 +72,35 @@ void AChaosDestructibleActor::BeginPlay()
 		GCComp->SetEnableReplication(true);
 		GCComp->SetReplicationAbandonAfterLevel(1);
 		GCComp->bEnableDamageFromCollision = false;
+		GCComp->SetUseRootProxyForNavigation(true);
+		GCComp->SetNotifyBreaks(true);
+		GCComp->OnChaosBreakEvent.RemoveDynamic(this, &ThisClass::HandleChaosBreakEvent);
+		GCComp->OnChaosBreakEvent.AddDynamic(this, &ThisClass::HandleChaosBreakEvent);
 	}
 
 	SyncDamageDefaultsFromRestCollection();
+	RebuildDistanceFieldProxies();
 	ApplyStructuralAnchors();
 
 	if (!HasAuthority())
 	{
 		ReplayPendingClientConnectionCuts();
 	}
+}
+
+void AChaosDestructibleActor::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	if (UGeometryCollectionComponent* GCComp = GetGeometryCollectionComponent())
+	{
+		GCComp->OnChaosBreakEvent.RemoveDynamic(this, &ThisClass::HandleChaosBreakEvent);
+	}
+
+	if (IsValid(DistanceFieldProxyComponent))
+	{
+		DistanceFieldProxyComponent->ClearProxies();
+	}
+
+	Super::EndPlay(EndPlayReason);
 }
 
 void AChaosDestructibleActor::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
@@ -157,6 +188,105 @@ void AChaosDestructibleActor::NotifyConnectionCutLogUpdated()
 	{
 		ReplayPendingClientConnectionCuts();
 	}
+}
+
+void AChaosDestructibleActor::NotifyChunksDetachedFromCut(const TConstArrayView<int32> DetachedTransformIndices)
+{
+	if (IsValid(DistanceFieldProxyComponent) && !DetachedTransformIndices.IsEmpty())
+	{
+		DistanceFieldProxyComponent->NotifyChunksDetached(DetachedTransformIndices);
+	}
+}
+
+void AChaosDestructibleActor::RebuildDistanceFieldProxies()
+{
+	if (!IsValid(DistanceFieldProxyComponent))
+	{
+		return;
+	}
+
+	if (!bEnableDistanceFieldProxy)
+	{
+		DistanceFieldProxyComponent->ClearProxies();
+		return;
+	}
+
+	const UGeometryCollectionComponent* GCComp = GetGeometryCollectionComponent();
+	const UGeometryCollection* RestCollection = IsValid(GCComp) ? GCComp->GetRestCollection() : nullptr;
+	if (RestCollection == nullptr)
+	{
+		DistanceFieldProxyComponent->ClearProxies();
+		return;
+	}
+
+	const UWorld* World = GetWorld();
+	const UChaosSlashDestructionSubsystem* Subsystem = (World != nullptr)
+		? World->GetSubsystem<UChaosSlashDestructionSubsystem>()
+		: nullptr;
+	const UChaosDestructionProfile* Profile = (Subsystem != nullptr)
+		? Subsystem->ResolveEffectiveProfile(nullptr)
+		: GetDefault<UChaosDestructionProfile>();
+
+	if (Profile == nullptr || !Profile->bEnableDistanceFieldProxy)
+	{
+		DistanceFieldProxyComponent->ClearProxies();
+		return;
+	}
+
+	UMaterialInterface* FallbackMaterial = (RestCollection->Materials.Num() > 0) ? RestCollection->Materials[0].Get() : nullptr;
+	DistanceFieldProxyComponent->RebuildFromRestCollection(
+		RestCollection,
+		Profile->DefaultUnitBoxProxyMesh.Get(),
+		DistanceFieldProxyDataAsset.Get(),
+		FallbackMaterial,
+		Profile->MinChunkExtentCmForProxy,
+		Profile->DistanceFieldSyncMode);
+}
+
+void AChaosDestructibleActor::HandleChaosBreakEvent(const FChaosBreakEvent& BreakEvent)
+{
+	if (IsValid(DistanceFieldProxyComponent) && BreakEvent.Index != INDEX_NONE)
+	{
+		DistanceFieldProxyComponent->NotifyChunkDetached(BreakEvent.Index);
+	}
+
+	UWorld* World = GetWorld();
+	UChaosSlashDestructionSubsystem* Subsystem = (World != nullptr)
+		? World->GetSubsystem<UChaosSlashDestructionSubsystem>()
+		: nullptr;
+	if (Subsystem == nullptr)
+	{
+		return;
+	}
+
+	FChaosSecondaryDebrisBurst Burst;
+	Burst.Origin = BreakEvent.Location;
+	Burst.PlaneNormal = BreakEvent.Velocity.IsNearlyZero() ? FVector::UpVector : BreakEvent.Velocity.GetSafeNormal();
+	Burst.ShearForward = Burst.PlaneNormal;
+	Burst.HalfWidthCm = FMath::Max(static_cast<float>(BreakEvent.Extents.GetMax()), 25.0f);
+	Burst.HalfDepthCm = Burst.HalfWidthCm;
+	Burst.InheritedVelocity = BreakEvent.Velocity;
+	Burst.BurstCount = FMath::Clamp(FMath::RoundToInt(Burst.HalfWidthCm * 0.12f), 6, 24);
+	Burst.DebrisScale = FMath::Clamp(static_cast<float>(BreakEvent.Extents.GetMax()) / 120.0f, 0.5f, 1.8f);
+	Burst.SurfaceType = ResolveDestructibleSurfaceType();
+	Burst.bFromConnectionCut = false;
+
+	Subsystem->SubmitSecondaryDebrisBurst(Burst);
+}
+
+EPhysicalSurface AChaosDestructibleActor::ResolveDestructibleSurfaceType() const
+{
+	const UGeometryCollectionComponent* GCComp = GetGeometryCollectionComponent();
+	const UGeometryCollection* RestCollection = IsValid(GCComp) ? GCComp->GetRestCollection() : nullptr;
+	if (RestCollection != nullptr)
+	{
+		if (const UPhysicalMaterial* PhysMat = RestCollection->PhysicsMaterial.Get())
+		{
+			return UPhysicalMaterial::DetermineSurfaceType(PhysMat);
+		}
+	}
+
+	return SurfaceType_Default;
 }
 
 void AChaosDestructibleActor::ReplayPendingClientConnectionCuts()

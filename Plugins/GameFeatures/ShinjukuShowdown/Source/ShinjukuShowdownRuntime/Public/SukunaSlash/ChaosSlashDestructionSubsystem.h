@@ -13,6 +13,8 @@ class AChaosDestructibleActor;
 class FChaosSlashSlideContactModifier;
 class UChaosDestructionProfile;
 class UGeometryCollectionComponent;
+class UNiagaraComponent;
+class UNiagaraSystem;
 struct FChaosSlashSlidePairRegistry;
 
 namespace Chaos
@@ -124,8 +126,31 @@ public:
 		const TArray<FChaosSlashDirectHit>& DirectHits,
 		const UChaosDestructionProfile* ProfileOverride = nullptr);
 
-	/** 立即在 GameThread 消费所有来自物理线程的断连结果（写入复制日志及未切穿表面斩痕），供异步回调与自动化测试同步调用。 */
+	/** 立即在 GameThread 消费所有来自物理线程的断连结果（写入复制日志、二级碎屑、距离场同步及未切穿表面斩痕），供异步回调与自动化测试同步调用。 */
 	UE_API void FlushPendingCutResults();
+
+	/**
+	 * 提交一次 GPU 二级碎屑爆发请求：按距离与同帧预算节流后，通过池化 UNiagaraComponent 触发 GPU 粒子爆发。
+	 *
+	 * @param Burst 切口或碎块断裂触发的碎屑爆发参数
+	 * @param ProfileOverride 可选配置覆写
+	 * @return true 表示通过节流与距离检查并完成派发（包含已配置的 Niagara 系统或有效计数记录）
+	 */
+	UE_API bool SubmitSecondaryDebrisBurst(
+		const FChaosSecondaryDebrisBurst& Burst,
+		const UChaosDestructionProfile* ProfileOverride = nullptr);
+
+	/**
+	 * 向世界 GPU PhysicsField（UWorld::PhysicsField）提交一次有界瞬态向量速度场命令，
+	 * 供所有采样 UNiagaraDataInterfacePhysicsField 的 GPU 二级碎屑实时响应斩击风压与技能冲击力场。
+	 *
+	 * @param BoxTransform 定向盒世界变换（按 100cm 单位盒换算 Scale）
+	 * @param LinearVelocityWorld 盒内施加的世界空间目标线速度向量（cm/s）
+	 * @return true 表示成功写入世界 GPU PhysicsField 命令缓冲
+	 */
+	UE_API bool SubmitTransientGPUPhysicsField(
+		const FTransform& BoxTransform,
+		const FVector& LinearVelocityWorld);
 
 	/** 返回本世界累计已下发的 Chaos 斩击次数（供自动化测试与诊断统计）。 */
 	int32 GetDispatchedSlashFieldCount() const
@@ -139,17 +164,49 @@ public:
 		return LastDispatchedBoxTransform;
 	}
 
+	/** 返回本世界累计成功派发的二级碎屑爆发次数（供诊断与测试校验）。 */
+	int32 GetDispatchedSecondaryDebrisBurstCount() const
+	{
+		return DispatchedSecondaryDebrisBurstCount;
+	}
+
+	/** 返回本世界累计成功提交的世界 GPU PhysicsField 命令次数（供诊断与测试校验）。 */
+	int32 GetDispatchedGPUPhysicsFieldCount() const
+	{
+		return DispatchedGPUPhysicsFieldCount;
+	}
+
+	/** 返回当前池化的常驻二级碎屑 Niagara 组件数量。 */
+	int32 GetPooledSecondaryDebrisComponentCount() const
+	{
+		return PooledDebrisComponents.Num();
+	}
+
+	/** 返回最近一次成功派发的二级碎屑爆发载荷（供测试断言校验）。 */
+	const FChaosSecondaryDebrisBurst& GetLastDispatchedSecondaryDebrisBurst() const
+	{
+		return LastDispatchedSecondaryDebrisBurst;
+	}
+
+	/** 解析当前世界生效的 UChaosDestructionProfile。 */
+	UE_API const UChaosDestructionProfile* ResolveEffectiveProfile(const UChaosDestructionProfile* ProfileOverride = nullptr) const;
+
 private:
 	struct FPendingCutGameThreadResult
 	{
 		TWeakObjectPtr<AChaosDestructibleActor> TargetActor;
 		TArray<uint32> SeveredEdgePairs;
+		TArray<int32> DetachedTransformIndices;
 		FVector PlaneOrigin = FVector::ZeroVector;
 		FVector PlaneNormal = FVector::UpVector;
 		FVector CutForward = FVector::ForwardVector;
+		float HalfWidthCm = 150.0f;
+		float HalfDepthCm = 150.0f;
 		float ShearSlideSpeed = 0.0f;
 		float SeparationSpeed = 0.0f;
 		float TumbleSpeedRad = 0.0f;
+		TEnumAsByte<EPhysicalSurface> SurfaceType = SurfaceType_Default;
+		bool bFromReplicatedReplay = false;
 		bool bDidSplitAnyCluster = false;
 		bool bHasSurfaceScar = false;
 		FVector ScarLocation = FVector::ZeroVector;
@@ -159,8 +216,11 @@ private:
 		float ScarWidthCm = 46.0f;
 	};
 
-	// 解析当前生效的 UChaosDestructionProfile
-	const UChaosDestructionProfile* ResolveEffectiveProfile(const UChaosDestructionProfile* ProfileOverride) const;
+	// 获取或创建按 UNiagaraSystem 复用的常驻池化 UNiagaraComponent
+	UNiagaraComponent* AcquirePooledDebrisComponent(UNiagaraSystem* DebrisSystem);
+
+	// 校验爆发位置是否在任一本地玩家视点有效距离范围内（无玩家控制器的无头测试环境默认放行）
+	bool IsWithinSecondaryDebrisDistance(const FVector& WorldLocation, float MaxDistanceCm) const;
 
 	// 在物理求解器上按需注册切面滑离接触修改回调，并返回可供物理线程安全访问的共享注册表
 	TSharedPtr<FChaosSlashSlidePairRegistry, ESPMode::ThreadSafe> EnsureSlideContactModifier(Chaos::FPBDRigidsSolver* Solver);
@@ -183,8 +243,15 @@ private:
 	TSharedPtr<FChaosSlashSlidePairRegistry, ESPMode::ThreadSafe> SlidePairRegistry;
 	FChaosSlashSlideContactModifier* SlideContactModifier = nullptr;
 	Chaos::FPBDRigidsSolver* RegisteredSlideSolver = nullptr;
+	TMap<TWeakObjectPtr<UNiagaraSystem>, TWeakObjectPtr<UNiagaraComponent>> PooledDebrisComponents;
+	TWeakObjectPtr<AActor> DebrisPoolHostActor;
 	FTransform LastDispatchedBoxTransform = FTransform::Identity;
+	FChaosSecondaryDebrisBurst LastDispatchedSecondaryDebrisBurst;
+	uint64 LastDebrisBurstFrameCounter = 0;
+	int32 DebrisBurstsThisFrame = 0;
 	int32 DispatchedSlashFieldCount = 0;
+	int32 DispatchedSecondaryDebrisBurstCount = 0;
+	int32 DispatchedGPUPhysicsFieldCount = 0;
 };
 
 #undef UE_API

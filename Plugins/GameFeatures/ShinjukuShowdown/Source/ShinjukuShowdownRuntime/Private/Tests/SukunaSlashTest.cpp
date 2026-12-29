@@ -5,7 +5,9 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Components/BoxComponent.h"
 #include "Components/DecalComponent.h"
+#include "Components/InstancedStaticMeshComponent.h"
 #include "Engine/Engine.h"
+#include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "GameFramework/WorldSettings.h"
 #include "GeometryCollection/GeometryCollectionComponent.h"
@@ -14,10 +16,13 @@
 #include "Chaos/PBDRigidsEvolutionGBF.h"
 #include "PBDRigidsSolver.h"
 #include "Physics/Experimental/PhysScene_Chaos.h"
+#include "PhysicsField/PhysicsFieldComponent.h"
 #include "PhysicsProxy/GeometryCollectionPhysicsProxy.h"
 #include "RewindData.h"
 #include "SukunaSlash/ChaosDestructibleActor.h"
 #include "SukunaSlash/ChaosDestructionProfile.h"
+#include "SukunaSlash/ChaosDistanceFieldProxyComponent.h"
+#include "SukunaSlash/ChaosDistanceFieldProxyDataAsset.h"
 #include "SukunaSlash/ChaosSlashDestructionSubsystem.h"
 #include "SukunaSlash/SlashScarManager.h"
 #include "SukunaSlash/SukunaSlashTypes.h"
@@ -1059,6 +1064,272 @@ bool FSukunaSlashChaosRealFractureE2ETest::RunTest(const FString& Parameters)
 			TestEqual(TEXT("墙体底部锚定主体应保持静止"), Snap.AnchoredMovingCount, 0);
 		}
 	}
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FSukunaSlashSecondaryDebrisAndGPUFieldTest,
+	"YanGame.ShinjukuShowdown.SukunaSlash.SecondaryDebrisAndGPUPhysicsField",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FSukunaSlashSecondaryDebrisAndGPUFieldTest::RunTest(const FString& Parameters)
+{
+	UWorld* World = CreateChaosSlashTestWorld();
+	TestNotNull(TEXT("应成功创建测试世界"), World);
+	if (World == nullptr)
+	{
+		return false;
+	}
+
+	ON_SCOPE_EXIT
+	{
+		DestroyChaosSlashTestWorld(World);
+	};
+
+	UChaosSlashDestructionSubsystem* Subsystem = World->GetSubsystem<UChaosSlashDestructionSubsystem>();
+	TestNotNull(TEXT("测试世界应自动创建 UChaosSlashDestructionSubsystem"), Subsystem);
+	if (Subsystem == nullptr)
+	{
+		return false;
+	}
+
+	UChaosDestructionProfile* TestProfile = NewObject<UChaosDestructionProfile>(GetTransientPackage());
+	TestProfile->MaxSecondaryDebrisBurstsPerFrame = 3;
+	TestProfile->SeamDebrisCountPerMeter = 10.0f;
+	TestProfile->MinSeamDebrisCount = 12;
+	TestProfile->MaxSeamDebrisCount = 48;
+
+	// 1. 校验同帧二级碎屑节流上限与参数自动换算
+	int32 AcceptedCount = 0;
+	for (int32 BurstIdx = 0; BurstIdx < 5; ++BurstIdx)
+	{
+		FChaosSecondaryDebrisBurst Burst;
+		Burst.Origin = FVector(100.0 * BurstIdx, 0.0, 150.0);
+		Burst.PlaneNormal = FVector::UpVector;
+		Burst.ShearForward = FVector::ForwardVector;
+		Burst.HalfWidthCm = 150.0f;
+		Burst.HalfDepthCm = 120.0f;
+		Burst.InheritedVelocity = FVector(320.0, 0.0, 20.0);
+		Burst.BurstCount = 0;
+		Burst.SurfaceType = SurfaceType2; // Concrete
+		if (Subsystem->SubmitSecondaryDebrisBurst(Burst, TestProfile))
+		{
+			++AcceptedCount;
+		}
+	}
+
+	TestEqual(TEXT("单帧二级碎屑爆发应受 MaxSecondaryDebrisBurstsPerFrame=3 严格节流"), AcceptedCount, 3);
+	TestEqual(TEXT("累计派发计数应等于通过节流的爆发次数"), Subsystem->GetDispatchedSecondaryDebrisBurstCount(), 3);
+	TestTrue(TEXT("自动换算的二级碎屑数量应落入 [MinSeamDebrisCount, MaxSeamDebrisCount]"),
+		Subsystem->GetLastDispatchedSecondaryDebrisBurst().BurstCount >= TestProfile->MinSeamDebrisCount
+		&& Subsystem->GetLastDispatchedSecondaryDebrisBurst().BurstCount <= TestProfile->MaxSeamDebrisCount);
+
+	// 2. 校验瞬态 GPU PhysicsField 提交至 UWorld::PhysicsField（供 Niagara GPU 采样）
+	const int32 ExistingGPUCmds = (World->PhysicsField != nullptr)
+		? World->PhysicsField->TransientCommands[static_cast<uint8>(EFieldCommandBuffer::GPUFieldBuffer)].Num()
+		: 0;
+
+	const FTransform FieldBoxTM(FQuat::Identity, FVector(0.0, 0.0, 180.0), FVector(4.0, 3.0, 1.5));
+	const bool bSubmittedField = Subsystem->SubmitTransientGPUPhysicsField(FieldBoxTM, FVector(650.0, 0.0, 50.0));
+	TestTrue(TEXT("应成功向世界 UPhysicsFieldComponent 提交 GPU 瞬态速度场命令"), bSubmittedField);
+	TestEqual(TEXT("GPU 物理场提交计数应递增为 1"), Subsystem->GetDispatchedGPUPhysicsFieldCount(), 1);
+	if (World->PhysicsField != nullptr)
+	{
+		const int32 NewGPUCmds = World->PhysicsField->TransientCommands[static_cast<uint8>(EFieldCommandBuffer::GPUFieldBuffer)].Num();
+		TestTrue(TEXT("World->PhysicsField GPUFieldBuffer 中应新增至少 1 条瞬态场命令"), NewGPUCmds > ExistingGPUCmds);
+	}
+
+	// 零速度场应安全忽略，不写入无效 GPU 命令
+	TestFalse(TEXT("零速度场提交应直接跳过并返回 false"), Subsystem->SubmitTransientGPUPhysicsField(FieldBoxTM, FVector::ZeroVector));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FSukunaSlashDistanceFieldProxySyncTest,
+	"YanGame.ShinjukuShowdown.SukunaSlash.DistanceFieldProxySyncOnCut",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FSukunaSlashDistanceFieldProxySyncTest::RunTest(const FString& Parameters)
+{
+	FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
+
+	auto FindAssetByClassAndName = [&AssetRegistryModule](const FTopLevelAssetPath& ClassPath, const TCHAR* NameNeedle) -> UObject*
+	{
+		FARFilter Filter;
+		Filter.ClassPaths.Add(ClassPath);
+		Filter.PackagePaths.Add(FName(TEXT("/ShinjukuShowdown")));
+		Filter.bRecursivePaths = true;
+
+		TArray<FAssetData> Assets;
+		AssetRegistryModule.Get().GetAssets(Filter, Assets);
+		for (const FAssetData& Data : Assets)
+		{
+			if (Data.AssetName.ToString().Contains(NameNeedle))
+			{
+				return Data.GetAsset();
+			}
+		}
+		return nullptr;
+	};
+
+	UGeometryCollection* PillarGC = Cast<UGeometryCollection>(
+		FindAssetByClassAndName(UGeometryCollection::StaticClass()->GetClassPathName(), TEXT("GC_PCG_TominColonnadePier")));
+	UStaticMesh* UnitBoxProxy = Cast<UStaticMesh>(
+		FindAssetByClassAndName(UStaticMesh::StaticClass()->GetClassPathName(), TEXT("SM_ChaosDFProxy_UnitCube")));
+
+	TestNotNull(TEXT("项目中应存在真实测试柱体 GC_PCG_TominColonnadePier"), PillarGC);
+	TestNotNull(TEXT("项目中应存在开启距离场的单位盒代理网格 SM_ChaosDFProxy_UnitCube"), UnitBoxProxy);
+	if (PillarGC == nullptr || UnitBoxProxy == nullptr)
+	{
+		return false;
+	}
+
+	// 校验提取一级叶碎块包围盒纯算法
+	TArray<TPair<int32, FBox>> LeafBoxes;
+	UChaosDistanceFieldProxyComponent::ExtractLeafChunkLocalBoxes(PillarGC, 10.0f, LeafBoxes);
+	TestTrue(TEXT("柱体 GC 应提取出多个有效一级叶碎块包围盒（>= 8）"), LeafBoxes.Num() >= 8);
+
+	UWorld* World = CreateChaosSlashTestWorld();
+	TestNotNull(TEXT("应成功创建距离场代理测试世界"), World);
+	if (World == nullptr)
+	{
+		return false;
+	}
+
+	FWorldContext& TestWorldContext = GEngine->CreateNewWorldContext(EWorldType::Game);
+	TestWorldContext.SetCurrentWorld(World);
+	if (AWorldSettings* WorldSettings = World->GetWorldSettings())
+	{
+		WorldSettings->NotifyBeginPlay();
+	}
+
+	ON_SCOPE_EXIT
+	{
+		DestroyChaosSlashTestWorld(World);
+		GEngine->DestroyWorldContext(World);
+	};
+	UChaosDestructionProfile* TestProfile = NewObject<UChaosDestructionProfile>(GetTransientPackage());
+	TestProfile->bEnableDistanceFieldProxy = true;
+	TestProfile->DefaultUnitBoxProxyMesh = UnitBoxProxy;
+	TestProfile->MinChunkExtentCmForProxy = 10.0f;
+
+	ASlashScarManager* ScarManager = World->SpawnActor<ASlashScarManager>();
+	TestNotNull(TEXT("应成功生成 ASlashScarManager 承载测试 Profile"), ScarManager);
+	if (ScarManager != nullptr)
+	{
+		ScarManager->DestructionProfile = TestProfile;
+	}
+
+	const FTransform PillarTM(FQuat::Identity, FVector(0.0, 0.0, 0.0), FVector::OneVector);
+	AChaosDestructibleActor* PillarActor = World->SpawnActorDeferred<AChaosDestructibleActor>(
+		AChaosDestructibleActor::StaticClass(),
+		PillarTM,
+		nullptr,
+		nullptr,
+		ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+	TestNotNull(TEXT("应成功生成带距离场代理的柱体 Actor"), PillarActor);
+	if (PillarActor == nullptr)
+	{
+		return false;
+	}
+
+	PillarActor->AnchorMode = EChaosDestructibleAnchorMode::BottomBase;
+	PillarActor->GetGeometryCollectionComponent()->SetRestCollection(PillarGC, /*bApplyAssetDefaults=*/false);
+	PillarActor->FinishSpawning(PillarTM);
+	if (!PillarActor->HasActorBegunPlay())
+	{
+		PillarActor->DispatchBeginPlay();
+	}
+
+	// 验证 bUseRootProxyForNavigation 已开启以配合 bStripOnCook
+	if (const FBoolProperty* RootProxyNavProp = FindFProperty<FBoolProperty>(UGeometryCollectionComponent::StaticClass(), TEXT("bUseRootProxyForNavigation")))
+	{
+		TestTrue(TEXT("AChaosDestructibleActor 应开启 bUseRootProxyForNavigation 兼容 StripOnCook"),
+			RootProxyNavProp->GetPropertyValue_InContainer(PillarActor->GetGeometryCollectionComponent()));
+	}
+
+	UChaosDistanceFieldProxyComponent* ProxyComp = PillarActor->GetDistanceFieldProxyComponent();
+	TestNotNull(TEXT("AChaosDestructibleActor 应包含 UChaosDistanceFieldProxyComponent"), ProxyComp);
+	if (ProxyComp == nullptr)
+	{
+		return false;
+	}
+
+	const int32 InitialProxyCount = ProxyComp->GetActiveProxyInstanceCount();
+	TestTrue(TEXT("初始化后应为柱体全部有效一级碎块创建隐藏距离场代理实例"), InitialProxyCount >= 8);
+
+	UInstancedStaticMeshComponent* PrimaryISM = ProxyComp->GetPrimaryProxyISMComponent();
+	TestNotNull(TEXT("应创建内部 UInstancedStaticMeshComponent 承载距离场实例"), PrimaryISM);
+	if (PrimaryISM != nullptr)
+	{
+		TestTrue(TEXT("代理 ISM 必须隐藏主通道渲染（bHiddenInGame = true）"), PrimaryISM->bHiddenInGame);
+		TestFalse(TEXT("代理 ISM 必须关闭投影（CastShadow = false）"), PrimaryISM->CastShadow);
+		TestEqual(TEXT("代理 ISM 必须完全关闭物理碰撞（NoCollision）"), PrimaryISM->GetCollisionEnabled(), ECollisionEnabled::NoCollision);
+		TestTrue(TEXT("代理 ISM 必须开启 bAffectDistanceFieldLighting"), PrimaryISM->bAffectDistanceFieldLighting);
+		TestTrue(TEXT("代理 ISM 必须开启 bAffectDynamicIndirectLighting"), PrimaryISM->bAffectDynamicIndirectLighting);
+		TestTrue(TEXT("代理 ISM 必须开启 bAffectIndirectLightingWhileHidden 以在隐藏状态下向 Lumen 与全局距离场注值"),
+			PrimaryISM->bAffectIndirectLightingWhileHidden);
+	}
+
+	// 对柱体腰部执行一次真实单面水平斩击，验证脱离上半截对应的距离场实例被精准隐藏，而锚定基底实例保持活跃
+	FPhysScene* PhysScene = World->GetPhysicsScene();
+	Chaos::FPhysicsSolver* Solver = (PhysScene != nullptr) ? PhysScene->GetSolver() : nullptr;
+	UChaosSlashDestructionSubsystem* Subsystem = World->GetSubsystem<UChaosSlashDestructionSubsystem>();
+	TestNotNull(TEXT("测试世界应具备 FPhysicsSolver"), Solver);
+	TestNotNull(TEXT("应获取 UChaosSlashDestructionSubsystem"), Subsystem);
+	if (Solver == nullptr || Subsystem == nullptr)
+	{
+		return false;
+	}
+
+	auto StepPhysics = [World, PhysScene, Solver, Subsystem](int32 NumFrames)
+	{
+		constexpr float StepDt = 1.0f / 60.0f;
+		for (int32 Frame = 0; Frame < NumFrames; ++Frame)
+		{
+			World->Tick(LEVELTICK_All, StepDt);
+			Solver->AdvanceAndDispatch_External(StepDt);
+			PhysScene->WaitPhysScenes();
+			Solver->WaitOnPendingTasks_External();
+			Subsystem->FlushPendingCutResults();
+		}
+	};
+
+	StepPhysics(4);
+
+	FVector BoundsOrigin = FVector::ZeroVector;
+	FVector BoundsExtent = FVector::ZeroVector;
+	PillarActor->GetActorBounds(false, BoundsOrigin, BoundsExtent);
+
+	FWorldBoundedSlash Cut;
+	Cut.CutOrigin = FVector(BoundsOrigin.X - 300.0, BoundsOrigin.Y, BoundsOrigin.Z);
+	Cut.PlaneNormal = FVector::UpVector;
+	Cut.CutForward = FVector::ForwardVector;
+	Cut.HalfWidthCm = 500.0f;
+	Cut.DepthCm = 700.0f;
+	Cut.ShearSlideSpeed = 240.0f;
+	Cut.SeparationSpeed = 60.0f;
+
+	TArray<AActor*> Targets = { PillarActor };
+	TArray<FChaosSlashDirectHit> NoHits;
+	TestTrue(TEXT("柱体腰部斩击应成功下发"), Subsystem->ApplySlashField(Cut, Targets, NoHits, TestProfile));
+	StepPhysics(10);
+
+	const int32 ActiveAfterCut = ProxyComp->GetActiveProxyInstanceCount();
+	AddInfo(FString::Printf(TEXT("DistanceFieldProxy after horizontal cut: %d -> %d active instances | DebrisBursts=%d | GPUFields=%d"),
+		InitialProxyCount, ActiveAfterCut,
+		Subsystem->GetDispatchedSecondaryDebrisBurstCount(),
+		Subsystem->GetDispatchedGPUPhysicsFieldCount()));
+
+	TestTrue(TEXT("横斩脱离上半截后，对应脱离碎块的隐藏距离场代理应被精准移除，活跃数严格减少"),
+		ActiveAfterCut < InitialProxyCount);
+	TestTrue(TEXT("锚定底座对应的距离场代理应继续保留活跃（> 0），避免整栋建筑瞬间漏光"),
+		ActiveAfterCut > 0);
+	TestTrue(TEXT("横斩切开瞬间应同步派发至少 1 次 GPU 二级碎屑爆发"),
+		Subsystem->GetDispatchedSecondaryDebrisBurstCount() >= 1);
+	TestTrue(TEXT("横斩切开瞬间应同步注入至少 1 次世界 GPU PhysicsField 速度场"),
+		Subsystem->GetDispatchedGPUPhysicsFieldCount() >= 1);
 
 	return true;
 }

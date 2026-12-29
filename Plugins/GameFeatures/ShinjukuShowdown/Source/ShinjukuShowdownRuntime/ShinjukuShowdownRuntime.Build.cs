@@ -47,6 +47,7 @@ public class ShinjukuShowdownRuntime : ModuleRules
 				"ModularTeams",      // 领域目标选择与友伤判断
 				"ChaosSolverEngine", // Chaos 物理求解器协作
 				"PhysicsCore",       // 读取表面物理材质以分发差异化摩擦 GameplayCue
+				"FieldSystemEngine", // 向 UWorld::PhysicsField 提交 GPU 瞬态物理力场
 				"AssetRegistry"      // 自动化测试按类发现项目内真实 GeometryCollection 资产
 			}
 		);

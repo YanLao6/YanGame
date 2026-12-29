@@ -20,6 +20,11 @@
             "Name": "ShinjukuShowdownRuntime",
             "Type": "Runtime",
             "LoadingPhase": "Default"
+        },
+        {
+            "Name": "ShinjukuShowdownEditor",
+            "Type": "Editor",
+            "LoadingPhase": "PostEngineInit"
         }
     ],
     "ExplicitlyLoaded": true,
@@ -54,7 +59,31 @@
             "Enabled": true
         },
         {
+            "Name": "ChaosNiagara",
+            "Enabled": true
+        },
+        {
             "Name": "GeometryProcessing",
+            "Enabled": true
+        },
+        {
+            "Name": "Dataflow",
+            "Enabled": true
+        },
+        {
+            "Name": "DataValidation",
+            "Enabled": true
+        },
+        {
+            "Name": "Fracture",
+            "Enabled": true
+        },
+        {
+            "Name": "GeometryCollectionPlugin",
+            "Enabled": true
+        },
+        {
+            "Name": "PlanarCut",
             "Enabled": true
         }
     ]

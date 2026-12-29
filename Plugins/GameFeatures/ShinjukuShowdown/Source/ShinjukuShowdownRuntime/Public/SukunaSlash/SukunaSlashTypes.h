@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Chaos/ChaosEngineInterface.h"
 #include "Engine/NetSerialization.h"
 #include "Net/Serialization/FastArraySerializer.h"
 
@@ -12,6 +13,63 @@ class AChaosDestructibleActor;
 class ASlashScarManager;
 struct FChaosConnectionCutLog;
 struct FSlashScarLog;
+
+/** 脱离的一级 Chaos 碎块在辅助距离场静态网格实例池中的同步策略。 */
+UENUM(BlueprintType)
+enum class EChaosDistanceFieldSyncMode : uint8
+{
+	/** 碎块脱离或移位超阈值后立即隐藏对应距离场实例，实时为 Lumen 与 GPU 距离场碰撞打开切口。 */
+	HideOnDetach,
+	/** 碎块脱离后低频跟随更新对应距离场实例变换，适用于大体积完整倒塌结构。 */
+	TrackWhileMoving
+};
+
+/** 一次切口断连或碎块断裂触发的 GPU 二级碎屑喷发载荷。 */
+USTRUCT(BlueprintType)
+struct FChaosSecondaryDebrisBurst
+{
+	GENERATED_BODY()
+
+	/** 爆发中心的世界位置（切面中点或碎块断裂点）。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	FVector Origin = FVector::ZeroVector;
+
+	/** 切面单位法线或断裂面法线。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	FVector PlaneNormal = FVector::UpVector;
+
+	/** 切向推进或主飞散方向。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	FVector ShearForward = FVector::ForwardVector;
+
+	/** 沿切缝宽度的半尺寸（cm），用于线性散布切缝二级碎屑。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, meta = (ForceUnits = cm, ClampMin = "0.0"))
+	float HalfWidthCm = 120.0f;
+
+	/** 沿切缝深度的半尺寸（cm）。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, meta = (ForceUnits = cm, ClampMin = "0.0"))
+	float HalfDepthCm = 120.0f;
+
+	/** 继承自斩击切向滑移或断裂刚体的初速度（cm/s）。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	FVector InheritedVelocity = FVector::ZeroVector;
+
+	/** 本次期望喷发的二级碎块数量（<= 0 时由 Profile 自动按切缝尺度换算）。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, meta = (ClampMin = "0"))
+	int32 BurstCount = 0;
+
+	/** 二级碎块相对默认尺寸的缩放倍率。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, meta = (ClampMin = "0.1"))
+	float DebrisScale = 1.0f;
+
+	/** 触发碎屑对应的物理表面材质，用于匹配混凝土/木质/玻璃等不同二级碎屑 Niagara 系统。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	TEnumAsByte<EPhysicalSurface> SurfaceType = SurfaceType_Default;
+
+	/** true 表示来自宿傩单面断连切缝，false 表示来自常规 Chaos 碎块断裂事件。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	bool bFromConnectionCut = true;
+};
 
 /** 常驻 Chaos 可破坏 Actor 的结构锚定模式。 */
 UENUM(BlueprintType)
