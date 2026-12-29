@@ -27,8 +27,7 @@ public class ShinjukuShowdownRuntime : ModuleRules
 				"ModularGameplayAbilities", // UModularGameplayAbility 作为公开头中的基类
 				"EquipManager",             // UGameplayAbility_RangedWeapon 作为公开头中的基类
 				"ContextualAnimation",      // UMoverContextualAnimSceneActorComponent 的基类 UContextualAnimSceneActorComponent
-				"GeometryCore",             // FDynamicMesh3 实时建筑切割几何结构
-				"GeometryFramework"         // UDynamicMeshComponent 与 UDynamicMesh 运行时载体
+				"GeometryCollectionEngine"  // AChaosDestructibleActor 的基类 AGeometryCollectionActor
 			}
 		);
 
@@ -37,7 +36,7 @@ public class ShinjukuShowdownRuntime : ModuleRules
 			{
 				"Slate",
 				"SlateCore",
-				"NetCore",      // FVector_NetQuantize 的序列化实现在 NetCore，import lib 不随 Engine 传递
+				"NetCore",           // FVector_NetQuantize 的序列化实现在 NetCore，import lib 不随 Engine 传递
 				"EnhancedInput",
 				"ModularGameplay",
 				"NavigationSystem",
@@ -45,13 +44,10 @@ public class ShinjukuShowdownRuntime : ModuleRules
 				"TargetingSystem",
 				"MotionWarping",
 				"Niagara",
-				"ModularTeams",             // 领域目标选择与友伤判断
-				"GeometryCollectionEngine", // 按墙摩擦沿面局部定向断裂应力
-				"PhysicsCore",              // 读取表面物理材质以分发差异化摩擦 GameplayCue
-				"DynamicMesh",              // FMeshPlaneCut、FPlanarHoleFiller 与 FMeshConvexHull
-				"GeometryAlgorithms",       // ConstrainedDelaunayTriangulate 切面三角化封口
-				"RenderCore",               // 运行时读取 StaticMesh RenderData 构建切割拓扑
-				"RHI"
+				"ModularTeams",      // 领域目标选择与友伤判断
+				"ChaosSolverEngine", // Chaos 物理求解器协作
+				"PhysicsCore",       // 读取表面物理材质以分发差异化摩擦 GameplayCue
+				"AssetRegistry"      // 自动化测试按类发现项目内真实 GeometryCollection 资产
 			}
 		);
 

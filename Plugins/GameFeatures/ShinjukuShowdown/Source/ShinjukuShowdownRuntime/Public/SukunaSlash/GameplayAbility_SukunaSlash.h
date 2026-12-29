@@ -10,17 +10,18 @@
 
 #define UE_API SHINJUKUSHOWDOWNRUNTIME_API
 
+class UChaosDestructionProfile;
 class UGameplayEffect;
 
 /**
- * 宿傩建筑斩击能力。
+ * 宿傩 Chaos 建筑斩击能力。
  *
- * 按住技能键进入蓄力并实时采样视角位移：蓄力进度决定有界刀面的穿透深度与宽度，
+ * 按住技能键进入蓄力并实时采样视角位移：蓄力进度决定有界刀面的穿透深度、宽度与 Chaos 断裂应力，
  * 松手前时间窗口内的视角挥动方向决定切面倾角（无主动挥动时退化为水平横斩）。
  *
  * 瞄准与挥砍几何在本地控制端解算并通过 GAS TargetData 同步至服务端，
- * 服务端权威校验后结算路径上的敌方 Pawn 伤害、向所有命中的可斩击建筑块提交有界切割，
- * 并触发斩击刀光与切痕 GameplayCue。
+ * 服务端权威校验后结算路径上的敌方 Pawn 伤害，对命中的 Chaos GeometryCollection 下发定向薄盒破坏场，
+ * 对不可破坏静态地面/道路留下池化斩痕 Decal，并触发刀光与切痕 GameplayCue。
  */
 UCLASS(MinimalAPI)
 class UGameplayAbility_SukunaSlash : public UYanGameplayAbility
@@ -67,19 +68,19 @@ protected:
 
 	/** 轻点未蓄力时的有界刀面全宽（cm）。 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Yan|SukunaSlash|Charge", meta = (ForceUnits = cm, ClampMin = "50.0"))
-	float MinSlashWidth = 420.0f;
+	float MinSlashWidth = 260.0f;
 
 	/** 蓄满时的有界刀面全宽（cm）。 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Yan|SukunaSlash|Charge", meta = (ForceUnits = cm, ClampMin = "50.0"))
-	float MaxSlashWidth = 2200.0f;
+	float MaxSlashWidth = 1200.0f;
 
-	/** 轻点未蓄力时从建筑入射点向内穿透的切割深度（cm）；小于建筑厚度时切不穿即完全无效。 */
+	/** 轻点未蓄力时从建筑入射点向内穿透的切割深度（cm）。 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Yan|SukunaSlash|Charge", meta = (ForceUnits = cm, ClampMin = "30.0"))
-	float MinSlashDepth = 260.0f;
+	float MinSlashDepth = 200.0f;
 
 	/** 蓄满时的穿透切割深度（cm）。 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Yan|SukunaSlash|Charge", meta = (ForceUnits = cm, ClampMin = "30.0"))
-	float MaxSlashDepth = 1800.0f;
+	float MaxSlashDepth = 900.0f;
 
 	/** 达到最大蓄力宽度与深度所需的按住时长（s）。 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Yan|SukunaSlash|Charge", meta = (ForceUnits = s, ClampMin = "0.05"))
@@ -93,27 +94,27 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Yan|SukunaSlash|Direction", meta = (ForceUnits = deg, ClampMin = "0.0"))
 	float MinSlashInputMagnitude = 1.2f;
 
-	/** 切下脱离地基大块时赋予的沿切面滑落速度（cm/s）。 */
+	/** 切开 Chaos 碎块时沿切面推进方向赋予的基础速度（cm/s）。 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Yan|SukunaSlash|Physics", meta = (ClampMin = "0.0"))
 	float ShearSlideSpeed = 200.0f;
 
-	/** 切下脱离地基大块时赋予的沿法线微小分离速度（cm/s）。 */
+	/** 切开 Chaos 碎块时沿法线方向赋予的微小分离速度（cm/s）。 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Yan|SukunaSlash|Physics", meta = (ClampMin = "0.0"))
 	float SeparationSpeed = 50.0f;
 
-	/** 是否具备直接斩断 Tier 2 摩天楼整段塔体的特殊权限（普通斩击默认关闭，供未来特殊技能子类开启）。 */
+	/** 是否具备解锁摩天楼上层锚点并触发整段坍塌的特殊权限（普通斩击默认关闭，供未来特殊大招子类开启）。 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Yan|SukunaSlash|Destruction")
 	bool bAllowSkyscraperCollapse = false;
 
-	/** 是否忽略大地图普通斩击的单物体最大尺寸上限（普通斩击默认关闭）。 */
+	/** 可选的专属 Chaos 破坏配置覆写；留空时自动读取关卡内 ASlashScarManager 绑定的配置资产。 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Yan|SukunaSlash|Destruction")
-	bool bIgnoreTargetSizeLimit = false;
+	TObjectPtr<UChaosDestructionProfile> DestructionProfileOverride;
 
-	/** 服务端防作弊校验：允许客户端上报斩击起点偏离服务端角色位置的最大距离（cm）。 */
+	/** 服务端防作弊校验：允许客户端上报斩击起点偏离服务端角色位置的最大距离（cm），需覆盖第三人称相机臂偏移。 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Yan|SukunaSlash|Validation", meta = (ForceUnits = cm, ClampMin = "50.0"))
-	float MaxAllowedOriginDeviationCm = 350.0f;
+	float MaxAllowedOriginDeviationCm = 800.0f;
 
-	/** 对斩击路径上命中的敌方 Pawn 施加的伤害 GameplayEffect；留空则仅切割建筑不扣血。 */
+	/** 对斩击路径上命中的敌方 Pawn 施加的伤害 GameplayEffect；留空则仅破坏场景不扣血。 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Yan|SukunaSlash|Damage")
 	TSubclassOf<UGameplayEffect> SlashDamageEffect;
 
@@ -121,11 +122,11 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Yan|SukunaSlash|Effects")
 	FGameplayTag SlashArcCueTag;
 
-	/** 有效切开建筑时在切口处触发的红痕/裂响 GameplayCue 标签。 */
+	/** 命中 Chaos 可破坏建筑时在切口处触发的红痕/裂响 GameplayCue 标签。 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Yan|SukunaSlash|Effects")
 	FGameplayTag CutCrackCueTag;
 
-	/** 斩击扫过不可切地面或墙面留下斩痕时触发的 GameplayCue 标签。 */
+	/** 斩击扫过不可破坏地面或道路留下斩痕时触发的 GameplayCue 标签。 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Yan|SukunaSlash|Effects")
 	FGameplayTag SurfaceScarCueTag;
 
@@ -156,7 +157,7 @@ private:
 	// 服务端收到 TargetData 后的权威执行入口
 	void HandleTargetDataReceived(const FGameplayAbilityTargetDataHandle& DataHandle, FGameplayTag ApplicationTag);
 
-	// 在服务端扫描有界刀面，结算 Pawn 伤害并向所有命中的可斩击目标提交有界切割
+	// 在服务端扫描有界刀面，结算 Pawn 伤害、下发 Chaos 定向薄盒破坏场并在不可破坏表面落斩痕
 	void ExecuteAuthoritativeSlash(const FSlashAbilityTargetData_Geometry& GeometryData);
 
 	// 清理 ASC 上绑定的 TargetData 回调

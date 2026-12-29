@@ -30,8 +30,10 @@
 #include "GameplayEffectComponents/TargetTagsGameplayEffectComponent.h"
 #include "NiagaraSystem.h"
 #include "Sound/SoundWave.h"
-#include "SukunaSlash/SliceableBuildingActor.h"
-#include "SukunaSlash/SliceableBuildingProfile.h"
+#include "GeometryCollection/GeometryCollectionComponent.h"
+#include "GeometryCollection/GeometryCollectionObject.h"
+#include "SukunaSlash/ChaosDestructibleActor.h"
+#include "SukunaSlash/ChaosSlashDestructionSubsystem.h"
 
 namespace
 {
@@ -299,11 +301,10 @@ bool FDomainOpenRadiusAndSliceTest::RunTest(const FString& Parameters)
 	FarAI->Possess(FarVictim);
 	UAbilitySystemComponent* FarASC = SetupTestPawnASC(FarVictim);
 
-	// 范围内的真实可斩击建筑（同步切割模式）
-	ASliceableBuildingActor* Building = World->SpawnActor<ASliceableBuildingActor>(FVector(1000.0f, 300.0f, 0.0f), FRotator::ZeroRotator);
-	Building->bUseAsyncSlicing        = false;
-	USliceableBuildingProfile* Profile = NewObject<USliceableBuildingProfile>(Building);
-	Building->InitializeProceduralBoxForTest(FVector(200.0, 200.0, 450.0), Profile);
+	// 范围内的常驻 Chaos 可破坏建筑
+	AChaosDestructibleActor* Building = World->SpawnActor<AChaosDestructibleActor>(FVector(1000.0f, 300.0f, 0.0f), FRotator::ZeroRotator);
+	UGeometryCollection* TestCollection = NewObject<UGeometryCollection>(Building);
+	Building->GetGeometryCollectionComponent()->SetRestCollection(TestCollection);
 	TestTrue(TEXT("测试建筑初始化为可斩击状态"), Building->CanBeSliced());
 
 	// 构造活跃的伏魔御厨子开放领域会话
@@ -338,7 +339,9 @@ bool FDomainOpenRadiusAndSliceTest::RunTest(const FString& Parameters)
 	Coordinator->TickOpenDomain(Session, Sukuna, SukunaASC, FVector::ZeroVector, {}, 1.0);
 	TestEqual(TEXT("范围内仅登记 1 名敌方目标"), Session.OpenDomainTargets.Num(), 1);
 	TestEqual(TEXT("范围外目标未被登记"), Session.OpenDomainTargets.ContainsByPredicate([FarVictim](const FDomainOpenTargetRecord& R) { return R.Pawn == FarVictim; }), false);
-	TestTrue(TEXT("范围内建筑被伏魔御厨子实际斩开"), Building->GetAppliedOperationCount() >= 1);
+	const UChaosSlashDestructionSubsystem* ChaosSubsystem = World->GetSubsystem<UChaosSlashDestructionSubsystem>();
+	TestTrue(TEXT("范围内建筑被伏魔御厨子下发 Chaos 破坏场"),
+		(ChaosSubsystem != nullptr) && (ChaosSubsystem->GetDispatchedSlashFieldCount() >= 1));
 
 	// 范围内目标逃离 2500cm 后自动移出跟踪集合
 	NearVictim->SetActorLocation(FVector(4000.0f, 0.0f, 0.0f));

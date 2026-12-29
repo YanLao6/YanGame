@@ -1,111 +1,51 @@
 #include "SukunaSlash/SukunaSlashTypes.h"
 
-#include "Serialization/MemoryReader.h"
-#include "Serialization/MemoryWriter.h"
-#include "SukunaSlash/SliceableBuildingActor.h"
-#include "SukunaSlash/SliceableBuildingProfile.h"
-#include "SukunaSlash/SliceableWorldDestructionManager.h"
+#include "SukunaSlash/ChaosDestructibleActor.h"
+#include "SukunaSlash/SlashScarManager.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SukunaSlashTypes)
 
-void FBoundedSliceRequest::QuantizeInPlace()
+void FSlashScarEventRecord::PostReplicatedAdd(const FSlashScarLog& InArraySerializer)
 {
-	// 严格复刻与 NetSerialize 完全一致的量化往返，保证服务端与客户端输入比特等价
-	TArray<uint8> TempBytes;
-	TempBytes.Reserve(32);
-
-	bool bWriteSuccess = false;
-	FMemoryWriter Writer(TempBytes);
-	NetSerialize(Writer, nullptr, bWriteSuccess);
-
-	if (bWriteSuccess)
+	if (ASlashScarManager* Manager = InArraySerializer.OwnerManager.Get())
 	{
-		bool bReadSuccess = false;
-		FMemoryReader Reader(TempBytes);
-		NetSerialize(Reader, nullptr, bReadSuccess);
+		Manager->NotifyScarLogUpdated();
 	}
 }
 
-bool FBoundedSliceRequest::IsValid() const
+void FSlashScarEventRecord::PostReplicatedChange(const FSlashScarLog& InArraySerializer)
 {
-	if (HalfWidthCm == 0 || DepthCm == 0)
+	if (ASlashScarManager* Manager = InArraySerializer.OwnerManager.Get())
 	{
-		return false;
-	}
-
-	const FVector Normal = FVector(LocalPlaneNormal);
-	const FVector Forward = FVector(LocalCutForward);
-	if (Normal.IsNearlyZero() || Forward.IsNearlyZero())
-	{
-		return false;
-	}
-
-	// 法线与穿透方向不能共线，否则无法张成有界刀面平面
-	const FVector Right = FVector::CrossProduct(Normal.GetSafeNormal(), Forward.GetSafeNormal());
-	return !Right.IsNearlyZero(1e-3);
-}
-
-bool FBoundedSliceRequest::NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess)
-{
-	bool bSuccess = true;
-	bSuccess &= LocalPlaneOrigin.NetSerialize(Ar, Map, bOutSuccess);
-	bSuccess &= LocalPlaneNormal.NetSerialize(Ar, Map, bOutSuccess);
-	bSuccess &= LocalCutForward.NetSerialize(Ar, Map, bOutSuccess);
-
-	Ar << HalfWidthCm;
-	Ar << DepthCm;
-	Ar << ShearSlideSpeed;
-	Ar << SeparationSpeed;
-
-	bOutSuccess = bSuccess && !Ar.IsError();
-	return bOutSuccess;
-}
-
-void FSliceOperationRecord::PostReplicatedAdd(const FSliceOperationLog& InArraySerializer)
-{
-	if (ASliceableBuildingActor* Building = InArraySerializer.OwnerBuilding.Get())
-	{
-		Building->NotifyOperationLogUpdated();
+		Manager->NotifyScarLogUpdated();
 	}
 }
 
-void FSliceOperationRecord::PostReplicatedChange(const FSliceOperationLog& InArraySerializer)
+uint32 FChaosConnectionCutRecord::PackEdgePair(const int32 TransformIdxA, const int32 TransformIdxB)
 {
-	if (ASliceableBuildingActor* Building = InArraySerializer.OwnerBuilding.Get())
+	const uint32 Low = static_cast<uint32>(FMath::Clamp(FMath::Min(TransformIdxA, TransformIdxB), 0, 0xFFFF));
+	const uint32 High = static_cast<uint32>(FMath::Clamp(FMath::Max(TransformIdxA, TransformIdxB), 0, 0xFFFF));
+	return (Low << 16) | High;
+}
+
+void FChaosConnectionCutRecord::UnpackEdgePair(const uint32 PackedPair, int32& OutTransformIdxA, int32& OutTransformIdxB)
+{
+	OutTransformIdxA = static_cast<int32>((PackedPair >> 16) & 0xFFFFu);
+	OutTransformIdxB = static_cast<int32>(PackedPair & 0xFFFFu);
+}
+
+void FChaosConnectionCutRecord::PostReplicatedAdd(const FChaosConnectionCutLog& InArraySerializer)
+{
+	if (AChaosDestructibleActor* Actor = InArraySerializer.OwnerActor.Get())
 	{
-		Building->NotifyOperationLogUpdated();
+		Actor->NotifyConnectionCutLogUpdated();
 	}
 }
 
-void FWorldDestructionEventRecord::PostReplicatedAdd(const FWorldDestructionLog& InArraySerializer)
+void FChaosConnectionCutRecord::PostReplicatedChange(const FChaosConnectionCutLog& InArraySerializer)
 {
-	if (ASliceableWorldDestructionManager* Manager = InArraySerializer.OwnerManager.Get())
+	if (AChaosDestructibleActor* Actor = InArraySerializer.OwnerActor.Get())
 	{
-		Manager->NotifyDestructionLogUpdated();
+		Actor->NotifyConnectionCutLogUpdated();
 	}
-}
-
-void FWorldDestructionEventRecord::PostReplicatedChange(const FWorldDestructionLog& InArraySerializer)
-{
-	if (ASliceableWorldDestructionManager* Manager = InArraySerializer.OwnerManager.Get())
-	{
-		Manager->NotifyDestructionLogUpdated();
-	}
-}
-
-FMeshSliceSolverConfig USliceableBuildingProfile::BuildSolverConfig(const int32 InCapMaterialID) const
-{
-	FMeshSliceSolverConfig Config;
-	Config.MinInteractiveVolumeCm3 = MinInteractiveVolumeCm3;
-	Config.MinInteractiveThicknessCm = MinInteractiveThicknessCm;
-	Config.DegenerateVolumeCm3 = DegenerateVolumeCm3;
-	Config.MaxSliceGeneration = MaxSliceGeneration;
-	Config.AnchorHeightCm = AnchorHeightCm;
-	Config.MinAnchorContactRatio = MinAnchorContactRatio;
-	Config.bRequireUnanchoredPieceFromAnchoredSource = bRequireUnanchoredPieceFromAnchoredSource;
-	Config.bAllowOpenSourceMeshFallback = bAllowOpenSourceMeshFallback;
-	Config.CapMaterialID = InCapMaterialID;
-	Config.CapUVWorldDimensionCm = CapUVWorldDimensionCm;
-	Config.ConvexHullTargetFaceCount = ConvexHullTargetFaceCount;
-	return Config;
 }
