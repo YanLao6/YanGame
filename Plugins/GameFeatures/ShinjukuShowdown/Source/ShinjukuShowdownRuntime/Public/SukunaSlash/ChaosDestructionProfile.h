@@ -217,6 +217,30 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Yan|SukunaSlash|PhysicsGuard", meta = (ForceUnits = cm, ClampMin = "0.2", ClampMax = "20.0"))
 	float MaxClusterPairDepenetrationStepCm = 1.2f;
 
+	/** 主动开启碎块时间暂停/慢动作时的目标时间倍率（0 为彻底定格，0.02~0.08 为极度慢动作悬空）。 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Yan|SukunaSlash|TimeDilation", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float DebrisTimeSlowScale = 0.03f;
+
+	/** 主动开启碎块时间暂停/慢动作的最大持续时长（秒）；到期自动恢复正常下落，期间再次按键可提前解除。 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Yan|SukunaSlash|TimeDilation", meta = (ForceUnits = s, ClampMin = "0.5", ClampMax = "60.0"))
+	float DebrisTimeSlowDurationSeconds = 10.0f;
+
+	/** 慢动作期间新切开的碎块先以正常速度滑出切缝的缓冲时长（秒），让切口张力先显现再悬停。 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Yan|SukunaSlash|TimeDilation", meta = (ForceUnits = s, ClampMin = "0.0", ClampMax = "2.0"))
+	float DebrisTimeSlowPostCutDelaySeconds = 0.10f;
+
+	/** 碎块由正常流速过渡到目标慢动作倍率的缓入时长（秒）。 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Yan|SukunaSlash|TimeDilation", meta = (ForceUnits = s, ClampMin = "0.0", ClampMax = "2.0"))
+	float DebrisTimeSlowEaseInSeconds = 0.15f;
+
+	/** 慢动作结束或提前解除时恢复到 1.0x 正常流速的缓出时长（秒）；0 表示瞬间恢复满重力砸落。 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Yan|SukunaSlash|TimeDilation", meta = (ForceUnits = s, ClampMin = "0.0", ClampMax = "2.0"))
+	float DebrisTimeSlowEaseOutSeconds = 0.0f;
+
+	/** 碎块时间暂停作用半径（cm）；0 表示全图所有动态破坏碎块均进入慢动作。 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Yan|SukunaSlash|TimeDilation", meta = (ForceUnits = cm, ClampMin = "0.0"))
+	float DebrisTimeSlowRadiusCm = 0.0f;
+
 	/** 根据蓄力进度 [0, 1] 插值计算本次斩击的外部断裂应力。 */
 	UE_API float EvaluateExternalStrain(float ChargeAlpha) const;
 

@@ -6,6 +6,7 @@
 #include "Materials/MaterialInterface.h"
 #include "Net/UnrealNetwork.h"
 #include "SukunaSlash/ChaosDestructionProfile.h"
+#include "SukunaSlash/ChaosSlashDestructionSubsystem.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SlashScarManager)
 
@@ -51,6 +52,11 @@ void ASlashScarManager::BeginPlay()
 	{
 		ReplayPendingClientScars();
 	}
+
+	if (DebrisTimeDilationState.FieldId > 0)
+	{
+		PushDebrisTimeDilationStateToSubsystem();
+	}
 }
 
 void ASlashScarManager::EndPlay(const EEndPlayReason::Type EndPlayReason)
@@ -73,6 +79,7 @@ void ASlashScarManager::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Ou
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 
 	DOREPLIFETIME(ASlashScarManager, ScarLog);
+	DOREPLIFETIME(ASlashScarManager, DebrisTimeDilationState);
 }
 
 void ASlashScarManager::RecordSurfaceScar(
@@ -116,6 +123,11 @@ void ASlashScarManager::NotifyScarLogUpdated()
 	{
 		ReplayPendingClientScars();
 	}
+
+	if (DebrisTimeDilationState.FieldId > 0)
+	{
+		PushDebrisTimeDilationStateToSubsystem();
+	}
 }
 
 const UChaosDestructionProfile* ASlashScarManager::GetEffectiveProfile() const
@@ -130,6 +142,34 @@ const UChaosDestructionProfile* ASlashScarManager::GetEffectiveProfile() const
 const UDecalComponent* ASlashScarManager::GetMostRecentScarDecal() const
 {
 	return IsValid(MostRecentScarDecal) ? MostRecentScarDecal.Get() : nullptr;
+}
+
+void ASlashScarManager::SetDebrisTimeDilationState(const FChaosDebrisTimeDilationState& NewState)
+{
+	if (!HasAuthority())
+	{
+		return;
+	}
+
+	DebrisTimeDilationState = NewState;
+	ForceNetUpdate();
+	PushDebrisTimeDilationStateToSubsystem();
+}
+
+void ASlashScarManager::OnRep_DebrisTimeDilationState()
+{
+	PushDebrisTimeDilationStateToSubsystem();
+}
+
+void ASlashScarManager::PushDebrisTimeDilationStateToSubsystem()
+{
+	if (UWorld* World = GetWorld())
+	{
+		if (UChaosSlashDestructionSubsystem* Subsystem = World->GetSubsystem<UChaosSlashDestructionSubsystem>())
+		{
+			Subsystem->ApplyReplicatedDebrisTimeDilationState(DebrisTimeDilationState);
+		}
+	}
 }
 
 void ASlashScarManager::SpawnPooledSlashScarDecal(const FSlashScarEventRecord& Record)

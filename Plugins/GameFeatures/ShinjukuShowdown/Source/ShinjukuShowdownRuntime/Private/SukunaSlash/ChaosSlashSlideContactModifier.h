@@ -5,6 +5,7 @@
 #include "Chaos/ParticleHandle.h"
 #include "Chaos/SimCallbackObject.h"
 #include "PhysicsCoreTypes.h"
+#include "SukunaSlash/ChaosDebrisTimeDilationCallback.h"
 
 /** 记录刚由同一斩击切开的兄弟集群对及其切面滑离辅助窗口参数（仅在物理线程读写）。 */
 struct FChaosSlashSlidePairEntry
@@ -31,7 +32,27 @@ struct FChaosSlashSlidePairRegistry
 
 	TMap<uint64, FChaosSlashSlidePairEntry> ActivePairs;
 	TSet<int32> TrackedDynamicUniqueIndices;
+	TWeakPtr<FChaosDebrisTimeDilationRegistry, ESPMode::ThreadSafe> TimeDilationRegistry;
 	Chaos::FReal MaxPairDepenetrationStepCm = static_cast<Chaos::FReal>(1.2);
+
+	void ExtendActiveWindowsForSlowMotion_Internal(const Chaos::FReal Dt, const Chaos::FReal TimeScale)
+	{
+		if (ActivePairs.IsEmpty() || TimeScale >= static_cast<Chaos::FReal>(0.999))
+		{
+			return;
+		}
+
+		const Chaos::FReal PausedDt = Dt * FMath::Clamp(static_cast<Chaos::FReal>(1.0) - TimeScale, static_cast<Chaos::FReal>(0.0), static_cast<Chaos::FReal>(1.0));
+		if (PausedDt <= static_cast<Chaos::FReal>(0.0))
+		{
+			return;
+		}
+
+		for (TPair<uint64, FChaosSlashSlidePairEntry>& PairEntry : ActivePairs)
+		{
+			PairEntry.Value.ExpireSimTime += PausedDt;
+		}
+	}
 
 	static uint64 MakeParticlePairKey(const int32 IdxA, const int32 IdxB)
 	{
@@ -226,14 +247,18 @@ private:
 
 		const Chaos::FPhysicsSolverBase* OwnerSolver = GetSolver();
 		const Chaos::FReal SimTime = (OwnerSolver != nullptr) ? OwnerSolver->GetSolverTime() : GetSimTime_Internal();
+		const Chaos::FReal RawDt = (OwnerSolver != nullptr) ? OwnerSolver->GetLastDt() : GetDeltaTime_Internal();
+		const Chaos::FReal Dt = FMath::Max(RawDt, static_cast<Chaos::FReal>(UE_SMALL_NUMBER));
+		if (TSharedPtr<FChaosDebrisTimeDilationRegistry, ESPMode::ThreadSafe> DilationReg = Registry->TimeDilationRegistry.Pin())
+		{
+			const Chaos::FReal CurrentTimeScale = static_cast<Chaos::FReal>(DilationReg->EvaluateGlobalTimeScale_Internal(static_cast<double>(SimTime)));
+			Registry->ExtendActiveWindowsForSlowMotion_Internal(Dt, CurrentTimeScale);
+		}
 		Registry->PruneExpired_Internal(SimTime);
 		if (Registry->ActivePairs.IsEmpty() && Registry->TrackedDynamicUniqueIndices.IsEmpty())
 		{
 			return;
 		}
-
-		const Chaos::FReal RawDt = (OwnerSolver != nullptr) ? OwnerSolver->GetLastDt() : GetDeltaTime_Internal();
-		const Chaos::FReal Dt = FMath::Max(RawDt, static_cast<Chaos::FReal>(UE_SMALL_NUMBER));
 		const Chaos::FReal SlideStepCorrection = FMath::Max(
 			static_cast<Chaos::FReal>(0.35),
 			static_cast<Chaos::FReal>(1.25 * 980.0) * Dt * Dt);

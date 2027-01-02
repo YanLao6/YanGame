@@ -18,6 +18,7 @@
 #include "PhysicsField/PhysicsFieldComponent.h"
 #include "PhysicsProxy/GeometryCollectionPhysicsProxy.h"
 #include "SukunaSlash/ChaosDestructionProfile.h"
+#include "SukunaSlash/ChaosDebrisTimeDilationCallback.h"
 #include "SukunaSlash/ChaosSlashSlideContactModifier.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogChaosSlashSecondaryEffects, Log, All);
@@ -79,6 +80,7 @@ bool UChaosSlashDestructionSubsystem::SubmitSecondaryDebrisBurst(
 			PooledComp->SetVariableFloat(FName(TEXT("User.BurstHalfDepth")), ResolvedBurst.HalfDepthCm);
 			PooledComp->SetVariableInt(FName(TEXT("User.BurstCount")), ResolvedBurst.BurstCount);
 			PooledComp->SetVariableFloat(FName(TEXT("User.DebrisScale")), ResolvedBurst.DebrisScale);
+			PooledComp->SetCustomTimeDilation(GetCurrentDebrisTimeScale());
 			PooledComp->Activate(/*bReset=*/true);
 			LastDispatchedDebrisComponent = PooledComp;
 		}
@@ -334,6 +336,8 @@ void UChaosSlashDestructionSubsystem::TickSmallClusterRemovals(const float Delta
 	constexpr float MinFallGraceSeconds = 0.35f;
 	constexpr float PoseSampleIntervalSeconds = 0.15f;
 	constexpr double SettledAngularSpeedThresholdRad = 0.75;
+	const float DebrisTimeScale = GetCurrentDebrisTimeScale();
+	const float EffectiveDeltaTime = DeltaTime * DebrisTimeScale;
 
 	for (int32 EntryIdx = PendingSmallClusterRemovals.Num() - 1; EntryIdx >= 0; --EntryIdx)
 	{
@@ -362,7 +366,13 @@ void UChaosSlashDestructionSubsystem::TickSmallClusterRemovals(const float Delta
 			continue;
 		}
 
-		Entry.ElapsedSeconds += DeltaTime;
+		// 时间暂停或极度慢动作期间暂停推进残骸生命周期与落地稳态判定，防止悬空碎块在半空提前淡出消失
+		if (EffectiveDeltaTime <= UE_SMALL_NUMBER)
+		{
+			continue;
+		}
+
+		Entry.ElapsedSeconds += EffectiveDeltaTime;
 
 		if (!Entry.bIsFadingOut)
 		{
@@ -376,7 +386,7 @@ void UChaosSlashDestructionSubsystem::TickSmallClusterRemovals(const float Delta
 			else
 			{
 				// 按固定采样窗（0.15s，覆盖多个固定物理步）差分 GTParticle 位姿，避免高帧率空物理帧误判滞空停稳
-				Entry.PoseSampleElapsedSeconds += DeltaTime;
+				Entry.PoseSampleElapsedSeconds += EffectiveDeltaTime;
 				if (!Entry.bHasTrackedPose || Entry.PoseSampleElapsedSeconds >= PoseSampleIntervalSeconds)
 				{
 					if (FGeometryCollectionPhysicsProxy* Proxy = GCComp->GetPhysicsProxy())
@@ -407,7 +417,7 @@ void UChaosSlashDestructionSubsystem::TickSmallClusterRemovals(const float Delta
 
 				if (Entry.ElapsedSeconds >= MinFallGraceSeconds && Entry.bLastSampleSettled)
 				{
-					Entry.SettledElapsedSeconds += DeltaTime;
+					Entry.SettledElapsedSeconds += EffectiveDeltaTime;
 				}
 				else
 				{
@@ -426,7 +436,7 @@ void UChaosSlashDestructionSubsystem::TickSmallClusterRemovals(const float Delta
 			}
 		}
 
-		Entry.FadeElapsedSeconds += DeltaTime;
+		Entry.FadeElapsedSeconds += EffectiveDeltaTime;
 		const float Alpha = FMath::Clamp(Entry.FadeElapsedSeconds / FMath::Max(Entry.FadeDurationSeconds, 0.05f), 0.0f, 1.0f);
 		const bool bFinished = (Alpha >= 1.0f);
 
@@ -536,8 +546,9 @@ void UChaosSlashDestructionSubsystem::DisableRemovedSmallClusterOnPhysicsThread(
 	}
 
 	const TSharedPtr<FChaosSlashSlidePairRegistry, ESPMode::ThreadSafe> SlideRegistry = SlidePairRegistry;
+	const TSharedPtr<FChaosDebrisTimeDilationRegistry, ESPMode::ThreadSafe> TimeDilationReg = DebrisTimeDilationRegistry;
 
-	Solver->EnqueueCommandImmediate([Proxy, Solver, SlideRegistry, LeafIndices = MoveTemp(LeafTransformIndices), MaxAllowedChunks]()
+	Solver->EnqueueCommandImmediate([Proxy, Solver, SlideRegistry, TimeDilationReg, LeafIndices = MoveTemp(LeafTransformIndices), MaxAllowedChunks]()
 	{
 		Chaos::FPBDRigidsEvolution* Evolution = Solver->GetEvolution();
 		if (Evolution == nullptr)
@@ -589,6 +600,10 @@ void UChaosSlashDestructionSubsystem::DisableRemovedSmallClusterOnPhysicsThread(
 			{
 				SlideRegistry->RemoveEntriesForParticle_Internal(ClusterParent->UniqueIdx().Idx);
 			}
+			if (TimeDilationReg.IsValid() && ClusterParent->UniqueIdx().IsValid())
+			{
+				TimeDilationReg->UnregisterParticle_Internal(ClusterParent->UniqueIdx().Idx);
+			}
 			RigidClustering.DisableCluster(ClusterParent);
 			Solver->GetParticles().MarkTransientDirtyParticle(ClusterParent);
 		}
@@ -598,6 +613,10 @@ void UChaosSlashDestructionSubsystem::DisableRemovedSmallClusterOnPhysicsThread(
 			if (SlideRegistry.IsValid() && Leaf->UniqueIdx().IsValid())
 			{
 				SlideRegistry->RemoveEntriesForParticle_Internal(Leaf->UniqueIdx().Idx);
+			}
+			if (TimeDilationReg.IsValid() && Leaf->UniqueIdx().IsValid())
+			{
+				TimeDilationReg->UnregisterParticle_Internal(Leaf->UniqueIdx().Idx);
 			}
 			RigidClustering.DisableCluster(Leaf);
 			Evolution->DisableParticleWithRemovalEvent(Leaf);

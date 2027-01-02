@@ -64,6 +64,15 @@ public:
 	/** 返回最近一次生成的斩痕 Decal 组件（供自动化测试校验朝向与轴向尺寸）。 */
 	UE_API const UDecalComponent* GetMostRecentScarDecal() const;
 
+	/** 权威端更新联机同步的碎块时间暂停/慢动作状态，并立即驱动服务端本地与广播至全部客户端。 */
+	UE_API void SetDebrisTimeDilationState(const FChaosDebrisTimeDilationState& NewState);
+
+	/** 获取当前同步的碎块时间暂停/慢动作状态。 */
+	const FChaosDebrisTimeDilationState& GetDebrisTimeDilationState() const
+	{
+		return DebrisTimeDilationState;
+	}
+
 	/** 关卡级 Chaos 破坏与静态表面斩痕配置资产。 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Yan|SukunaSlash|Chaos")
 	TObjectPtr<UChaosDestructionProfile> DestructionProfile;
@@ -73,7 +82,17 @@ protected:
 	UPROPERTY(Replicated)
 	FSlashScarLog ScarLog;
 
+	/** 服务端权威维护并复制到所有客户端的碎块时间暂停/慢动作场状态。 */
+	UPROPERTY(ReplicatedUsing = OnRep_DebrisTimeDilationState)
+	FChaosDebrisTimeDilationState DebrisTimeDilationState;
+
 private:
+	UFUNCTION()
+	void OnRep_DebrisTimeDilationState();
+
+	// 将当前复制状态同步推入本世界 UChaosSlashDestructionSubsystem
+	void PushDebrisTimeDilationStateToSubsystem();
+
 	// 在客户端或 ListenServer 本地按 UE6 ProjectedDecal 的 ZYX 映射生成/复用池化 Decal
 	void SpawnPooledSlashScarDecal(const FSlashScarEventRecord& Record);
 

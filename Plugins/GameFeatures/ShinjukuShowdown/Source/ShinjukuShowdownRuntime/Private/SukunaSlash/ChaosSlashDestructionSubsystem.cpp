@@ -18,6 +18,7 @@
 #include "PhysicsProxy/GeometryCollectionPhysicsProxy.h"
 #include "SukunaSlash/ChaosDestructibleActor.h"
 #include "SukunaSlash/ChaosDestructionProfile.h"
+#include "SukunaSlash/ChaosDebrisTimeDilationCallback.h"
 #include "SukunaSlash/ChaosSlashSlideContactModifier.h"
 #include "SukunaSlash/SlashScarManager.h"
 
@@ -314,7 +315,9 @@ namespace
 		const double TumbleSpeedRad,
 		const FChaosDynamicClusterPhysicsLimits& PhysicsLimits,
 		const TSharedPtr<FChaosSlashSlidePairRegistry, ESPMode::ThreadSafe>& SlidePairRegistry,
+		const TSharedPtr<FChaosDebrisTimeDilationRegistry, ESPMode::ThreadSafe>& TimeDilationRegistry,
 		const Chaos::FReal CurrentSimTime,
+		const double CutServerTime,
 		const Chaos::FReal SeamSlideAssistDuration,
 		const Chaos::FReal SeamSupportNormalMinDot,
 		TSeverEdgesInClusterFn&& SeverEdgesInClusterFn,
@@ -387,6 +390,17 @@ namespace
 
 			const Chaos::FRealSingle SavedInternalStrain = ClusterParent->GetInternalStrains();
 			const int32 ParentUniqueIdx = ClusterParent->UniqueIdx().IsValid() ? ClusterParent->UniqueIdx().Idx : INDEX_NONE;
+			FChaosTrackedDebrisTimeState ParentTimeState;
+			const bool bParentWasTimeDilated = TimeDilationRegistry.IsValid()
+				&& TimeDilationRegistry->ConsumeParentTimeState_Internal(ParentUniqueIdx, ParentTimeState);
+			if (bParentWasTimeDilated)
+			{
+				// 在集群分裂前还原父集群原始重力与阻尼标记，防止 Chaos 新建内部子集群时继承慢动作期间临时关闭的 GravityEnabled=false
+				ClusterParent->SetGravityEnabled(ParentTimeState.bWasGravityEnabled);
+				ClusterParent->SetLinearEtherDrag(ParentTimeState.SavedLinearDrag);
+				ClusterParent->SetAngularEtherDrag(ParentTimeState.SavedAngularDrag);
+				ClusterParent->SetSleepThresholdMultiplier(ParentTimeState.SavedSleepThresholdMultiplier);
+			}
 			Proxy->CreateChildrenGeometry_Internal();
 
 			TSet<Chaos::FPBDRigidParticleHandle*> ActivatedHandles =
@@ -415,6 +429,10 @@ namespace
 				if (Clustered->IsDynamic())
 				{
 					ApplyDynamicClusterPhysicsLimits_Internal(Clustered, PhysicsLimits);
+					if (bParentWasTimeDilated)
+					{
+						Clustered->SetGravityEnabled(ParentTimeState.bWasGravityEnabled);
+					}
 					if (PhysicsLimits.bDetachedDebrisStaticSurfaceOnly)
 					{
 						ApplyStaticSurfaceOnlyFilterToParticle_Internal(Clustered, ChildrenMap, Evolution);
@@ -429,14 +447,16 @@ namespace
 					const FVector SlideVelocity = SafeForward * ShearSlideSpeed + SafeNormal * (SideSign * SeparationSpeed);
 					const FVector TumbleAngularVel = TumbleAxis * (SideSign * TumbleSpeedRad);
 
-					FVector NewLinearVel = FVector(Clustered->GetV()) + SlideVelocity;
+					const FVector BaseLinearVel = bParentWasTimeDilated ? FVector(ParentTimeState.RealLinearVelocity) : FVector(Clustered->GetV());
+					FVector NewLinearVel = BaseLinearVel + SlideVelocity;
 					const double MaxLinSpeed = static_cast<double>(PhysicsLimits.MaxLinearSpeed);
 					if (NewLinearVel.SizeSquared() > FMath::Square(MaxLinSpeed))
 					{
 						NewLinearVel = NewLinearVel.GetSafeNormal() * MaxLinSpeed;
 					}
 
-					FVector NewAngularVel = FVector(Clustered->GetW()) + TumbleAngularVel;
+					const FVector BaseAngularVel = bParentWasTimeDilated ? FVector(ParentTimeState.RealAngularVelocity) : FVector(Clustered->GetW());
+					FVector NewAngularVel = BaseAngularVel + TumbleAngularVel;
 					const double MaxAngSpeed = static_cast<double>(PhysicsLimits.MaxAngularSpeedRad);
 					if (NewAngularVel.SizeSquared() > FMath::Square(MaxAngSpeed))
 					{
@@ -445,6 +465,16 @@ namespace
 
 					Clustered->SetV(NewLinearVel);
 					Clustered->SetW(NewAngularVel);
+
+					if (TimeDilationRegistry.IsValid() && Clustered->UniqueIdx().IsValid())
+					{
+						TimeDilationRegistry->RegisterDetachedParticle_Internal(
+							Clustered->UniqueIdx().Idx,
+							NewLinearVel,
+							NewAngularVel,
+							CutServerTime,
+							/*bHasExplicitVelocity=*/true);
+					}
 
 					TSet<int32> ClusterSeenLeaves;
 					TArray<int32> ClusterLeaves;
@@ -497,11 +527,14 @@ void UChaosSlashDestructionSubsystem::Initialize(FSubsystemCollectionBase& Colle
 
 	PendingCutResults = MakeShared<TQueue<FPendingCutGameThreadResult, EQueueMode::Mpsc>, ESPMode::ThreadSafe>();
 	SlidePairRegistry = MakeShared<FChaosSlashSlidePairRegistry, ESPMode::ThreadSafe>();
+	DebrisTimeDilationRegistry = MakeShared<FChaosDebrisTimeDilationRegistry, ESPMode::ThreadSafe>();
+	SlidePairRegistry->TimeDilationRegistry = DebrisTimeDilationRegistry;
 }
 
 void UChaosSlashDestructionSubsystem::Deinitialize()
 {
 	StopSmallClusterCleanupTicker();
+	StopDebrisTimeDilationTicker();
 	PendingSmallClusterRemovals.Reset();
 	AutoRemovedSmallClusterCount = 0;
 
@@ -517,6 +550,21 @@ void UChaosSlashDestructionSubsystem::Deinitialize()
 	SlideContactModifier = nullptr;
 	RegisteredSlideSolver = nullptr;
 	SlidePairRegistry.Reset();
+
+	if (DebrisTimeDilationCallback != nullptr && RegisteredTimeDilationSolver != nullptr)
+	{
+		UWorld* World = GetWorld();
+		FPhysScene* PhysScene = (World != nullptr) ? World->GetPhysicsScene() : nullptr;
+		if (PhysScene != nullptr && PhysScene->GetSolver() == RegisteredTimeDilationSolver)
+		{
+			RegisteredTimeDilationSolver->UnregisterAndFreeSimCallbackObject_External(DebrisTimeDilationCallback);
+		}
+	}
+	DebrisTimeDilationCallback = nullptr;
+	RegisteredTimeDilationSolver = nullptr;
+	DebrisTimeDilationRegistry.Reset();
+	CurrentDebrisTimeDilationState = FChaosDebrisTimeDilationState();
+	LastSyncedNiagaraTimeScale = 1.0f;
 
 	for (TPair<TWeakObjectPtr<UNiagaraSystem>, FSecondaryDebrisComponentPool>& PoolEntry : PooledDebrisComponents)
 	{
@@ -902,6 +950,12 @@ void UChaosSlashDestructionSubsystem::ApplyReplicatedConnectionCutToComponent(
 	const TSharedPtr<FChaosSlashSlidePairRegistry, ESPMode::ThreadSafe> SlideRegistry = (Subsystem != nullptr)
 		? Subsystem->EnsureSlideContactModifier(Solver)
 		: nullptr;
+	const TSharedPtr<FChaosDebrisTimeDilationRegistry, ESPMode::ThreadSafe> TimeDilationReg = (Subsystem != nullptr)
+		? Subsystem->EnsureDebrisTimeDilationCallback(Solver)
+		: nullptr;
+	const double CutServerTime = (Subsystem != nullptr)
+		? Subsystem->GetAuthoritativeServerWorldTime()
+		: ((World != nullptr) ? World->GetTimeSeconds() : 0.0);
 	const Chaos::FReal SeamSlideAssistDuration = static_cast<Chaos::FReal>((Profile != nullptr) ? Profile->SeamSlideAssistDuration : 0.85f);
 	const Chaos::FReal SeamSupportNormalMinDot = static_cast<Chaos::FReal>((Profile != nullptr) ? Profile->SeamSupportNormalMinDot : 0.25f);
 	const FChaosDynamicClusterPhysicsLimits PhysicsLimits = FChaosDynamicClusterPhysicsLimits::FromProfile(Profile);
@@ -920,7 +974,7 @@ void UChaosSlashDestructionSubsystem::ApplyReplicatedConnectionCutToComponent(
 		}
 	}
 
-	Solver->EnqueueCommandImmediate([Proxy, Solver, SlideRegistry, WeakSubsystem, SharedResultQueue, WeakDestructibleActor, WeakGCComp,
+	Solver->EnqueueCommandImmediate([Proxy, Solver, SlideRegistry, TimeDilationReg, CutServerTime, WeakSubsystem, SharedResultQueue, WeakDestructibleActor, WeakGCComp,
 		TargetEdges = MoveTemp(TargetEdges), PlaneOrigin, PlaneNormal, CutForward, ShearSpeed, SeparationSpeed, TumbleSpeed,
 		PhysicsLimits, SeamSlideAssistDuration, SeamSupportNormalMinDot, SurfaceType]()
 	{
@@ -946,7 +1000,9 @@ void UChaosSlashDestructionSubsystem::ApplyReplicatedConnectionCutToComponent(
 			TumbleSpeed,
 			PhysicsLimits,
 			SlideRegistry,
+			TimeDilationReg,
 			Solver->GetSolverTime(),
+			CutServerTime,
 			SeamSlideAssistDuration,
 			SeamSupportNormalMinDot,
 			[Proxy, &TargetEdges, PlaneOrigin, PlaneNormal](
@@ -1389,6 +1445,8 @@ void UChaosSlashDestructionSubsystem::DispatchConnectionCutToTargets(
 		}
 
 		const TSharedPtr<FChaosSlashSlidePairRegistry, ESPMode::ThreadSafe> SlideRegistry = EnsureSlideContactModifier(Solver);
+		const TSharedPtr<FChaosDebrisTimeDilationRegistry, ESPMode::ThreadSafe> TimeDilationReg = EnsureDebrisTimeDilationCallback(Solver);
+		const double CutServerTime = GetAuthoritativeServerWorldTime();
 		EPhysicalSurface SurfaceType = SurfaceType_Default;
 		if (const UGeometryCollection* RestCollection = GCComp->GetRestCollection())
 		{
@@ -1400,7 +1458,7 @@ void UChaosSlashDestructionSubsystem::DispatchConnectionCutToTargets(
 		const float HalfWidthCm = static_cast<float>(BoxHalfExtents.Y);
 		const float HalfDepthCm = static_cast<float>(BoxHalfExtents.X);
 
-		Solver->EnqueueCommandImmediate([Proxy, Solver, SlideRegistry, WeakSubsystem, SharedResultQueue, WeakDestructibleActor, WeakGCComp,
+		Solver->EnqueueCommandImmediate([Proxy, Solver, SlideRegistry, TimeDilationReg, CutServerTime, WeakSubsystem, SharedResultQueue, WeakDestructibleActor, WeakGCComp,
 			SlashInvTM, BoxHalfExtents, SlashLocalBox, EdgePaddingCm,
 			PlaneOrigin, PlaneNormal, CutForward, HalfWidthCm, HalfDepthCm, SurfaceType,
 			EffectiveShearSpeed, EffectiveSeparationSpeed, EffectiveTumbleSpeed,
@@ -1430,7 +1488,9 @@ void UChaosSlashDestructionSubsystem::DispatchConnectionCutToTargets(
 				EffectiveTumbleSpeed,
 				PhysicsLimits,
 				SlideRegistry,
+				TimeDilationReg,
 				Solver->GetSolverTime(),
+				CutServerTime,
 				SeamSlideAssistDuration,
 				SeamSupportNormalMinDot,
 				[Proxy, &SlashInvTM, &BoxHalfExtents, EdgePaddingCm, PlaneOrigin, PlaneNormal](
@@ -1618,8 +1678,17 @@ void UChaosSlashDestructionSubsystem::DispatchConnectionCutToTargets(
 						SlideRegistry->RegisterTrackedDynamicParticle_Internal(Particle->UniqueIdx().Idx);
 					}
 					const double SideSign = (FVector::DotProduct(WorldPos - PlaneOrigin, PlaneNormal) >= 0.0) ? 1.0 : -1.0;
-					FVector NewVel = FVector(Particle->GetV()) + CutForward * EffectiveShearSpeed + PlaneNormal * (SideSign * EffectiveSeparationSpeed);
+					const FVector DeltaVel = CutForward * EffectiveShearSpeed + PlaneNormal * (SideSign * EffectiveSeparationSpeed);
 					const double MaxSpeed = static_cast<double>(PhysicsLimits.MaxLinearSpeed);
+					if (TimeDilationReg.IsValid() && Particle->UniqueIdx().IsValid())
+					{
+						TimeDilationReg->ApplyImpulseToParticle_Internal(
+							Particle->UniqueIdx().Idx,
+							DeltaVel,
+							MaxSpeed,
+							CutServerTime);
+					}
+					FVector NewVel = FVector(Particle->GetV()) + DeltaVel;
 					if (NewVel.SizeSquared() > FMath::Square(MaxSpeed))
 					{
 						NewVel = NewVel.GetSafeNormal() * MaxSpeed;

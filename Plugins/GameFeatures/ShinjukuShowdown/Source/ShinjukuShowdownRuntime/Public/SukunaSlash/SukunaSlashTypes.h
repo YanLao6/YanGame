@@ -272,4 +272,66 @@ struct TStructOpsTypeTraits<FChaosConnectionCutLog> : public TStructOpsTypeTrait
 	};
 };
 
+/** 联机同步的 Chaos 破坏碎块时间暂停/慢动作状态载荷。 */
+USTRUCT(BlueprintType)
+struct FChaosDebrisTimeDilationState
+{
+	GENERATED_BODY()
+
+	/** 单调递增的场次序号，用于区分新开与提前解除事件。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	int32 FieldId = 0;
+
+	/** 当前时间暂停/慢动作场是否处于激活状态。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	bool bActive = false;
+
+	/** 碎块目标时间倍率（0 表示彻底悬停静止，0.02~0.08 表示极度慢动作漂浮）。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	float TargetTimeScale = 0.03f;
+
+	/** 服务端权威开启时间戳（AGameStateBase::GetServerWorldTimeSeconds）。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	double ServerStartTime = 0.0;
+
+	/** 服务端权威自动结束时间戳；<= 0 表示不自动过期直至手动解除。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	double ServerEndTime = 0.0;
+
+	/** 新切出的碎块在进入慢动作前以正常流速滑出切缝的缓冲时长（秒）。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	float PostCutDelaySeconds = 0.10f;
+
+	/** 由正常流速过渡到 TargetTimeScale 的缓入时长（秒）。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	float EaseInDuration = 0.15f;
+
+	/** 到期或提前解除时恢复到正常流速的缓出时长（秒）；0 表示瞬间恢复满重力下落。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	float EaseOutDuration = 0.0f;
+
+	/** 局部球形作用中心；当 RadiusCm <= 0 时忽略中心并对全图碎块生效。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	FVector_NetQuantize10 Origin = FVector::ZeroVector;
+
+	/** 局部球形作用半径（cm）；<= 0 表示全图所有动态破坏碎块均受影响。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	float RadiusCm = 0.0f;
+
+	/** 判断给定世界坐标是否落入本慢动作场的影响范围内。 */
+	UE_API bool AffectsWorldLocation(const FVector& WorldLocation) const;
+
+	/**
+	 * 在给定的服务器同步时刻求值某碎块的等效时间倍率 [0, 1]。
+	 *
+	 * @param CurrentServerTime 当前服务器同步时间（秒）
+	 * @param ParticleSpawnServerTime 该碎块产生时的服务器时间（早于场开启时间则立即受场控制）
+	 * @return 等效时间缩放倍率，1.0 表示完全正常速度
+	 */
+	UE_API float EvaluateEffectiveScaleAtTime(double CurrentServerTime, double ParticleSpawnServerTime = -1.0) const;
+
+	/** 判断给定服务器时刻该场是否仍在产生慢动作效果（含缓出窗口）。 */
+	UE_API bool IsEffectivelyActiveAtTime(double CurrentServerTime) const;
+};
+
 #undef UE_API

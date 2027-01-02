@@ -11,11 +11,13 @@
 #define UE_API SHINJUKUSHOWDOWNRUNTIME_API
 
 class AChaosDestructibleActor;
+class FChaosDebrisTimeDilationCallback;
 class FChaosSlashSlideContactModifier;
 class UChaosDestructionProfile;
 class UGeometryCollectionComponent;
 class UNiagaraComponent;
 class UNiagaraSystem;
+struct FChaosDebrisTimeDilationRegistry;
 struct FChaosSlashSlidePairRegistry;
 
 namespace Chaos
@@ -228,6 +230,59 @@ public:
 	/** 解析当前世界生效的 UChaosDestructionProfile。 */
 	UE_API const UChaosDestructionProfile* ResolveEffectiveProfile(const UChaosDestructionProfile* ProfileOverride = nullptr) const;
 
+	/**
+	 * 权威端开启碎块局部时间暂停/慢动作场，并经 ASlashScarManager 同步至全图客户端。
+	 *
+	 * @param Origin 施法者世界位置（仅在配置了局部球形半径 > 0 时作为作用中心）
+	 * @param ProfileOverride 可选破坏配置覆写
+	 * @return true 表示成功开启慢动作场
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Yan|SukunaSlash|TimeDilation")
+	UE_API bool ActivateDebrisTimeDilation(
+		const FVector& Origin = FVector::ZeroVector,
+		const UChaosDestructionProfile* ProfileOverride = nullptr);
+
+	/**
+	 * 权威端提前解除碎块时间暂停/慢动作场，使全图悬空碎块立即恢复速度与重力下落。
+	 *
+	 * @param ProfileOverride 可选破坏配置覆写
+	 * @return true 表示成功发出解除指令
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Yan|SukunaSlash|TimeDilation")
+	UE_API bool DeactivateDebrisTimeDilation(const UChaosDestructionProfile* ProfileOverride = nullptr);
+
+	/**
+	 * 权威端切换碎块时间暂停/慢动作开关（未激活时开启，已激活时提前解除下落）。
+	 *
+	 * @param Origin 施法者世界位置
+	 * @param ProfileOverride 可选破坏配置覆写
+	 * @return true 表示切换后处于开启状态，false 表示切换后已恢复正常速度
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Yan|SukunaSlash|TimeDilation")
+	UE_API bool ToggleDebrisTimeDilation(
+		const FVector& Origin = FVector::ZeroVector,
+		const UChaosDestructionProfile* ProfileOverride = nullptr);
+
+	/** 由 ASlashScarManager 复制回调或权威端调用：将最新时间暂停状态应用到本机物理线程与 Niagara 碎屑池。 */
+	UE_API void ApplyReplicatedDebrisTimeDilationState(const FChaosDebrisTimeDilationState& NewState);
+
+	/** 返回当前时刻全局碎块的等效时间缩放倍率 [0, 1]（用于 Niagara 同步、小碎块清理与测试断言）。 */
+	UFUNCTION(BlueprintPure, Category = "Yan|SukunaSlash|TimeDilation")
+	UE_API float GetCurrentDebrisTimeScale() const;
+
+	/** 返回当前是否处于碎块时间暂停/慢动作生效状态。 */
+	UFUNCTION(BlueprintPure, Category = "Yan|SukunaSlash|TimeDilation")
+	UE_API bool IsDebrisTimeDilationActive() const;
+
+	/** 返回当前同步生效的碎块时间暂停状态快照。 */
+	const FChaosDebrisTimeDilationState& GetDebrisTimeDilationState() const
+	{
+		return CurrentDebrisTimeDilationState;
+	}
+
+	/** 推进碎块时间暂停的 GameThread 表现同步（Niagara 倍率更新与自动到期收尾，亦供测试确定性推进）。 */
+	UE_API void TickDebrisTimeDilation(float DeltaTime);
+
 private:
 	struct FDetachedDynamicClusterInfo
 	{
@@ -322,6 +377,20 @@ private:
 	// 在物理求解器上按需注册切面滑离接触修改回调，并返回可供物理线程安全访问的共享注册表
 	TSharedPtr<FChaosSlashSlidePairRegistry, ESPMode::ThreadSafe> EnsureSlideContactModifier(Chaos::FPBDRigidsSolver* Solver);
 
+	// 在物理求解器上按需注册碎块局部时间暂停回调，并返回可供物理线程安全访问的共享注册表
+	TSharedPtr<FChaosDebrisTimeDilationRegistry, ESPMode::ThreadSafe> EnsureDebrisTimeDilationCallback(Chaos::FPBDRigidsSolver* Solver);
+
+	// 获取当前世界的服务器权威同步时间（无 GameState 时回退 UWorld::GetTimeSeconds）
+	double GetAuthoritativeServerWorldTime() const;
+
+	// 将当前时间倍率同步至池化的所有活跃 GPU 二级碎屑 Niagara 组件
+	void SyncPooledDebrisTimeDilation(float TimeScale);
+
+	// 按需启停时间暂停 GameThread 同步 Ticker
+	void EnsureDebrisTimeDilationTickerActive();
+	void StopDebrisTimeDilationTicker();
+	bool HandleDebrisTimeDilationTick(float DeltaTime);
+
 	// 当特殊技能具备断楼权限时，解锁同栋摩天楼位于切口高度及以上的锚定框
 	void ReleaseSkyscraperUpperAnchorsIfAuthorized(
 		const FWorldBoundedSlash& WorldSlash,
@@ -340,6 +409,13 @@ private:
 	TSharedPtr<FChaosSlashSlidePairRegistry, ESPMode::ThreadSafe> SlidePairRegistry;
 	FChaosSlashSlideContactModifier* SlideContactModifier = nullptr;
 	Chaos::FPBDRigidsSolver* RegisteredSlideSolver = nullptr;
+	TSharedPtr<FChaosDebrisTimeDilationRegistry, ESPMode::ThreadSafe> DebrisTimeDilationRegistry;
+	FChaosDebrisTimeDilationCallback* DebrisTimeDilationCallback = nullptr;
+	Chaos::FPBDRigidsSolver* RegisteredTimeDilationSolver = nullptr;
+	FChaosDebrisTimeDilationState CurrentDebrisTimeDilationState;
+	FTSTicker::FDelegateHandle DebrisTimeDilationTickerHandle;
+	int32 NextDebrisTimeFieldId = 1;
+	float LastSyncedNiagaraTimeScale = 1.0f;
 	TMap<TWeakObjectPtr<UNiagaraSystem>, FSecondaryDebrisComponentPool> PooledDebrisComponents;
 	TWeakObjectPtr<UNiagaraComponent> LastDispatchedDebrisComponent;
 	TWeakObjectPtr<AActor> DebrisPoolHostActor;
