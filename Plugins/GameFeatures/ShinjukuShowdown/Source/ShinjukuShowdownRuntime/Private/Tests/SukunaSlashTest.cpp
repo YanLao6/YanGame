@@ -13,6 +13,8 @@
 #include "GeometryCollection/GeometryCollectionComponent.h"
 #include "GeometryCollection/GeometryCollectionObject.h"
 #include "Misc/ScopeExit.h"
+#include "NiagaraComponent.h"
+#include "NiagaraSystem.h"
 #include "Chaos/PBDRigidsEvolutionGBF.h"
 #include "PBDRigidsSolver.h"
 #include "Physics/Experimental/PhysScene_Chaos.h"
@@ -1096,11 +1098,57 @@ bool FSukunaSlashSecondaryDebrisAndGPUFieldTest::RunTest(const FString& Paramete
 
 	UChaosDestructionProfile* TestProfile = NewObject<UChaosDestructionProfile>(GetTransientPackage());
 	TestProfile->MaxSecondaryDebrisBurstsPerFrame = 3;
-	TestProfile->SeamDebrisCountPerMeter = 10.0f;
-	TestProfile->MinSeamDebrisCount = 12;
-	TestProfile->MaxSeamDebrisCount = 48;
+	TestProfile->SecondaryDebrisPoolSizePerSystem = 3;
+	TestProfile->SeamDebrisCountPerMeter = 42.0f;
+	TestProfile->MinSeamDebrisCount = 56;
+	TestProfile->MaxSeamDebrisCount = 180;
 
-	// 1. 校验同帧二级碎屑节流上限与参数自动换算
+	// 1. 校验实体断口交点包围盒收束算法：整把刀 600x900cm 时应精准收束至真实断边分布区
+	{
+		const TArray<FVector> CrossPoints = {
+			FVector(1020.0, -60.0, 300.0),
+			FVector(1080.0, 60.0, 300.0),
+			FVector(1050.0, 0.0, 300.0),
+		};
+		FVector SeamCenter = FVector::ZeroVector;
+		float SeamHalfWidth = 0.0f;
+		float SeamHalfDepth = 0.0f;
+		const bool bComputed = UChaosSlashDestructionSubsystem::ComputeSeveredSeamBounds(
+			FVector(1000.0, 0.0, 300.0),
+			FVector::UpVector,
+			FVector::ForwardVector,
+			CrossPoints,
+			600.0f,
+			450.0f,
+			SeamCenter,
+			SeamHalfWidth,
+			SeamHalfDepth);
+		TestTrue(TEXT("实体断口交点包围盒应成功收束"), bComputed);
+		TestTrue(TEXT("断口中心应位于交点均值 (1050, 0, 300)"), SeamCenter.Equals(FVector(1050.0, 0.0, 300.0), 1.0));
+		TestTrue(TEXT("收束后半宽应紧贴 60cm 实测半跨（约 74cm，远小于整刀 600cm）"), SeamHalfWidth > 60.0f && SeamHalfWidth < 100.0f);
+		TestTrue(TEXT("收束后半深应紧贴 30cm 实测半跨（约 44cm，远小于整刀 450cm）"), SeamHalfDepth > 30.0f && SeamHalfDepth < 70.0f);
+	}
+
+	// 2. 校验同帧二级碎屑节流上限、自动高密度换算与真实 Niagara 环形多实例池防覆写
+	FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
+	FARFilter NiagaraFilter;
+	NiagaraFilter.ClassPaths.Add(UNiagaraSystem::StaticClass()->GetClassPathName());
+	NiagaraFilter.PackagePaths.Add(FName(TEXT("/ShinjukuShowdown")));
+	NiagaraFilter.bRecursivePaths = true;
+	TArray<FAssetData> NiagaraAssets;
+	AssetRegistryModule.Get().GetAssets(NiagaraFilter, NiagaraAssets);
+	UNiagaraSystem* DebrisSystem = nullptr;
+	for (const FAssetData& Data : NiagaraAssets)
+	{
+		if (Data.AssetName.ToString().Contains(TEXT("NS_ChaosSecondaryDebris_GPU")))
+		{
+			DebrisSystem = Cast<UNiagaraSystem>(Data.GetAsset());
+			break;
+		}
+	}
+	TestProfile->DefaultSecondaryDebrisSystem = DebrisSystem;
+
+	TArray<UNiagaraComponent*> UsedComponents;
 	int32 AcceptedCount = 0;
 	for (int32 BurstIdx = 0; BurstIdx < 5; ++BurstIdx)
 	{
@@ -1116,6 +1164,7 @@ bool FSukunaSlashSecondaryDebrisAndGPUFieldTest::RunTest(const FString& Paramete
 		if (Subsystem->SubmitSecondaryDebrisBurst(Burst, TestProfile))
 		{
 			++AcceptedCount;
+			UsedComponents.Add(Subsystem->GetLastDispatchedDebrisComponent());
 		}
 	}
 
@@ -1125,7 +1174,34 @@ bool FSukunaSlashSecondaryDebrisAndGPUFieldTest::RunTest(const FString& Paramete
 		Subsystem->GetLastDispatchedSecondaryDebrisBurst().BurstCount >= TestProfile->MinSeamDebrisCount
 		&& Subsystem->GetLastDispatchedSecondaryDebrisBurst().BurstCount <= TestProfile->MaxSeamDebrisCount);
 
-	// 2. 校验瞬态 GPU PhysicsField 提交至 UWorld::PhysicsField（供 Niagara GPU 采样）
+	if (DebrisSystem != nullptr)
+	{
+		TestEqual(TEXT("同帧连续 3 次激发应从环形池分配 3 个独立组件实例，绝不覆盖重置上一发正在飞的粒子"),
+			Subsystem->GetPooledSecondaryDebrisComponentCount(), 3);
+		TestTrue(TEXT("连续 3 次爆发拿到的 UNiagaraComponent 必须互不相同"),
+			UsedComponents.Num() == 3
+			&& UsedComponents[0] != nullptr
+			&& UsedComponents[0] != UsedComponents[1]
+			&& UsedComponents[1] != UsedComponents[2]
+			&& UsedComponents[0] != UsedComponents[2]);
+
+		// 模拟跨帧再连续触发 2 次，验证环形池严格受 SecondaryDebrisPoolSizePerSystem=3 上限约束循环复用
+		TestProfile->MaxSecondaryDebrisBurstsPerFrame = 8;
+		for (int32 ExtraIdx = 0; ExtraIdx < 2; ++ExtraIdx)
+		{
+			FChaosSecondaryDebrisBurst ExtraBurst;
+			ExtraBurst.Origin = FVector(500.0 + 100.0 * ExtraIdx, 0.0, 150.0);
+			ExtraBurst.PlaneNormal = FVector::UpVector;
+			ExtraBurst.ShearForward = FVector::ForwardVector;
+			ExtraBurst.HalfWidthCm = 120.0f;
+			ExtraBurst.HalfDepthCm = 100.0f;
+			TestTrue(TEXT("扩容后继续派发应成功轮转复用环形池实例"), Subsystem->SubmitSecondaryDebrisBurst(ExtraBurst, TestProfile));
+		}
+		TestEqual(TEXT("环形池实例总数不得超过 SecondaryDebrisPoolSizePerSystem=3"),
+			Subsystem->GetPooledSecondaryDebrisComponentCount(), 3);
+	}
+
+	// 3. 校验瞬态 GPU PhysicsField 提交至 UWorld::PhysicsField（供 Niagara GPU 采样）
 	const int32 ExistingGPUCmds = (World->PhysicsField != nullptr)
 		? World->PhysicsField->TransientCommands[static_cast<uint8>(EFieldCommandBuffer::GPUFieldBuffer)].Num()
 		: 0;
@@ -1328,6 +1404,10 @@ bool FSukunaSlashDistanceFieldProxySyncTest::RunTest(const FString& Parameters)
 		ActiveAfterCut > 0);
 	TestTrue(TEXT("横斩切开瞬间应同步派发至少 1 次 GPU 二级碎屑爆发"),
 		Subsystem->GetDispatchedSecondaryDebrisBurstCount() >= 1);
+	TestTrue(TEXT("真实切割派发的二级碎屑半宽应收束到柱体真实断口（远小于整刀 500cm 空气窗口）"),
+		Subsystem->GetLastDispatchedSecondaryDebrisBurst().HalfWidthCm < 250.0f);
+	TestTrue(TEXT("真实切割派发的二级碎屑数量应满足高密度下限"),
+		Subsystem->GetLastDispatchedSecondaryDebrisBurst().BurstCount >= TestProfile->MinSeamDebrisCount);
 	TestTrue(TEXT("横斩切开瞬间应同步注入至少 1 次世界 GPU PhysicsField 速度场"),
 		Subsystem->GetDispatchedGPUPhysicsFieldCount() >= 1);
 

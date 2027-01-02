@@ -65,9 +65,9 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Yan|SukunaSlash|ConnectionCut", meta = (ClampMin = "0.0", ClampMax = "5.0"))
 	float SplitBlockShearMultiplier = 1.0f;
 
-	/** 断连分裂出的完整动态集群附加的倾倒翻滚角速度（rad/s）。 */
+	/** 断连分裂出的完整动态集群附加的倾倒翻滚角速度（rad/s）；低数值保留利刃平直切口错位滑落感。 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Yan|SukunaSlash|ConnectionCut", meta = (ClampMin = "0.0", ClampMax = "10.0"))
-	float SplitBlockTumbleSpeedRad = 1.2f;
+	float SplitBlockTumbleSpeedRad = 0.2f;
 
 	/** 切开瞬间在刚分裂出的兄弟集群对之间启用切面滑离接触辅助的时长（秒）；0 表示关闭辅助。 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Yan|SukunaSlash|ConnectionCut", meta = (ForceUnits = s, ClampMin = "0.0", ClampMax = "5.0"))
@@ -111,19 +111,23 @@ public:
 
 	/** 单帧允许触发的最大二级碎屑爆发次数，防止连斩或大楼坍塌时挤占单帧提交预算。 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Yan|SukunaSlash|SecondaryDebris", meta = (ClampMin = "1", ClampMax = "64"))
-	int32 MaxSecondaryDebrisBurstsPerFrame = 8;
+	int32 MaxSecondaryDebrisBurstsPerFrame = 16;
 
-	/** 切缝每米长度默认生成的二级碎块基数。 */
+	/** 每种二级碎屑 Niagara 系统允许并行的环形池组件上限，避免连斩或多目标斩击重置正在飞散的碎屑。 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Yan|SukunaSlash|SecondaryDebris", meta = (ClampMin = "1", ClampMax = "32"))
+	int32 SecondaryDebrisPoolSizePerSystem = 8;
+
+	/** 切缝每米跨度默认生成的二级实体碎块基数（伴随高速细屑子发射器放大总粒数）。 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Yan|SukunaSlash|SecondaryDebris", meta = (ClampMin = "1.0", ClampMax = "200.0"))
-	float SeamDebrisCountPerMeter = 16.0f;
+	float SeamDebrisCountPerMeter = 28.0f;
 
-	/** 单次切缝爆发的最小二级碎块数。 */
+	/** 单次切缝爆发的最小二级实体碎块数。 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Yan|SukunaSlash|SecondaryDebris", meta = (ClampMin = "1", ClampMax = "256"))
-	int32 MinSeamDebrisCount = 12;
+	int32 MinSeamDebrisCount = 36;
 
-	/** 单次切缝爆发的最大二级碎块数。 */
+	/** 单次切缝爆发的最大二级实体碎块数。 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Yan|SukunaSlash|SecondaryDebris", meta = (ClampMin = "1", ClampMax = "512"))
-	int32 MaxSeamDebrisCount = 64;
+	int32 MaxSeamDebrisCount = 110;
 
 	/** 超过该距离的二级碎屑爆发将自动跳过以节省远景 GPU 开销（cm）。 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Yan|SukunaSlash|SecondaryDebris", meta = (ForceUnits = cm, ClampMin = "500.0"))
@@ -152,6 +156,66 @@ public:
 	/** 生成距离场代理实例时保留一级碎块所需的最小包围盒最大边长（cm），过滤过小碎粒减少距离场噪点。 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Yan|SukunaSlash|DistanceField", meta = (ForceUnits = cm, ClampMin = "1.0", ClampMax = "200.0"))
 	float MinChunkExtentCmForProxy = 20.0f;
+
+	/** 脱离的自由残骸是否仅与静态场景表面（WorldStatic）碰撞，屏蔽与角色及其他碎块/可破坏物的硬碰撞阻塞（保留 Visibility 射线补刀）；未破坏宏观建筑与锚定底座始终保留完整碰撞。 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Yan|SukunaSlash|DebrisCollision")
+	bool bDetachedDebrisStaticSurfaceOnly = true;
+
+	/** 脱离的动态切割碎块集（含单块）的一级碎块数 <= 该阈值时立即进入短延时平滑消失流程；0 表示关闭按块数区分。 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Yan|SukunaSlash|Cleanup", meta = (ClampMin = "0", ClampMax = "128"))
+	int32 SmallClusterAutoRemoveMaxChunks = 10;
+
+	/** 小碎块集脱离后保留在场景中的演出时长（秒），超过该时长后开始平滑缩小淡出。 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Yan|SukunaSlash|Cleanup", meta = (ForceUnits = s, ClampMin = "0.0", ClampMax = "30.0"))
+	float SmallClusterAutoRemoveDelaySeconds = 1.5f;
+
+	/** 自由残骸平滑缩小淡出直至彻底禁用物理的过渡时长（秒）。 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Yan|SukunaSlash|Cleanup", meta = (ForceUnits = s, ClampMin = "0.05", ClampMax = "10.0"))
+	float SmallClusterFadeOutDurationSeconds = 0.8f;
+
+	/** 是否在大块自由残骸落到静态场景表面进入稳态后自动快速平滑缩小消失并禁用物理。 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Yan|SukunaSlash|Cleanup")
+	bool bAutoRemoveSettledLargeDebris = true;
+
+	/** 大块自由残骸落到静态场景表面进入低速/休眠稳态后保留的演出时长（秒），超过后立刻平滑消失。 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Yan|SukunaSlash|Cleanup", meta = (ForceUnits = s, ClampMin = "0.0", ClampMax = "30.0"))
+	float DetachedDebrisSettledRemoveDelaySeconds = 1.8f;
+
+	/** 自由残骸的最长存活兜底时长（秒），即使在斜坡持续滚动也会在到期后平滑消失。 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Yan|SukunaSlash|Cleanup", meta = (ForceUnits = s, ClampMin = "0.5", ClampMax = "60.0"))
+	float DetachedDebrisMaxLifetimeSeconds = 6.0f;
+
+	/** 判定自由残骸已在静态场景表面停稳的最大线速度阈值（cm/s）。 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Yan|SukunaSlash|Cleanup", meta = (ForceUnits = "cm/s", ClampMin = "1.0", ClampMax = "300.0"))
+	float DetachedDebrisSettledSpeedThresholdCm = 45.0f;
+
+	/** 动态切割集群的初始/深穿透解穿最大推开速度上限（cm/s），防止 Voronoi 凸齿深嵌瞬间弹飞。 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Yan|SukunaSlash|PhysicsGuard", meta = (ForceUnits = "cm/s", ClampMin = "10.0", ClampMax = "1000.0"))
+	float MaxClusterDepenetrationVelocity = 90.0f;
+
+	/** 动态切割集群允许的最大线速度上限（cm/s），覆盖正常坠落与滑移并封顶异常碰撞飞天。 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Yan|SukunaSlash|PhysicsGuard", meta = (ForceUnits = "cm/s", ClampMin = "100.0", ClampMax = "5000.0"))
+	float MaxDynamicClusterLinearSpeed = 1050.0f;
+
+	/** 动态切割集群允许的最大角速度上限（rad/s），防止互撞后高速狂转飞出。 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Yan|SukunaSlash|PhysicsGuard", meta = (ForceUnits = "rad/s", ClampMin = "0.5", ClampMax = "30.0"))
+	float MaxDynamicClusterAngularSpeedRad = 4.5f;
+
+	/** 动态切割集群的线性空气阻尼，赋予大碎块沉重稳健的坠落质感。 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Yan|SukunaSlash|PhysicsGuard", meta = (ClampMin = "0.0", ClampMax = "5.0"))
+	float DynamicClusterLinearDrag = 0.25f;
+
+	/** 动态切割集群的角空气阻尼，加速收敛互撞后的倾倒旋转。 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Yan|SukunaSlash|PhysicsGuard", meta = (ClampMin = "0.0", ClampMax = "10.0"))
+	float DynamicClusterAngularDrag = 0.65f;
+
+	/** 动态切割集群的入睡速度阈值倍率（>1 加速落地稳态大块入睡，大幅减轻多刀后的 CPU 碰撞求解开销）。 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Yan|SukunaSlash|PhysicsGuard", meta = (ClampMin = "0.5", ClampMax = "10.0"))
+	float DynamicClusterSleepThresholdMultiplier = 2.5f;
+
+	/** 任意两块动态切割大块互撞时，单物理步允许的最大穿透纠偏位移（cm），彻底消除凸齿挤压弹射飞天。 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Yan|SukunaSlash|PhysicsGuard", meta = (ForceUnits = cm, ClampMin = "0.2", ClampMax = "20.0"))
+	float MaxClusterPairDepenetrationStepCm = 1.2f;
 
 	/** 根据蓄力进度 [0, 1] 插值计算本次斩击的外部断裂应力。 */
 	UE_API float EvaluateExternalStrain(float ChargeAlpha) const;

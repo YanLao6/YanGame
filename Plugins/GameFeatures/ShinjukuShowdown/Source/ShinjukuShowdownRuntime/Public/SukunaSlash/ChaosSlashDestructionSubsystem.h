@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Containers/Queue.h"
+#include "Containers/Ticker.h"
 #include "CoreMinimal.h"
 #include "Subsystems/WorldSubsystem.h"
 #include "SukunaSlash/SukunaSlashTypes.h"
@@ -102,6 +103,21 @@ public:
 		TSet<uint32>& OutFinalCutEdges);
 
 	/**
+	 * 依据实际切断连接边与切面的世界交点集合，在切面正交基（CutForward, Lateral, PlaneNormal）下收束出实体真实切缝中心与半宽/半深，
+	 * 避免二级碎屑按整把刀的理论最大窗口稀疏撒入空气。
+	 */
+	static UE_API bool ComputeSeveredSeamBounds(
+		const FVector& PlaneOrigin,
+		const FVector& PlaneNormal,
+		const FVector& CutForward,
+		TConstArrayView<FVector> SeamCrossPoints,
+		float MaxHalfWidthCm,
+		float MaxHalfDepthCm,
+		FVector& OutSeamCenter,
+		float& OutHalfWidthCm,
+		float& OutHalfDepthCm);
+
+	/**
 	 * 在客户端或自动化测试中，依据服务端同步的精确断边记录在物理线程确定性复现相同断连与内部集群分裂。
 	 *
 	 * @param GCComp 目标 GeometryCollection 组件
@@ -126,8 +142,11 @@ public:
 		const TArray<FChaosSlashDirectHit>& DirectHits,
 		const UChaosDestructionProfile* ProfileOverride = nullptr);
 
-	/** 立即在 GameThread 消费所有来自物理线程的断连结果（写入复制日志、二级碎屑、距离场同步及未切穿表面斩痕），供异步回调与自动化测试同步调用。 */
+	/** 立即在 GameThread 消费所有来自物理线程的断连结果（写入复制日志、二级碎屑、距离场同步、小碎块自动清理注册及未切穿表面斩痕）。 */
 	UE_API void FlushPendingCutResults();
+
+	/** 推进待自动清理小碎块集的延迟倒计时、原生 Decay 平滑缩小与最终物理禁用（由按需 Ticker 自动驱动，也供自动化测试确定性推进）。 */
+	UE_API void TickSmallClusterRemovals(float DeltaTime);
 
 	/**
 	 * 提交一次 GPU 二级碎屑爆发请求：按距离与同帧预算节流后，通过池化 UNiagaraComponent 触发 GPU 粒子爆发。
@@ -176,10 +195,13 @@ public:
 		return DispatchedGPUPhysicsFieldCount;
 	}
 
-	/** 返回当前池化的常驻二级碎屑 Niagara 组件数量。 */
-	int32 GetPooledSecondaryDebrisComponentCount() const
+	/** 返回当前池化的常驻二级碎屑 Niagara 组件实例总数。 */
+	UE_API int32 GetPooledSecondaryDebrisComponentCount() const;
+
+	/** 返回最近一次成功触发二级碎屑使用的 Niagara 组件实例（供测试验证环形池轮转复用）。 */
+	UNiagaraComponent* GetLastDispatchedDebrisComponent() const
 	{
-		return PooledDebrisComponents.Num();
+		return LastDispatchedDebrisComponent.Get();
 	}
 
 	/** 返回最近一次成功派发的二级碎屑爆发载荷（供测试断言校验）。 */
@@ -188,24 +210,71 @@ public:
 		return LastDispatchedSecondaryDebrisBurst;
 	}
 
+	/** 返回当前等待自动平滑消失的小碎块集队列数量（供诊断与测试校验）。 */
+	UE_API int32 GetPendingSmallClusterRemovalCount() const;
+
+	/** 返回当前等待自动平滑消失的全部自由残骸（含落地大块与小碎块）队列数量（供诊断与测试校验）。 */
+	UE_API int32 GetPendingDetachedDebrisRemovalCount() const;
+
+	/** 返回累计已自动平滑消失并禁用物理的自由残骸集群总数（供诊断与测试校验）。 */
+	int32 GetAutoRemovedSmallClusterCount() const
+	{
+		return AutoRemovedSmallClusterCount;
+	}
+
+	/** 计算脱离自由残骸专用的“仅静态场景表面 + 保留射线查询”碰撞阻挡通道掩码（供双端过滤与测试校验）。 */
+	static UE_API uint64 GetDetachedDebrisStaticOnlyBlockChannelMask();
+
 	/** 解析当前世界生效的 UChaosDestructionProfile。 */
 	UE_API const UChaosDestructionProfile* ResolveEffectiveProfile(const UChaosDestructionProfile* ProfileOverride = nullptr) const;
 
 private:
+	struct FDetachedDynamicClusterInfo
+	{
+		TArray<int32> LeafTransformIndices;
+	};
+
+	struct FPendingSmallClusterRemoval
+	{
+		TWeakObjectPtr<UGeometryCollectionComponent> TargetGCComp;
+		TArray<int32> LeafTransformIndices;
+		FVector LastTrackedPosition = FVector::ZeroVector;
+		FQuat LastTrackedRotation = FQuat::Identity;
+		float ElapsedSeconds = 0.0f;
+		float PoseSampleElapsedSeconds = 0.0f;
+		float SettledElapsedSeconds = 0.0f;
+		float FadeElapsedSeconds = 0.0f;
+		float DelaySeconds = 1.5f;
+		float MaxLifetimeSeconds = 6.0f;
+		float FadeDurationSeconds = 0.8f;
+		float SettledSpeedThresholdCm = 45.0f;
+		int32 MaxAllowedChunks = 10;
+		bool bRequiresSettledState = false;
+		bool bAutoRemove = true;
+		bool bIsFadingOut = false;
+		bool bPendingGTStaticOnlyFilter = false;
+		bool bHasTrackedPose = false;
+		bool bLastSampleSettled = false;
+	};
+
 	struct FPendingCutGameThreadResult
 	{
 		TWeakObjectPtr<AChaosDestructibleActor> TargetActor;
+		TWeakObjectPtr<UGeometryCollectionComponent> TargetGCComp;
 		TArray<uint32> SeveredEdgePairs;
 		TArray<int32> DetachedTransformIndices;
+		TArray<FDetachedDynamicClusterInfo> DetachedDynamicClusters;
 		FVector PlaneOrigin = FVector::ZeroVector;
 		FVector PlaneNormal = FVector::UpVector;
 		FVector CutForward = FVector::ForwardVector;
+		FVector SeamCenter = FVector::ZeroVector;
 		float HalfWidthCm = 150.0f;
 		float HalfDepthCm = 150.0f;
 		float ShearSlideSpeed = 0.0f;
 		float SeparationSpeed = 0.0f;
 		float TumbleSpeedRad = 0.0f;
 		TEnumAsByte<EPhysicalSurface> SurfaceType = SurfaceType_Default;
+		bool bHasPreciseSeamBounds = false;
 		bool bFromReplicatedReplay = false;
 		bool bDidSplitAnyCluster = false;
 		bool bHasSurfaceScar = false;
@@ -216,8 +285,36 @@ private:
 		float ScarWidthCm = 46.0f;
 	};
 
-	// 获取或创建按 UNiagaraSystem 复用的常驻池化 UNiagaraComponent
-	UNiagaraComponent* AcquirePooledDebrisComponent(UNiagaraSystem* DebrisSystem);
+	struct FSecondaryDebrisComponentPool
+	{
+		TArray<TWeakObjectPtr<UNiagaraComponent>> Components;
+		int32 NextCursor = 0;
+	};
+
+	// 为脱离的动态自由残骸同步 GameThread 静面碰撞过滤并登记自动清理任务，按需启动清理 Ticker
+	void RegisterSmallClustersForAutoRemoval(
+		UGeometryCollectionComponent* GCComp,
+		const TArray<FDetachedDynamicClusterInfo>& DetachedClusters,
+		const UChaosDestructionProfile* Profile);
+
+	// 在 GameThread 将指定脱离叶碎块的 GTParticle 形状过滤切换为“仅静态场景表面 + 保留 Visibility 射线”（返回是否全部叶形状已就绪并生效）
+	static bool ApplyStaticSurfaceOnlyFilterToGTLeaves(
+		UGeometryCollectionComponent* GCComp,
+		TConstArrayView<int32> LeafTransformIndices);
+
+	// 在物理线程彻底禁用指定小碎块集及其内部集群父节点，释放 Chaos 碰撞与模拟算力
+	void DisableRemovedSmallClusterOnPhysicsThread(
+		UGeometryCollectionComponent* GCComp,
+		TArray<int32> LeafTransformIndices,
+		int32 MaxAllowedChunks);
+
+	// 按需启停小碎块清理 Ticker（无待清理条目时保持零开销）
+	void EnsureSmallClusterCleanupTickerActive();
+	void StopSmallClusterCleanupTicker();
+	bool HandleSmallClusterCleanupTick(float DeltaTime);
+
+	// 获取或创建按 UNiagaraSystem 复用的环形对象池 UNiagaraComponent
+	UNiagaraComponent* AcquirePooledDebrisComponent(UNiagaraSystem* DebrisSystem, int32 MaxPoolSize);
 
 	// 校验爆发位置是否在任一本地玩家视点有效距离范围内（无玩家控制器的无头测试环境默认放行）
 	bool IsWithinSecondaryDebrisDistance(const FVector& WorldLocation, float MaxDistanceCm) const;
@@ -243,8 +340,11 @@ private:
 	TSharedPtr<FChaosSlashSlidePairRegistry, ESPMode::ThreadSafe> SlidePairRegistry;
 	FChaosSlashSlideContactModifier* SlideContactModifier = nullptr;
 	Chaos::FPBDRigidsSolver* RegisteredSlideSolver = nullptr;
-	TMap<TWeakObjectPtr<UNiagaraSystem>, TWeakObjectPtr<UNiagaraComponent>> PooledDebrisComponents;
+	TMap<TWeakObjectPtr<UNiagaraSystem>, FSecondaryDebrisComponentPool> PooledDebrisComponents;
+	TWeakObjectPtr<UNiagaraComponent> LastDispatchedDebrisComponent;
 	TWeakObjectPtr<AActor> DebrisPoolHostActor;
+	TArray<FPendingSmallClusterRemoval> PendingSmallClusterRemovals;
+	FTSTicker::FDelegateHandle SmallClusterCleanupTickerHandle;
 	FTransform LastDispatchedBoxTransform = FTransform::Identity;
 	FChaosSecondaryDebrisBurst LastDispatchedSecondaryDebrisBurst;
 	uint64 LastDebrisBurstFrameCounter = 0;
@@ -252,6 +352,7 @@ private:
 	int32 DispatchedSlashFieldCount = 0;
 	int32 DispatchedSecondaryDebrisBurstCount = 0;
 	int32 DispatchedGPUPhysicsFieldCount = 0;
+	int32 AutoRemovedSmallClusterCount = 0;
 };
 
 #undef UE_API

@@ -1,29 +1,24 @@
 #include "SukunaSlash/ChaosSlashDestructionSubsystem.h"
 
 #include "Async/Async.h"
-#include "Chaos/ContactModification.h"
+#include "Chaos/CollisionFilterData.h"
 #include "Chaos/PBDRigidClustering.h"
 #include "Chaos/PBDRigidClusteringAlgo.h"
 #include "Chaos/PBDRigidsEvolutionGBF.h"
-#include "Chaos/SimCallbackObject.h"
 #include "DrawDebugHelpers.h"
+#include "Engine/EngineTypes.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
-#include "Field/FieldSystem.h"
-#include "Field/FieldSystemNodes.h"
-#include "Field/FieldSystemTypes.h"
-#include "GameFramework/PlayerController.h"
 #include "GeometryCollection/GeometryCollectionComponent.h"
 #include "GeometryCollection/GeometryCollectionObject.h"
 #include "NiagaraComponent.h"
-#include "NiagaraSystem.h"
 #include "PBDRigidsSolver.h"
 #include "PhysicalMaterials/PhysicalMaterial.h"
 #include "Physics/Experimental/PhysScene_Chaos.h"
-#include "PhysicsField/PhysicsFieldComponent.h"
 #include "PhysicsProxy/GeometryCollectionPhysicsProxy.h"
 #include "SukunaSlash/ChaosDestructibleActor.h"
 #include "SukunaSlash/ChaosDestructionProfile.h"
+#include "SukunaSlash/ChaosSlashSlideContactModifier.h"
 #include "SukunaSlash/SlashScarManager.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ChaosSlashDestructionSubsystem)
@@ -40,259 +35,136 @@ namespace ChaosSlashConsoleVariables
 		ECVF_Default);
 }
 
-/** 记录刚由同一斩击切开的兄弟集群对及其切面滑离辅助窗口参数（仅在物理线程读写）。 */
-struct FChaosSlashSlidePairEntry
-{
-	int32 LowUniqueIdx = INDEX_NONE;
-	int32 HighUniqueIdx = INDEX_NONE;
-	Chaos::FVec3 NormalLowToHigh = Chaos::FVec3(0.0, 0.0, 1.0);
-	Chaos::FReal StartSimTime = static_cast<Chaos::FReal>(0.0);
-	Chaos::FReal ExpireSimTime = static_cast<Chaos::FReal>(0.0);
-	Chaos::FReal SupportNormalMinDot = static_cast<Chaos::FReal>(0.25);
-};
-
-/** 物理线程共享切面滑离注册表：以 Chaos::FUniqueIdx 无序对建索引，避免持有原始粒子指针悬空。 */
-struct FChaosSlashSlidePairRegistry
-{
-	// 过期后额外保留一段时间以兼容物理回滚重模拟窗口
-	static constexpr Chaos::FReal RewindRetentionSeconds = static_cast<Chaos::FReal>(2.0);
-
-	TMap<uint64, FChaosSlashSlidePairEntry> ActivePairs;
-
-	static uint64 MakeParticlePairKey(const int32 IdxA, const int32 IdxB)
-	{
-		const uint32 Low = static_cast<uint32>(FMath::Min(IdxA, IdxB));
-		const uint32 High = static_cast<uint32>(FMath::Max(IdxA, IdxB));
-		return (static_cast<uint64>(Low) << 32) | static_cast<uint64>(High);
-	}
-
-	void RemoveEntriesForParticle_Internal(const int32 UniqueIdx)
-	{
-		if (UniqueIdx == INDEX_NONE || ActivePairs.IsEmpty())
-		{
-			return;
-		}
-
-		for (auto It = ActivePairs.CreateIterator(); It; ++It)
-		{
-			if (It.Value().LowUniqueIdx == UniqueIdx || It.Value().HighUniqueIdx == UniqueIdx)
-			{
-				It.RemoveCurrent();
-			}
-		}
-	}
-
-	void RegisterSplitSiblings_Internal(
-		const TArray<Chaos::FPBDRigidClusteredParticleHandle*>& TopLevelSiblings,
-		const int32 DisabledParentUniqueIdx,
-		const FVector& PlaneOrigin,
-		const FVector& SafeNormal,
-		const Chaos::FReal CurrentSimTime,
-		const Chaos::FReal AssistDuration,
-		const Chaos::FReal SupportNormalMinDot)
-	{
-		RemoveEntriesForParticle_Internal(DisabledParentUniqueIdx);
-
-		if (AssistDuration <= static_cast<Chaos::FReal>(0.0) || TopLevelSiblings.Num() < 2)
-		{
-			return;
-		}
-
-		const Chaos::FReal ClampedMinDot = FMath::Clamp(SupportNormalMinDot, static_cast<Chaos::FReal>(0.0), static_cast<Chaos::FReal>(0.95));
-		const Chaos::FReal ExpireTime = CurrentSimTime + AssistDuration;
-
-		for (int32 IndexA = 0; IndexA < TopLevelSiblings.Num(); ++IndexA)
-		{
-			const Chaos::FPBDRigidClusteredParticleHandle* HandleA = TopLevelSiblings[IndexA];
-			if (HandleA == nullptr || !HandleA->UniqueIdx().IsValid())
-			{
-				continue;
-			}
-			const bool bDynamicA = HandleA->IsDynamic();
-			const int32 UniqueIdxA = HandleA->UniqueIdx().Idx;
-			const FVector PosA(HandleA->GetX());
-			const double SideA = FVector::DotProduct(PosA - PlaneOrigin, SafeNormal);
-
-			for (int32 IndexB = IndexA + 1; IndexB < TopLevelSiblings.Num(); ++IndexB)
-			{
-				const Chaos::FPBDRigidClusteredParticleHandle* HandleB = TopLevelSiblings[IndexB];
-				if (HandleB == nullptr || !HandleB->UniqueIdx().IsValid())
-				{
-					continue;
-				}
-				if (!bDynamicA && !HandleB->IsDynamic())
-				{
-					continue;
-				}
-
-				const int32 UniqueIdxB = HandleB->UniqueIdx().Idx;
-				if (UniqueIdxA == UniqueIdxB)
-				{
-					continue;
-				}
-
-				const FVector PosB(HandleB->GetX());
-				const double SideB = FVector::DotProduct(PosB - PlaneOrigin, SafeNormal);
-				const FVector NormalAtoB = (SideB >= SideA) ? SafeNormal : -SafeNormal;
-
-				FChaosSlashSlidePairEntry Entry;
-				Entry.LowUniqueIdx = FMath::Min(UniqueIdxA, UniqueIdxB);
-				Entry.HighUniqueIdx = FMath::Max(UniqueIdxA, UniqueIdxB);
-				Entry.NormalLowToHigh = Chaos::FVec3((UniqueIdxA < UniqueIdxB) ? NormalAtoB : -NormalAtoB);
-				Entry.StartSimTime = CurrentSimTime;
-				Entry.ExpireSimTime = ExpireTime;
-				Entry.SupportNormalMinDot = ClampedMinDot;
-
-				ActivePairs.Add(MakeParticlePairKey(UniqueIdxA, UniqueIdxB), Entry);
-			}
-		}
-	}
-
-	void PruneExpired_Internal(const Chaos::FReal CurrentSimTime)
-	{
-		if (ActivePairs.IsEmpty())
-		{
-			return;
-		}
-
-		for (auto It = ActivePairs.CreateIterator(); It; ++It)
-		{
-			if (CurrentSimTime > (It.Value().ExpireSimTime + RewindRetentionSeconds))
-			{
-				It.RemoveCurrent();
-			}
-		}
-	}
-};
-
-/**
- * 宿傩单面断连专用的 Chaos 物理线程接触修改回调。
- *
- * 在刚分裂出的兄弟集群对的短暂滑离窗口期内：
- * - 禁用侧向/倒钩 Voronoi 凸齿接触点，消除 3D Voronoi 零间隙单面切割导致的燕尾榫互锁；
- * - 将承托接触点法线对齐至数学切面法线、关闭摩擦并钳制齿面穿插弹力，确保横斩不穿模下沉且沿刀面丝滑滑出。
- */
-class FChaosSlashSlideContactModifier final
-	: public Chaos::TSimCallbackObject<
-		Chaos::FSimCallbackNoInput,
-		Chaos::FSimCallbackNoOutput,
-		Chaos::ESimCallbackOptions::ContactModification>
-{
-public:
-	explicit FChaosSlashSlideContactModifier(TSharedRef<FChaosSlashSlidePairRegistry, ESPMode::ThreadSafe> InRegistry)
-		: Registry(MoveTemp(InRegistry))
-	{
-	}
-
-private:
-	//~Begin ISimCallbackObject Interface
-	virtual void OnContactModification_Internal(Chaos::FCollisionContactModifier& Modifier) override
-	{
-		if (Registry->ActivePairs.IsEmpty())
-		{
-			return;
-		}
-
-		const Chaos::FPhysicsSolverBase* OwnerSolver = GetSolver();
-		const Chaos::FReal SimTime = (OwnerSolver != nullptr) ? OwnerSolver->GetSolverTime() : GetSimTime_Internal();
-		Registry->PruneExpired_Internal(SimTime);
-		if (Registry->ActivePairs.IsEmpty())
-		{
-			return;
-		}
-
-		const Chaos::FReal RawDt = (OwnerSolver != nullptr) ? OwnerSolver->GetLastDt() : GetDeltaTime_Internal();
-		const Chaos::FReal Dt = FMath::Max(RawDt, static_cast<Chaos::FReal>(UE_SMALL_NUMBER));
-		const Chaos::FReal MaxStepCorrection = FMath::Max(
-			static_cast<Chaos::FReal>(0.35),
-			static_cast<Chaos::FReal>(1.25 * 980.0) * Dt * Dt);
-
-		for (Chaos::FContactPairModifier& Pair : Modifier)
-		{
-			const Chaos::TVec2<Chaos::FGeometryParticleHandle*> Particles = Pair.GetParticlePair();
-			if (Particles[0] == nullptr || Particles[1] == nullptr)
-			{
-				continue;
-			}
-
-			const Chaos::FUniqueIdx UniqueIdx0 = Particles[0]->UniqueIdx();
-			const Chaos::FUniqueIdx UniqueIdx1 = Particles[1]->UniqueIdx();
-			if (!UniqueIdx0.IsValid() || !UniqueIdx1.IsValid())
-			{
-				continue;
-			}
-
-			const FChaosSlashSlidePairEntry* Entry = Registry->ActivePairs.Find(
-				FChaosSlashSlidePairRegistry::MakeParticlePairKey(UniqueIdx0.Idx, UniqueIdx1.Idx));
-			if (Entry == nullptr)
-			{
-				continue;
-			}
-
-			if (SimTime < (Entry->StartSimTime - static_cast<Chaos::FReal>(UE_SMALL_NUMBER)) || SimTime > Entry->ExpireSimTime)
-			{
-				continue;
-			}
-
-			// Chaos 约束法线始终由 Particles[1] 指向 Particles[0]
-			const Chaos::FVec3 DesiredNormal = (UniqueIdx0.Idx == Entry->HighUniqueIdx)
-				? Entry->NormalLowToHigh
-				: -Entry->NormalLowToHigh;
-
-			Pair.ModifyStaticFriction(static_cast<Chaos::FReal>(0.0));
-			Pair.ModifyDynamicFriction(static_cast<Chaos::FReal>(0.0));
-			Pair.ModifyRestitution(static_cast<Chaos::FReal>(0.0));
-
-			const int32 NumContacts = Pair.GetNumContacts();
-			int32 ActiveSupportContacts = 0;
-
-			for (int32 ContactIdx = 0; ContactIdx < NumContacts; ++ContactIdx)
-			{
-				if (Pair.IsContactPointDisabled(ContactIdx))
-				{
-					continue;
-				}
-
-				const Chaos::FVec3 RawNormal = Pair.GetWorldNormal(ContactIdx);
-				const Chaos::FReal AlignDot = Chaos::FVec3::DotProduct(RawNormal, DesiredNormal);
-				if (AlignDot < Entry->SupportNormalMinDot)
-				{
-					Pair.SetContactPointDisabled(ContactIdx);
-					continue;
-				}
-
-				Pair.ModifyWorldNormal(DesiredNormal, ContactIdx);
-				Pair.ModifyEnableFriction(false, ContactIdx);
-
-				const Chaos::FReal RecomputedPhi = Pair.GetSeparation(ContactIdx);
-				if (RecomputedPhi < static_cast<Chaos::FReal>(0.0))
-				{
-					const Chaos::FReal ClampedTargetPhi = FMath::Min(
-						static_cast<Chaos::FReal>(0.0),
-						RecomputedPhi + MaxStepCorrection);
-					Pair.ModifyTargetSeparation(ClampedTargetPhi, ContactIdx);
-				}
-
-				++ActiveSupportContacts;
-			}
-
-			if (ActiveSupportContacts == 0)
-			{
-				Pair.Disable();
-			}
-		}
-	}
-	//~End ISimCallbackObject Interface
-
-	TSharedRef<FChaosSlashSlidePairRegistry, ESPMode::ThreadSafe> Registry;
-};
-
 namespace
 {
 	// 定向盒按 100 cm 单位立方体换算 Scale
 	constexpr double BoxFalloffUnitSizeCm = 100.0;
 	// 刀面向入射反方向回缩余量，确保紧贴外立面的边交点稳定落入有界刀面
 	constexpr double EntryBackPaddingCm = 28.0;
+	// 真实断口交点包围盒外扩余量与最小尺度（cm），确保细柱与单边断口均有紧凑稳定的生成带
+	constexpr float SeamBoundsEdgePaddingCm = 14.0f;
+	constexpr float MinSeamHalfExtentCm = 18.0f;
+
+	struct FChaosDynamicClusterPhysicsLimits
+	{
+		float MaxDepenetrationVelocity = 90.0f;
+		float MaxLinearSpeed = 1050.0f;
+		float MaxAngularSpeedRad = 4.5f;
+		float LinearDrag = 0.25f;
+		float AngularDrag = 0.65f;
+		float SleepThresholdMultiplier = 2.5f;
+		float MaxPairDepenetrationStepCm = 1.2f;
+		bool bDetachedDebrisStaticSurfaceOnly = true;
+
+		static FChaosDynamicClusterPhysicsLimits FromProfile(const UChaosDestructionProfile* Profile)
+		{
+			FChaosDynamicClusterPhysicsLimits Limits;
+			if (Profile != nullptr)
+			{
+				Limits.MaxDepenetrationVelocity = Profile->MaxClusterDepenetrationVelocity;
+				Limits.MaxLinearSpeed = Profile->MaxDynamicClusterLinearSpeed;
+				Limits.MaxAngularSpeedRad = Profile->MaxDynamicClusterAngularSpeedRad;
+				Limits.LinearDrag = Profile->DynamicClusterLinearDrag;
+				Limits.AngularDrag = Profile->DynamicClusterAngularDrag;
+				Limits.SleepThresholdMultiplier = Profile->DynamicClusterSleepThresholdMultiplier;
+				Limits.MaxPairDepenetrationStepCm = Profile->MaxClusterPairDepenetrationStepCm;
+				Limits.bDetachedDebrisStaticSurfaceOnly = Profile->bDetachedDebrisStaticSurfaceOnly;
+			}
+			return Limits;
+		}
+	};
+
+	void ApplyStaticSurfaceOnlyFilterToParticle_Internal(
+		Chaos::FPBDRigidClusteredParticleHandle* RootParticle,
+		const Chaos::FRigidClustering::FClusterMap& ChildrenMap,
+		Chaos::FPBDRigidsEvolution* Evolution)
+	{
+		if (RootParticle == nullptr)
+		{
+			return;
+		}
+
+		const uint64 AllowedBlockMask = UChaosSlashDestructionSubsystem::GetDetachedDebrisStaticOnlyBlockChannelMask();
+		TArray<Chaos::FPBDRigidClusteredParticleHandle*, TInlineAllocator<32>> Stack;
+		Stack.Add(RootParticle);
+
+		while (!Stack.IsEmpty())
+		{
+			Chaos::FPBDRigidClusteredParticleHandle* Current = Stack.Pop(EAllowShrinking::No);
+			if (Current == nullptr)
+			{
+				continue;
+			}
+
+			Current->SetOneWayInteraction(true);
+
+			for (const TUniquePtr<Chaos::FPerShapeData>& Shape : Current->ShapesArray())
+			{
+				if (Shape == nullptr)
+				{
+					continue;
+				}
+
+				PRAGMA_DISABLE_INTERNAL_WARNINGS
+				const Chaos::Filter::FShapeFilterData CurrentFilter = Shape->GetShapeFilterData();
+				const Chaos::Filter::FShapeFilterData StaticOnlyFilter = Chaos::Filter::FShapeFilterBuilder(CurrentFilter)
+					.SetBlockChannelMask(AllowedBlockMask)
+					.SetOverlapChannelMask(0)
+					.Build();
+				PRAGMA_ENABLE_INTERNAL_WARNINGS
+				Shape->SetShapeFilterData(StaticOnlyFilter);
+			}
+
+			if (const TArray<Chaos::FPBDRigidParticleHandle*>* ChildList = ChildrenMap.Find(Current))
+			{
+				for (Chaos::FPBDRigidParticleHandle* Child : *ChildList)
+				{
+					if (Chaos::FPBDRigidClusteredParticleHandle* ClusteredChild = Child ? Child->CastToClustered() : nullptr)
+					{
+						Stack.Add(ClusteredChild);
+					}
+				}
+			}
+		}
+
+		if (Evolution != nullptr)
+		{
+			Evolution->DirtyParticle(*RootParticle);
+			Evolution->InvalidateParticle(RootParticle);
+		}
+	}
+
+	void ApplyDynamicClusterPhysicsLimits_Internal(
+		Chaos::FPBDRigidClusteredParticleHandle* Particle,
+		const FChaosDynamicClusterPhysicsLimits& Limits)
+	{
+		if (Particle == nullptr)
+		{
+			return;
+		}
+
+		Particle->SetInitialOverlapDepenetrationVelocity(Limits.MaxDepenetrationVelocity);
+		Particle->SetMaxLinearSpeedSq(FMath::Square(Limits.MaxLinearSpeed));
+		Particle->SetMaxAngularSpeedSq(FMath::Square(Limits.MaxAngularSpeedRad));
+		Particle->SetLinearEtherDrag(Limits.LinearDrag);
+		Particle->SetAngularEtherDrag(Limits.AngularDrag);
+		Particle->SetSleepThresholdMultiplier(Limits.SleepThresholdMultiplier);
+	}
+
+	FVector ComputeEdgePlaneCrossingWorld(
+		const FVector& WorldPosA,
+		const FVector& WorldPosB,
+		const FVector& PlaneOrigin,
+		const FVector& SafeNormal)
+	{
+		const double DistA = FVector::DotProduct(WorldPosA - PlaneOrigin, SafeNormal);
+		const double DistB = FVector::DotProduct(WorldPosB - PlaneOrigin, SafeNormal);
+		const double Delta = DistB - DistA;
+		const double Alpha = (FMath::Abs(Delta) > UE_SMALL_NUMBER)
+			? FMath::Clamp(-DistA / Delta, 0.0, 1.0)
+			: 0.5;
+		return FMath::Lerp(WorldPosA, WorldPosB, Alpha);
+	}
 
 	int32 CountConnectedIslandsInCluster(
 		const TArray<Chaos::FPBDRigidParticleHandle*>& Children,
@@ -440,6 +312,7 @@ namespace
 		const double ShearSlideSpeed,
 		const double SeparationSpeed,
 		const double TumbleSpeedRad,
+		const FChaosDynamicClusterPhysicsLimits& PhysicsLimits,
 		const TSharedPtr<FChaosSlashSlidePairRegistry, ESPMode::ThreadSafe>& SlidePairRegistry,
 		const Chaos::FReal CurrentSimTime,
 		const Chaos::FReal SeamSlideAssistDuration,
@@ -447,15 +320,24 @@ namespace
 		TSeverEdgesInClusterFn&& SeverEdgesInClusterFn,
 		TArray<uint32>& OutSeveredEdgePairs,
 		TArray<int32>& OutDetachedTransformIndices,
+		TArray<TArray<int32>>& OutDetachedClusterLeafGroups,
+		TArray<FVector>& OutSeamCrossPoints,
 		bool& bOutDidSplitAnyCluster)
 	{
 		OutSeveredEdgePairs.Reset();
 		OutDetachedTransformIndices.Reset();
+		OutDetachedClusterLeafGroups.Reset();
+		OutSeamCrossPoints.Reset();
 		bOutDidSplitAnyCluster = false;
 
 		if (Proxy == nullptr || Evolution == nullptr)
 		{
 			return;
+		}
+
+		if (SlidePairRegistry.IsValid())
+		{
+			SlidePairRegistry->SetMaxPairDepenetrationStep_Internal(static_cast<Chaos::FReal>(PhysicsLimits.MaxPairDepenetrationStepCm));
 		}
 
 		TSet<int32> SeenDetachedIndices;
@@ -488,7 +370,7 @@ namespace
 
 			const int32 InitialIslandCount = CountConnectedIslandsInCluster(*ChildrenPtr, ClusterParent);
 			TArray<uint32> ClusterSeveredPairs;
-			const int32 SeveredCount = SeverEdgesInClusterFn(ClusterParent, *ChildrenPtr, RigidClustering, ClusterSeveredPairs);
+			const int32 SeveredCount = SeverEdgesInClusterFn(ClusterParent, *ChildrenPtr, RigidClustering, ClusterSeveredPairs, OutSeamCrossPoints);
 			if (SeveredCount <= 0)
 			{
 				continue;
@@ -532,6 +414,11 @@ namespace
 
 				if (Clustered->IsDynamic())
 				{
+					ApplyDynamicClusterPhysicsLimits_Internal(Clustered, PhysicsLimits);
+					if (PhysicsLimits.bDetachedDebrisStaticSurfaceOnly)
+					{
+						ApplyStaticSurfaceOnlyFilterToParticle_Internal(Clustered, ChildrenMap, Evolution);
+					}
 					if (Clustered->IsSleeping())
 					{
 						Evolution->WakeParticle(Clustered);
@@ -542,21 +429,52 @@ namespace
 					const FVector SlideVelocity = SafeForward * ShearSlideSpeed + SafeNormal * (SideSign * SeparationSpeed);
 					const FVector TumbleAngularVel = TumbleAxis * (SideSign * TumbleSpeedRad);
 
-					Clustered->SetV(Clustered->GetV() + SlideVelocity);
-					Clustered->SetW(Clustered->GetW() + TumbleAngularVel);
+					FVector NewLinearVel = FVector(Clustered->GetV()) + SlideVelocity;
+					const double MaxLinSpeed = static_cast<double>(PhysicsLimits.MaxLinearSpeed);
+					if (NewLinearVel.SizeSquared() > FMath::Square(MaxLinSpeed))
+					{
+						NewLinearVel = NewLinearVel.GetSafeNormal() * MaxLinSpeed;
+					}
 
+					FVector NewAngularVel = FVector(Clustered->GetW()) + TumbleAngularVel;
+					const double MaxAngSpeed = static_cast<double>(PhysicsLimits.MaxAngularSpeedRad);
+					if (NewAngularVel.SizeSquared() > FMath::Square(MaxAngSpeed))
+					{
+						NewAngularVel = NewAngularVel.GetSafeNormal() * MaxAngSpeed;
+					}
+
+					Clustered->SetV(NewLinearVel);
+					Clustered->SetW(NewAngularVel);
+
+					TSet<int32> ClusterSeenLeaves;
+					TArray<int32> ClusterLeaves;
 					CollectDetachedLeafTransformIndices_Internal(
 						Proxy,
 						Clustered,
 						ChildrenMap,
-						SeenDetachedIndices,
-						OutDetachedTransformIndices);
+						ClusterSeenLeaves,
+						ClusterLeaves);
+
+					for (const int32 LeafIdx : ClusterLeaves)
+					{
+						bool bAlreadyGlobalSeen = false;
+						SeenDetachedIndices.Add(LeafIdx, &bAlreadyGlobalSeen);
+						if (!bAlreadyGlobalSeen)
+						{
+							OutDetachedTransformIndices.Add(LeafIdx);
+						}
+					}
+
+					if (!ClusterLeaves.IsEmpty())
+					{
+						OutDetachedClusterLeafGroups.Add(MoveTemp(ClusterLeaves));
+					}
 				}
 			}
 
 			RigidClustering.DisableCluster(ClusterParent);
 
-			if (SlidePairRegistry.IsValid())
+			if (!PhysicsLimits.bDetachedDebrisStaticSurfaceOnly && SlidePairRegistry.IsValid())
 			{
 				SlidePairRegistry->RegisterSplitSiblings_Internal(
 					SplitTopLevelSiblings,
@@ -583,6 +501,10 @@ void UChaosSlashDestructionSubsystem::Initialize(FSubsystemCollectionBase& Colle
 
 void UChaosSlashDestructionSubsystem::Deinitialize()
 {
+	StopSmallClusterCleanupTicker();
+	PendingSmallClusterRemovals.Reset();
+	AutoRemovedSmallClusterCount = 0;
+
 	if (SlideContactModifier != nullptr && RegisteredSlideSolver != nullptr)
 	{
 		UWorld* World = GetWorld();
@@ -596,15 +518,19 @@ void UChaosSlashDestructionSubsystem::Deinitialize()
 	RegisteredSlideSolver = nullptr;
 	SlidePairRegistry.Reset();
 
-	for (TPair<TWeakObjectPtr<UNiagaraSystem>, TWeakObjectPtr<UNiagaraComponent>>& PoolEntry : PooledDebrisComponents)
+	for (TPair<TWeakObjectPtr<UNiagaraSystem>, FSecondaryDebrisComponentPool>& PoolEntry : PooledDebrisComponents)
 	{
-		if (UNiagaraComponent* NiagaraComp = PoolEntry.Value.Get(); IsValid(NiagaraComp))
+		for (TWeakObjectPtr<UNiagaraComponent>& WeakComp : PoolEntry.Value.Components)
 		{
-			NiagaraComp->DeactivateImmediate();
-			NiagaraComp->DestroyComponent();
+			if (UNiagaraComponent* NiagaraComp = WeakComp.Get(); IsValid(NiagaraComp))
+			{
+				NiagaraComp->DeactivateImmediate();
+				NiagaraComp->DestroyComponent();
+			}
 		}
 	}
 	PooledDebrisComponents.Reset();
+	LastDispatchedDebrisComponent.Reset();
 
 	if (AActor* HostActor = DebrisPoolHostActor.Get(); IsValid(HostActor))
 	{
@@ -877,6 +803,62 @@ void UChaosSlashDestructionSubsystem::FilterIsolatedBoundarySlivers(
 	}
 }
 
+bool UChaosSlashDestructionSubsystem::ComputeSeveredSeamBounds(
+	const FVector& PlaneOrigin,
+	const FVector& PlaneNormal,
+	const FVector& CutForward,
+	const TConstArrayView<FVector> SeamCrossPoints,
+	const float MaxHalfWidthCm,
+	const float MaxHalfDepthCm,
+	FVector& OutSeamCenter,
+	float& OutHalfWidthCm,
+	float& OutHalfDepthCm)
+{
+	if (SeamCrossPoints.IsEmpty())
+	{
+		return false;
+	}
+
+	const FVector SafeNormal = PlaneNormal.IsNearlyZero() ? FVector::UpVector : PlaneNormal.GetSafeNormal();
+	FVector SafeForward = CutForward.IsNearlyZero() ? FVector::ForwardVector : CutForward.GetSafeNormal();
+	SafeForward = (SafeForward - SafeNormal * FVector::DotProduct(SafeForward, SafeNormal)).GetSafeNormal();
+	if (SafeForward.IsNearlyZero())
+	{
+		SafeForward = FVector::VectorPlaneProject(FVector::ForwardVector, SafeNormal).GetSafeNormal();
+		if (SafeForward.IsNearlyZero())
+		{
+			SafeForward = FVector::RightVector;
+		}
+	}
+	const FVector SafeLateral = FVector::CrossProduct(SafeNormal, SafeForward).GetSafeNormal();
+
+	double MinX = TNumericLimits<double>::Max();
+	double MaxX = TNumericLimits<double>::Lowest();
+	double MinY = TNumericLimits<double>::Max();
+	double MaxY = TNumericLimits<double>::Lowest();
+
+	for (const FVector& Point : SeamCrossPoints)
+	{
+		const FVector Rel = Point - PlaneOrigin;
+		const double ProjX = FVector::DotProduct(Rel, SafeForward);
+		const double ProjY = FVector::DotProduct(Rel, SafeLateral);
+		MinX = FMath::Min(MinX, ProjX);
+		MaxX = FMath::Max(MaxX, ProjX);
+		MinY = FMath::Min(MinY, ProjY);
+		MaxY = FMath::Max(MaxY, ProjY);
+	}
+
+	const double MidX = 0.5 * (MinX + MaxX);
+	const double MidY = 0.5 * (MinY + MaxY);
+	OutSeamCenter = PlaneOrigin + SafeForward * MidX + SafeLateral * MidY;
+
+	const float ClampedMaxDepth = FMath::Max(MaxHalfDepthCm, MinSeamHalfExtentCm);
+	const float ClampedMaxWidth = FMath::Max(MaxHalfWidthCm, MinSeamHalfExtentCm);
+	OutHalfDepthCm = FMath::Clamp(static_cast<float>(0.5 * (MaxX - MinX)) + SeamBoundsEdgePaddingCm, MinSeamHalfExtentCm, ClampedMaxDepth);
+	OutHalfWidthCm = FMath::Clamp(static_cast<float>(0.5 * (MaxY - MinY)) + SeamBoundsEdgePaddingCm, MinSeamHalfExtentCm, ClampedMaxWidth);
+	return true;
+}
+
 void UChaosSlashDestructionSubsystem::ApplyReplicatedConnectionCutToComponent(
 	UGeometryCollectionComponent* GCComp,
 	const FChaosConnectionCutRecord& CutRecord)
@@ -922,10 +904,12 @@ void UChaosSlashDestructionSubsystem::ApplyReplicatedConnectionCutToComponent(
 		: nullptr;
 	const Chaos::FReal SeamSlideAssistDuration = static_cast<Chaos::FReal>((Profile != nullptr) ? Profile->SeamSlideAssistDuration : 0.85f);
 	const Chaos::FReal SeamSupportNormalMinDot = static_cast<Chaos::FReal>((Profile != nullptr) ? Profile->SeamSupportNormalMinDot : 0.25f);
+	const FChaosDynamicClusterPhysicsLimits PhysicsLimits = FChaosDynamicClusterPhysicsLimits::FromProfile(Profile);
 	TWeakObjectPtr<UChaosSlashDestructionSubsystem> WeakSubsystem(Subsystem);
 	TSharedPtr<TQueue<FPendingCutGameThreadResult, EQueueMode::Mpsc>, ESPMode::ThreadSafe> SharedResultQueue =
 		(Subsystem != nullptr) ? Subsystem->PendingCutResults : nullptr;
 	TWeakObjectPtr<AChaosDestructibleActor> WeakDestructibleActor(Cast<AChaosDestructibleActor>(GCComp->GetOwner()));
+	TWeakObjectPtr<UGeometryCollectionComponent> WeakGCComp(GCComp);
 
 	EPhysicalSurface SurfaceType = SurfaceType_Default;
 	if (const UGeometryCollection* RestCollection = GCComp->GetRestCollection())
@@ -936,9 +920,9 @@ void UChaosSlashDestructionSubsystem::ApplyReplicatedConnectionCutToComponent(
 		}
 	}
 
-	Solver->EnqueueCommandImmediate([Proxy, Solver, SlideRegistry, WeakSubsystem, SharedResultQueue, WeakDestructibleActor,
+	Solver->EnqueueCommandImmediate([Proxy, Solver, SlideRegistry, WeakSubsystem, SharedResultQueue, WeakDestructibleActor, WeakGCComp,
 		TargetEdges = MoveTemp(TargetEdges), PlaneOrigin, PlaneNormal, CutForward, ShearSpeed, SeparationSpeed, TumbleSpeed,
-		SeamSlideAssistDuration, SeamSupportNormalMinDot, SurfaceType]()
+		PhysicsLimits, SeamSlideAssistDuration, SeamSupportNormalMinDot, SurfaceType]()
 	{
 		Chaos::FPBDRigidsEvolution* Evolution = Solver->GetEvolution();
 		if (Evolution == nullptr)
@@ -948,6 +932,8 @@ void UChaosSlashDestructionSubsystem::ApplyReplicatedConnectionCutToComponent(
 
 		TArray<uint32> UnusedSevered;
 		TArray<int32> DetachedTransformIndices;
+		TArray<TArray<int32>> DetachedClusterLeafGroups;
+		TArray<FVector> SeamCrossPoints;
 		bool bDidSplit = false;
 		ExecuteConnectionCutOnProxy_Internal(
 			Proxy,
@@ -958,16 +944,21 @@ void UChaosSlashDestructionSubsystem::ApplyReplicatedConnectionCutToComponent(
 			ShearSpeed,
 			SeparationSpeed,
 			TumbleSpeed,
+			PhysicsLimits,
 			SlideRegistry,
 			Solver->GetSolverTime(),
 			SeamSlideAssistDuration,
 			SeamSupportNormalMinDot,
-			[Proxy, &TargetEdges](
+			[Proxy, &TargetEdges, PlaneOrigin, PlaneNormal](
 				Chaos::FPBDRigidClusteredParticleHandle* ClusterParent,
 				const TArray<Chaos::FPBDRigidParticleHandle*>& Children,
 				Chaos::FRigidClustering& RigidClustering,
-				TArray<uint32>& OutClusterSevered) -> int32
+				TArray<uint32>& OutClusterSevered,
+				TArray<FVector>& InOutSeamCrossPoints) -> int32
 			{
+				const Chaos::FRigidTransform3 ParentWorldTM(ClusterParent->GetP(), ClusterParent->GetQ());
+				const FVector SafeNormal = PlaneNormal.IsNearlyZero() ? FVector::UpVector : PlaneNormal.GetSafeNormal();
+				TSet<uint32> RecordedCrossEdges;
 				int32 SeveredCount = 0;
 				for (Chaos::FPBDRigidParticleHandle* Child : Children)
 				{
@@ -982,6 +973,8 @@ void UChaosSlashDestructionSubsystem::ApplyReplicatedConnectionCutToComponent(
 					{
 						continue;
 					}
+
+					const FVector PosA((ClusteredA->ChildToParent() * ParentWorldTM).GetTranslation());
 
 					RigidClustering.RemoveFilteredNodeConnections(ClusteredA, [&](const Chaos::TConnectivityEdge<Chaos::FReal>& Edge) -> bool
 					{
@@ -1003,6 +996,14 @@ void UChaosSlashDestructionSubsystem::ApplyReplicatedConnectionCutToComponent(
 							return false;
 						}
 
+						bool bAlreadyCrossed = false;
+						RecordedCrossEdges.Add(Packed, &bAlreadyCrossed);
+						if (!bAlreadyCrossed)
+						{
+							const FVector PosB((Sibling->ChildToParent() * ParentWorldTM).GetTranslation());
+							InOutSeamCrossPoints.Add(ComputeEdgePlaneCrossingWorld(PosA, PosB, PlaneOrigin, SafeNormal));
+						}
+
 						OutClusterSevered.Add(Packed);
 						++SeveredCount;
 						return true;
@@ -1012,17 +1013,36 @@ void UChaosSlashDestructionSubsystem::ApplyReplicatedConnectionCutToComponent(
 			},
 			UnusedSevered,
 			DetachedTransformIndices,
+			DetachedClusterLeafGroups,
+			SeamCrossPoints,
 			bDidSplit);
 
 		if ((!DetachedTransformIndices.IsEmpty() || !UnusedSevered.IsEmpty()) && SharedResultQueue.IsValid())
 		{
 			FPendingCutGameThreadResult ReplayResult;
 			ReplayResult.TargetActor = WeakDestructibleActor;
+			ReplayResult.TargetGCComp = WeakGCComp;
 			ReplayResult.SeveredEdgePairs = MoveTemp(UnusedSevered);
 			ReplayResult.DetachedTransformIndices = MoveTemp(DetachedTransformIndices);
+			ReplayResult.DetachedDynamicClusters.Reserve(DetachedClusterLeafGroups.Num());
+			for (TArray<int32>& LeafGroup : DetachedClusterLeafGroups)
+			{
+				FDetachedDynamicClusterInfo& ClusterInfo = ReplayResult.DetachedDynamicClusters.AddDefaulted_GetRef();
+				ClusterInfo.LeafTransformIndices = MoveTemp(LeafGroup);
+			}
 			ReplayResult.PlaneOrigin = PlaneOrigin;
 			ReplayResult.PlaneNormal = PlaneNormal;
 			ReplayResult.CutForward = CutForward;
+			ReplayResult.bHasPreciseSeamBounds = ComputeSeveredSeamBounds(
+				PlaneOrigin,
+				PlaneNormal,
+				CutForward,
+				SeamCrossPoints,
+				1200.0f,
+				1200.0f,
+				ReplayResult.SeamCenter,
+				ReplayResult.HalfWidthCm,
+				ReplayResult.HalfDepthCm);
 			ReplayResult.ShearSlideSpeed = static_cast<float>(ShearSpeed);
 			ReplayResult.SeparationSpeed = static_cast<float>(SeparationSpeed);
 			ReplayResult.TumbleSpeedRad = static_cast<float>(TumbleSpeed);
@@ -1173,18 +1193,34 @@ void UChaosSlashDestructionSubsystem::FlushPendingCutResults()
 			}
 		}
 
-		// 切口实际切断连接边时，在双端本地派发 GPU 二级碎屑与烟尘（零额外网络带宽）
+		// 将小于配置块数阈值的脱离动态碎块集登记至自动定时平滑消失与物理禁用队列（双端本地确定性执行）
+		if (!Result.DetachedDynamicClusters.IsEmpty())
+		{
+			UGeometryCollectionComponent* TargetGCComp = Result.TargetGCComp.Get();
+			if (!IsValid(TargetGCComp))
+			{
+				if (AChaosDestructibleActor* DestructibleActor = Result.TargetActor.Get())
+				{
+					TargetGCComp = DestructibleActor->GetGeometryCollectionComponent();
+				}
+			}
+			RegisterSmallClustersForAutoRemoval(TargetGCComp, Result.DetachedDynamicClusters, EffectiveProfile);
+		}
+
+		// 切口实际切断连接边时，在双端本地按实体真实断口中心与跨度派发 GPU 二级碎屑与烟尘（零额外网络带宽）
 		if (!Result.SeveredEdgePairs.IsEmpty())
 		{
 			FChaosSecondaryDebrisBurst SeamBurst;
-			SeamBurst.Origin = Result.bHasSurfaceScar ? Result.ScarLocation : Result.PlaneOrigin;
+			SeamBurst.Origin = Result.bHasPreciseSeamBounds
+				? Result.SeamCenter
+				: (Result.bHasSurfaceScar ? Result.ScarLocation : Result.PlaneOrigin);
 			SeamBurst.PlaneNormal = Result.PlaneNormal;
 			SeamBurst.ShearForward = Result.CutForward;
 			SeamBurst.HalfWidthCm = Result.HalfWidthCm;
 			SeamBurst.HalfDepthCm = Result.HalfDepthCm;
 			SeamBurst.InheritedVelocity = Result.CutForward * Result.ShearSlideSpeed;
 			SeamBurst.BurstCount = 0;
-			SeamBurst.DebrisScale = Result.bDidSplitAnyCluster ? 1.0f : 0.65f;
+			SeamBurst.DebrisScale = Result.bDidSplitAnyCluster ? 1.0f : 0.72f;
 			SeamBurst.SurfaceType = Result.SurfaceType;
 			SeamBurst.bFromConnectionCut = true;
 			SubmitSecondaryDebrisBurst(SeamBurst, EffectiveProfile);
@@ -1216,204 +1252,6 @@ void UChaosSlashDestructionSubsystem::FlushPendingCutResults()
 				Result.ScarWidthCm);
 		}
 	}
-}
-
-bool UChaosSlashDestructionSubsystem::SubmitSecondaryDebrisBurst(
-	const FChaosSecondaryDebrisBurst& Burst,
-	const UChaosDestructionProfile* ProfileOverride)
-{
-	const UChaosDestructionProfile* Profile = ResolveEffectiveProfile(ProfileOverride);
-	const int32 MaxBurstsPerFrame = (Profile != nullptr) ? FMath::Max(Profile->MaxSecondaryDebrisBurstsPerFrame, 1) : 8;
-	const float MaxDistanceCm = (Profile != nullptr) ? Profile->MaxSecondaryDebrisDistanceCm : 12000.0f;
-
-	if (!IsWithinSecondaryDebrisDistance(Burst.Origin, MaxDistanceCm))
-	{
-		return false;
-	}
-
-	if (LastDebrisBurstFrameCounter != GFrameCounter)
-	{
-		LastDebrisBurstFrameCounter = GFrameCounter;
-		DebrisBurstsThisFrame = 0;
-	}
-
-	if (DebrisBurstsThisFrame >= MaxBurstsPerFrame)
-	{
-		return false;
-	}
-
-	FChaosSecondaryDebrisBurst ResolvedBurst = Burst;
-	ResolvedBurst.PlaneNormal = ResolvedBurst.PlaneNormal.IsNearlyZero() ? FVector::UpVector : ResolvedBurst.PlaneNormal.GetSafeNormal();
-	ResolvedBurst.ShearForward = ResolvedBurst.ShearForward.IsNearlyZero() ? FVector::ForwardVector : ResolvedBurst.ShearForward.GetSafeNormal();
-
-	if (ResolvedBurst.BurstCount <= 0)
-	{
-		const float CountPerMeter = (Profile != nullptr) ? Profile->SeamDebrisCountPerMeter : 16.0f;
-		const int32 MinCount = (Profile != nullptr) ? Profile->MinSeamDebrisCount : 12;
-		const int32 MaxCount = (Profile != nullptr) ? Profile->MaxSeamDebrisCount : 64;
-		const float SeamLengthMeters = FMath::Max((ResolvedBurst.HalfWidthCm * 2.0f) / 100.0f, 0.5f);
-		ResolvedBurst.BurstCount = FMath::Clamp(FMath::RoundToInt(SeamLengthMeters * CountPerMeter), MinCount, MaxCount);
-	}
-
-	++DebrisBurstsThisFrame;
-	++DispatchedSecondaryDebrisBurstCount;
-	LastDispatchedSecondaryDebrisBurst = ResolvedBurst;
-
-	UNiagaraSystem* DebrisSystem = (Profile != nullptr) ? Profile->ResolveSecondaryDebrisSystem(ResolvedBurst.SurfaceType) : nullptr;
-	if (IsValid(DebrisSystem) && DebrisSystem->IsValid())
-	{
-		if (UNiagaraComponent* PooledComp = AcquirePooledDebrisComponent(DebrisSystem))
-		{
-			const FMatrix OrientMat = FRotationMatrix::MakeFromXZ(ResolvedBurst.ShearForward, ResolvedBurst.PlaneNormal);
-			PooledComp->SetWorldLocationAndRotation(ResolvedBurst.Origin, FQuat(OrientMat));
-			PooledComp->SetVariableVec3(FName(TEXT("User.BurstOrigin")), ResolvedBurst.Origin);
-			PooledComp->SetVariableVec3(FName(TEXT("User.BurstNormal")), ResolvedBurst.PlaneNormal);
-			PooledComp->SetVariableVec3(FName(TEXT("User.BurstForward")), ResolvedBurst.ShearForward);
-			PooledComp->SetVariableVec3(FName(TEXT("User.BurstVelocity")), ResolvedBurst.InheritedVelocity);
-			PooledComp->SetVariableFloat(FName(TEXT("User.BurstHalfWidth")), ResolvedBurst.HalfWidthCm);
-			PooledComp->SetVariableFloat(FName(TEXT("User.BurstHalfDepth")), ResolvedBurst.HalfDepthCm);
-			PooledComp->SetVariableInt(FName(TEXT("User.BurstCount")), ResolvedBurst.BurstCount);
-			PooledComp->SetVariableFloat(FName(TEXT("User.DebrisScale")), ResolvedBurst.DebrisScale);
-			PooledComp->Activate(/*bReset=*/true);
-		}
-	}
-
-	UE_LOGF(LogChaosSlashDestruction, Verbose,
-		"Dispatched secondary GPU debris burst #%d: Count=%d Surface=%d Origin=(%.0f,%.0f,%.0f) System=%ls",
-		DispatchedSecondaryDebrisBurstCount,
-		ResolvedBurst.BurstCount,
-		static_cast<int32>(ResolvedBurst.SurfaceType.GetValue()),
-		ResolvedBurst.Origin.X, ResolvedBurst.Origin.Y, ResolvedBurst.Origin.Z,
-		*GetNameSafe(DebrisSystem));
-
-	return true;
-}
-
-bool UChaosSlashDestructionSubsystem::SubmitTransientGPUPhysicsField(
-	const FTransform& BoxTransform,
-	const FVector& LinearVelocityWorld)
-{
-	UWorld* World = GetWorld();
-	if (World == nullptr || World->PhysicsField == nullptr)
-	{
-		return false;
-	}
-
-	const double Speed = LinearVelocityWorld.Size();
-	if (Speed <= UE_KINDA_SMALL_NUMBER)
-	{
-		return false;
-	}
-
-	const FVector Direction = LinearVelocityWorld / Speed;
-	FBoxFalloff* BoxFalloff = new FBoxFalloff(
-		/*MagnitudeIn=*/1.0f,
-		/*MinRangeIn=*/0.0f,
-		/*MaxRangeIn=*/1.0f,
-		/*DefaultIn=*/0.0f,
-		BoxTransform,
-		EFieldFalloffType::Field_Falloff_Linear);
-	FUniformVector* UniformVelocity = new FUniformVector(static_cast<float>(Speed), Direction);
-	FCullingField<FVector>* BoundedVelocityField = new FCullingField<FVector>(
-		BoxFalloff,
-		UniformVelocity,
-		EFieldCullingOperationType::Field_Culling_Outside);
-
-	FFieldSystemCommand FieldCommand(GetFieldPhysicsName(EFieldPhysicsType::Field_LinearVelocity), BoundedVelocityField);
-	FieldCommand.InitFieldNodes(World->GetTimeSeconds(), FName(TEXT("SukunaSlashGPUField")));
-
-	World->PhysicsField->AddTransientCommand(FieldCommand, /*bIsGPUField=*/true);
-	++DispatchedGPUPhysicsFieldCount;
-
-	UE_LOGF(LogChaosSlashDestruction, Verbose,
-		"Submitted transient GPU PhysicsField #%d: Speed=%.1f Center=(%.0f,%.0f,%.0f)",
-		DispatchedGPUPhysicsFieldCount, Speed,
-		BoxTransform.GetLocation().X, BoxTransform.GetLocation().Y, BoxTransform.GetLocation().Z);
-
-	return true;
-}
-
-UNiagaraComponent* UChaosSlashDestructionSubsystem::AcquirePooledDebrisComponent(UNiagaraSystem* DebrisSystem)
-{
-	if (!IsValid(DebrisSystem) || !DebrisSystem->IsValid())
-	{
-		return nullptr;
-	}
-
-	if (const TWeakObjectPtr<UNiagaraComponent>* FoundComp = PooledDebrisComponents.Find(DebrisSystem))
-	{
-		if (UNiagaraComponent* ExistingComp = FoundComp->Get(); IsValid(ExistingComp))
-		{
-			return ExistingComp;
-		}
-	}
-
-	UWorld* World = GetWorld();
-	if (World == nullptr)
-	{
-		return nullptr;
-	}
-
-	AActor* HostActor = DebrisPoolHostActor.Get();
-	if (!IsValid(HostActor))
-	{
-		FActorSpawnParameters SpawnParams;
-		SpawnParams.ObjectFlags |= RF_Transient;
-		SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-		HostActor = World->SpawnActor<AActor>(AActor::StaticClass(), FTransform::Identity, SpawnParams);
-		if (!IsValid(HostActor))
-		{
-			return nullptr;
-		}
-		DebrisPoolHostActor = HostActor;
-	}
-
-	UNiagaraComponent* NewComp = NewObject<UNiagaraComponent>(HostActor);
-	if (NewComp == nullptr)
-	{
-		return nullptr;
-	}
-
-	NewComp->SetAsset(DebrisSystem);
-	NewComp->SetAutoActivate(false);
-	NewComp->SetAutoDestroy(false);
-	NewComp->RegisterComponentWithWorld(World);
-
-	PooledDebrisComponents.Add(DebrisSystem, NewComp);
-	return NewComp;
-}
-
-bool UChaosSlashDestructionSubsystem::IsWithinSecondaryDebrisDistance(const FVector& WorldLocation, const float MaxDistanceCm) const
-{
-	const UWorld* World = GetWorld();
-	if (World == nullptr || MaxDistanceCm <= 0.0f)
-	{
-		return true;
-	}
-
-	const double MaxDistSq = FMath::Square(static_cast<double>(MaxDistanceCm));
-	bool bFoundLocalViewer = false;
-
-	for (FConstPlayerControllerIterator It = World->GetPlayerControllerIterator(); It; ++It)
-	{
-		const APlayerController* PC = It->Get();
-		if (PC == nullptr || !PC->IsLocalController())
-		{
-			continue;
-		}
-
-		bFoundLocalViewer = true;
-		FVector ViewLocation = FVector::ZeroVector;
-		FRotator ViewRotation = FRotator::ZeroRotator;
-		PC->GetPlayerViewPoint(ViewLocation, ViewRotation);
-		if (FVector::DistSquared(ViewLocation, WorldLocation) <= MaxDistSq)
-		{
-			return true;
-		}
-	}
-
-	// 无本地玩家控制器的无头自动化测试或专用服直通路径不因缺少视点误裁剪
-	return !bFoundLocalViewer;
 }
 
 void UChaosSlashDestructionSubsystem::DispatchConnectionCutToTargets(
@@ -1484,7 +1322,8 @@ void UChaosSlashDestructionSubsystem::DispatchConnectionCutToTargets(
 	const double ShearMult = (Profile != nullptr) ? static_cast<double>(Profile->SplitBlockShearMultiplier) : 1.0;
 	const double EffectiveShearSpeed = static_cast<double>(WorldSlash.ShearSlideSpeed) * ShearMult;
 	const double EffectiveSeparationSpeed = static_cast<double>(WorldSlash.SeparationSpeed);
-	const double EffectiveTumbleSpeed = (Profile != nullptr) ? static_cast<double>(Profile->SplitBlockTumbleSpeedRad) : 1.2;
+	const double EffectiveTumbleSpeed = (Profile != nullptr) ? static_cast<double>(Profile->SplitBlockTumbleSpeedRad) : 0.2;
+	const FChaosDynamicClusterPhysicsLimits PhysicsLimits = FChaosDynamicClusterPhysicsLimits::FromProfile(Profile);
 	const Chaos::FReal SeamSlideAssistDuration = static_cast<Chaos::FReal>((Profile != nullptr) ? Profile->SeamSlideAssistDuration : 0.85f);
 	const Chaos::FReal SeamSupportNormalMinDot = static_cast<Chaos::FReal>((Profile != nullptr) ? Profile->SeamSupportNormalMinDot : 0.25f);
 	const float DefaultScarWidthCm = (Profile != nullptr) ? Profile->DefaultScarWidthCm : 46.0f;
@@ -1508,6 +1347,7 @@ void UChaosSlashDestructionSubsystem::DispatchConnectionCutToTargets(
 		}
 
 		TWeakObjectPtr<AChaosDestructibleActor> WeakDestructibleActor(Cast<AChaosDestructibleActor>(GCComp->GetOwner()));
+		TWeakObjectPtr<UGeometryCollectionComponent> WeakGCComp(GCComp);
 
 		// 预先在 GameThread 聚合该目标的入射面斩痕参数，若物理线程未产生新连通岛则直接复用
 		bool bHasSurfaceScar = false;
@@ -1560,11 +1400,11 @@ void UChaosSlashDestructionSubsystem::DispatchConnectionCutToTargets(
 		const float HalfWidthCm = static_cast<float>(BoxHalfExtents.Y);
 		const float HalfDepthCm = static_cast<float>(BoxHalfExtents.X);
 
-		Solver->EnqueueCommandImmediate([Proxy, Solver, SlideRegistry, WeakSubsystem, SharedResultQueue, WeakDestructibleActor,
+		Solver->EnqueueCommandImmediate([Proxy, Solver, SlideRegistry, WeakSubsystem, SharedResultQueue, WeakDestructibleActor, WeakGCComp,
 			SlashInvTM, BoxHalfExtents, SlashLocalBox, EdgePaddingCm,
 			PlaneOrigin, PlaneNormal, CutForward, HalfWidthCm, HalfDepthCm, SurfaceType,
 			EffectiveShearSpeed, EffectiveSeparationSpeed, EffectiveTumbleSpeed,
-			SeamSlideAssistDuration, SeamSupportNormalMinDot,
+			PhysicsLimits, SeamSlideAssistDuration, SeamSupportNormalMinDot,
 			bHasSurfaceScar, ScarLocation, ScarNormal, ScarAxis, ScarLengthCm, DefaultScarWidthCm]()
 		{
 			Chaos::FPBDRigidsEvolution* Evolution = Solver->GetEvolution();
@@ -1575,6 +1415,8 @@ void UChaosSlashDestructionSubsystem::DispatchConnectionCutToTargets(
 
 			TArray<uint32> SeveredEdgePairs;
 			TArray<int32> DetachedTransformIndices;
+			TArray<TArray<int32>> DetachedClusterLeafGroups;
+			TArray<FVector> SeamCrossPoints;
 			bool bDidSplitAnyCluster = false;
 
 			ExecuteConnectionCutOnProxy_Internal(
@@ -1586,15 +1428,17 @@ void UChaosSlashDestructionSubsystem::DispatchConnectionCutToTargets(
 				EffectiveShearSpeed,
 				EffectiveSeparationSpeed,
 				EffectiveTumbleSpeed,
+				PhysicsLimits,
 				SlideRegistry,
 				Solver->GetSolverTime(),
 				SeamSlideAssistDuration,
 				SeamSupportNormalMinDot,
-				[Proxy, &SlashInvTM, &BoxHalfExtents, EdgePaddingCm](
+				[Proxy, &SlashInvTM, &BoxHalfExtents, EdgePaddingCm, PlaneOrigin, PlaneNormal](
 					Chaos::FPBDRigidClusteredParticleHandle* ClusterParent,
 					const TArray<Chaos::FPBDRigidParticleHandle*>& Children,
 					Chaos::FRigidClustering& RigidClustering,
-					TArray<uint32>& OutClusterSevered) -> int32
+					TArray<uint32>& OutClusterSevered,
+					TArray<FVector>& InOutSeamCrossPoints) -> int32
 				{
 					const Chaos::FRigidTransform3 ParentWorldTM(ClusterParent->GetP(), ClusterParent->GetQ());
 
@@ -1692,10 +1536,11 @@ void UChaosSlashDestructionSubsystem::DispatchConnectionCutToTargets(
 						return 0;
 					}
 
-					// 仅切断最终单面边集，绝不额外剥离切缝碎块或切断碎块另一侧连接
+					// 仅切断最终单面边集，同步采集每条断边与切面的精确交点以定位实体切缝碎屑
 					int32 SeveredCount = 0;
 					TSet<uint32> RecordedTransformEdges;
 					RecordedTransformEdges.Reserve(FinalCutEdges.Num());
+					const FVector SafeSeamNormal = PlaneNormal.IsNearlyZero() ? FVector::UpVector : PlaneNormal.GetSafeNormal();
 
 					for (int32 LocalA = 0; LocalA < NumNodes; ++LocalA)
 					{
@@ -1731,6 +1576,11 @@ void UChaosSlashDestructionSubsystem::DispatchConnectionCutToTargets(
 								if (!bAlreadyRecorded)
 								{
 									OutClusterSevered.Add(TransformPacked);
+									InOutSeamCrossPoints.Add(ComputeEdgePlaneCrossingWorld(
+										NodeWorldPositions[LocalA],
+										NodeWorldPositions[*LocalBPtr],
+										PlaneOrigin,
+										SafeSeamNormal));
 								}
 							}
 
@@ -1743,9 +1593,11 @@ void UChaosSlashDestructionSubsystem::DispatchConnectionCutToTargets(
 				},
 				SeveredEdgePairs,
 				DetachedTransformIndices,
+				DetachedClusterLeafGroups,
+				SeamCrossPoints,
 				bDidSplitAnyCluster);
 
-			// 对已处于游离态的单块动态碎屑（且质心落入切口盒内）仅施加轻推，不影响任何完整集群
+			// 对已处于游离态的单块动态碎屑（且质心落入切口盒内）施加限速轻推与物理护栏，不影响完整集群
 			const TArray<Chaos::FPBDRigidClusteredParticleHandle*> AllParticles = Proxy->GetUnorderedParticles_Internal();
 			for (Chaos::FPBDRigidClusteredParticleHandle* Particle : AllParticles)
 			{
@@ -1756,8 +1608,23 @@ void UChaosSlashDestructionSubsystem::DispatchConnectionCutToTargets(
 				const FVector WorldPos(Particle->GetX());
 				if (SlashLocalBox.IsInside(SlashInvTM.TransformPosition(WorldPos)))
 				{
+					ApplyDynamicClusterPhysicsLimits_Internal(Particle, PhysicsLimits);
+					if (PhysicsLimits.bDetachedDebrisStaticSurfaceOnly)
+					{
+						ApplyStaticSurfaceOnlyFilterToParticle_Internal(Particle, Evolution->GetRigidClustering().GetChildrenMap(), Evolution);
+					}
+					else if (SlideRegistry.IsValid() && Particle->UniqueIdx().IsValid())
+					{
+						SlideRegistry->RegisterTrackedDynamicParticle_Internal(Particle->UniqueIdx().Idx);
+					}
 					const double SideSign = (FVector::DotProduct(WorldPos - PlaneOrigin, PlaneNormal) >= 0.0) ? 1.0 : -1.0;
-					Particle->SetV(Particle->GetV() + CutForward * EffectiveShearSpeed + PlaneNormal * (SideSign * EffectiveSeparationSpeed));
+					FVector NewVel = FVector(Particle->GetV()) + CutForward * EffectiveShearSpeed + PlaneNormal * (SideSign * EffectiveSeparationSpeed);
+					const double MaxSpeed = static_cast<double>(PhysicsLimits.MaxLinearSpeed);
+					if (NewVel.SizeSquared() > FMath::Square(MaxSpeed))
+					{
+						NewVel = NewVel.GetSafeNormal() * MaxSpeed;
+					}
+					Particle->SetV(NewVel);
 					if (Particle->IsSleeping())
 					{
 						Evolution->WakeParticle(Particle);
@@ -1769,13 +1636,30 @@ void UChaosSlashDestructionSubsystem::DispatchConnectionCutToTargets(
 			{
 				FPendingCutGameThreadResult CutResult;
 				CutResult.TargetActor = WeakDestructibleActor;
+				CutResult.TargetGCComp = WeakGCComp;
 				CutResult.SeveredEdgePairs = MoveTemp(SeveredEdgePairs);
 				CutResult.DetachedTransformIndices = MoveTemp(DetachedTransformIndices);
+				CutResult.DetachedDynamicClusters.Reserve(DetachedClusterLeafGroups.Num());
+				for (TArray<int32>& LeafGroup : DetachedClusterLeafGroups)
+				{
+					FDetachedDynamicClusterInfo& ClusterInfo = CutResult.DetachedDynamicClusters.AddDefaulted_GetRef();
+					ClusterInfo.LeafTransformIndices = MoveTemp(LeafGroup);
+				}
 				CutResult.PlaneOrigin = PlaneOrigin;
 				CutResult.PlaneNormal = PlaneNormal;
 				CutResult.CutForward = CutForward;
 				CutResult.HalfWidthCm = HalfWidthCm;
 				CutResult.HalfDepthCm = HalfDepthCm;
+				CutResult.bHasPreciseSeamBounds = ComputeSeveredSeamBounds(
+					PlaneOrigin,
+					PlaneNormal,
+					CutForward,
+					SeamCrossPoints,
+					HalfWidthCm,
+					HalfDepthCm,
+					CutResult.SeamCenter,
+					CutResult.HalfWidthCm,
+					CutResult.HalfDepthCm);
 				CutResult.ShearSlideSpeed = static_cast<float>(EffectiveShearSpeed);
 				CutResult.SeparationSpeed = static_cast<float>(EffectiveSeparationSpeed);
 				CutResult.TumbleSpeedRad = static_cast<float>(EffectiveTumbleSpeed);
