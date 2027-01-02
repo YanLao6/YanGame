@@ -15,6 +15,7 @@
 #include "Domain/DomainGameplayTags.h"
 #include "Domain/GameplayAbility_DomainExpansion.h"
 #include "Domain/LevelInstanceDefinition.h"
+#include "Domain/PersistentDomainActor.h"
 #include "Engine/Level.h"
 #include "Engine/LevelStreamingDynamic.h"
 #include "EngineUtils.h"
@@ -274,6 +275,10 @@ int32 UDomainExpansionComponent::GetSessionId(AActor* Actor) const
 
 bool UDomainExpansionComponent::CanInteract(AActor* Source, AActor* Target) const
 {
+	if (!APersistentDomainActor::AreActorsInSameDomainSpace(GetWorld(), Source, Target))
+	{
+		return false;
+	}
 	const auto GetInterior = [this](AActor* Actor)
 	{
 		const int32                                       Id = GetSessionId(Actor);
