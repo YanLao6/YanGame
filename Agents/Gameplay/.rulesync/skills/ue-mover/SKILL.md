@@ -445,6 +445,18 @@ static void MyStartFlyingJump(UMoverComponent& MoverComp)
 
 **给已有 `UBaseMovementMode` 子类在 C++ 构造函数新增 `Transitions` 子对象不会自动同步到已序列化的 `MoverSet_*.uasset`：** `UMoverMovementModeSet`（以及 `UMoverComponent`）中的 `MovementModes` 是 `Instanced` 子对象，资产保存时会把每个模式实例的 `Transitions` 数组（如 `ChaosPairedMoveGroundMode_0.Transitions`）一并序列化进 `.uasset`。后续在 C++ 构造函数里再通过 `CreateDefaultSubobject<UBaseMovementModeTransition>` 往 `Transitions` 里 `Add` 新转换时，CDO 虽然包含新项，但已存在的 `MoverSet_*.uasset` 反序列化后会沿用旧数组覆盖掉新增转换（且编辑器不会报错）。每当给已有模式新增默认 Transition，务必在编辑器中读取并显式更新对应模式子对象的 `Transitions` 数组、核对顺序并保存资产。
 
+**在 `UYanChaosMoverSimulation` 子类中扩展自定义 `FMoverDataStructBase` 网络输入不能读 `CurrentState.InputCmd`：** `UYanChaosMoverSimulation::BuildServerInputCollection()` 在服务端远端控制角色上会按固定白名单（仅保留 `FCharacterDefaultInputs`、`FYanCharacterInputs`、`FWorldTriggerInputs`）重建 `CurrentState.InputCmd`，导致服务端把自定义输入结构体直接剥离，而客户端却正常预测、进而陷入每 2 帧被服务端 `Idle` 快照反复拉回抽搐的死循环。子类物理线程读取自定义网络输入时，必须优先调用 `UChaosMoverSimulation::BuildNetInputData(RawNetInputs)` 读取未过滤的原始 `NetInputCmd`。
+
+**`UNetworkPhysicsComponent` 中 `bTriggerResimOnInputReceive = true` 会引发 60Hz 无条件全员回滚：** UE6 `FAsyncNetworkPhysicsComponent::ConsumeAsyncInput_Internal` 在开启 `bTriggerResimOnInputReceive` 时不会比较输入是否分叉，而是每次收到任何 SimProxy 的新输入帧都无条件调用 `TriggerResimulation()`，导致静止状态下也持续 60Hz 整求解器回滚抖动并触发空输入警告。预测回滚应关闭 `bTriggerResimOnInputReceive`，改用 `bCompareStateToTriggerRewind = true` + `bCompareStateToTriggerRewindIncludeSimProxies = true`（仅在 `ShouldReconcile` 实际分叉时触发回滚）。
+
+**按仿真帧暂停定位蒙太奇时禁止用 `Montage_IsPlaying` 判活：** `UAnimInstance::Montage_Pause()` 会将 `FAnimMontageInstance::bPlaying` 置为 `false`，导致 `Anim->Montage_IsPlaying(Montage)` 恒返 `false`；若据此判断是否需要重新 `Montage_Play`，每帧都会反复 `Montage_Stop` + `Montage_Play(0)` 造成骨骼高频抽搐。暂停态按 `Montage_SetPosition` 驱动的蒙太奇必须改用 `Anim->Montage_IsActive(Montage)` 判活。
+
+**不要在 `UChaosMoverBackend::ConsumeOutputData` 中直接驱动动画/镜头表现，必须改在 `FinalizeFrame(ResultsTimeInMs)` 驱动：** `UChaosMoverSubsystem::TickFinalize` 在回滚重演期间会通过 `ConsumeOutputData` 按序弹出全部历史中间帧（如 `Idle -> Startup -> Holding`），直接在此处驱动 `UpdatePresentation` 会让哪怕最终预测完全正确的无害 Resim 也先 `StopPresentation` 混出站姿再重新 `Montage_Play` 造成明显闪抖；且 `ConsumeOutputData` 仅在 60Hz 物理步到达时调用，与 90/120FPS 渲染帧率和 Chaos 胶囊体渲染插值脱节。正确做法是在 `FinalizeFrame(double ResultsTimeInMs)`（每渲染帧只执行一次且永远拿到插值确认后的最终状态）中读取 `Mover->GetLastTimeStep()` 与亚帧偏移 `AtBaseTimeMs - TimeStep.BaseSimTimeMs` 连续推进蒙太奇，并把 `OverrideCurveValue`（如 `DisableLegIK`）绑定到 `USkeletalMeshComponent::OnTickPose`，防止 `FAnimInstanceProxy::PreUpdate()` 在空物理帧清空曲线导致 LegIK 间歇弹开抽动。
+
+**跨角色 ChaosMover 回滚仿真应在 `OnPreSimulationTick` 叠加本帧 `BuildNetInputData()` 而非只读 `ServerFrame - 1` 输入：** `FAsyncCallback::OnProcessInputs_Internal()` 在 `OnPreSimulate_Internal()` 之前存在完整的 `PhysicsParallelFor` 同步屏障，执行完毕后全员的 `NetInputCmd`（已含网络覆盖与回滚帧输入）在当帧 `OnPreSimulate_Internal()` 期间完全只读不可变。若 `StepWorld` 仅读取上一帧环形缓冲里保存的旧输入并在 `OnSimulationRollback` 抹除历史输入，既会引入 1 帧输入滞后，又会在回滚落到起手后 1 帧时把尚未消费的输入擦除导致客户端丢招；应在读取 `ServerFrame - 1` 不可变位姿/状态快照后直接叠加各 Sim 当帧只读 `BuildNetInputData()`。
+
+**双 Actor 独立网络通道下单边 `OnSimulationRollback` 会撕裂跨角色配对态，须在锁内双向镜像对齐搭档历史快照：** UE6 `NetworkPhysicsComponent` 按 Actor 独立复制状态历史，且开启 `bAllowRewindToClosestState` 时，回滚首帧（如 `GrabFrame`）经常只对其中 1 个 Actor 触发 `OnSimulationRollback` 并写入服务端帧末配对态（`Holding`/`Throwing`），而搭档的 `CombatantHistory[PreRewindFrame]` 仍停留在前一帧末的 `Idle`。若 `StepWorld` 仅因单边不一致就将整对 `ResetInteraction()` 清零，会引发长达数十帧的“单边恢复→误杀清零→角色自由移动→再被拉回”乒乓死循环。正确做法是在 `OnSimulationRollback` 锁内：本方恢复有效配对态时自动镜像对齐搭档同帧配对字段（保留搭档自身位置/输入序号）；本方被权威从旧配对态否决回 `Idle` 时同步清理搭档同 `ActiveSessionId` 残留态。
+
 <a id="related-skills"></a>
 ## 相关技能
 

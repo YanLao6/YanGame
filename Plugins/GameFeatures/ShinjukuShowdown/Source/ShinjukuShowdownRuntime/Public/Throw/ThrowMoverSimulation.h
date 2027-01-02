@@ -30,7 +30,7 @@ private:
 };
 
 /** 将玩法仿真接入现有 Mover 后端，不修改通用模块的默认后端。 */
-UCLASS(MinimalAPI, Within = MoverComponent)
+UCLASS(MinimalAPI)
 class UThrowMoverBackend : public UYanChaosMoverBackendComponent
 {
 	GENERATED_BODY()
