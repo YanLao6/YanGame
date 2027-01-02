@@ -95,6 +95,16 @@ void UYanSettingsLocal::SetToDefaults()
 
 	bUseHeadphoneMode = false;
 	bDesiredHeadphoneMode = bUseHeadphoneMode;
+
+	DisplayStatList.Reset();
+	for (const EYanDisplayablePerformanceStat Stat : TEnumRange<EYanDisplayablePerformanceStat>())
+	{
+		const EYanStatDisplayMode DefaultMode = GetDefaultPerfStatDisplayState(Stat);
+		if (DefaultMode != EYanStatDisplayMode::Hidden)
+		{
+			DisplayStatList.Add(Stat, DefaultMode);
+		}
+	}
 }
 
 void UYanSettingsLocal::LoadSettings(bool bForceReload)
@@ -602,6 +612,20 @@ void UYanSettingsLocal::LoadUserControlBusMix()
 	UAudioModulationStatics::UpdateMix(World, ControlBusMix, ControlBusMixStageArray);
 
 	bSoundControlBusMixLoaded = true;
+}
+
+EYanStatDisplayMode UYanSettingsLocal::GetDefaultPerfStatDisplayState(EYanDisplayablePerformanceStat Stat)
+{
+	switch (Stat)
+	{
+		case EYanDisplayablePerformanceStat::ClientFPS:
+		case EYanDisplayablePerformanceStat::FrameTime:
+		case EYanDisplayablePerformanceStat::Ping:
+		case EYanDisplayablePerformanceStat::MovementSpeed:
+			return EYanStatDisplayMode::TextOnly;
+		default:
+			return EYanStatDisplayMode::Hidden;
+	}
 }
 
 EYanStatDisplayMode UYanSettingsLocal::GetPerfStatDisplayState(EYanDisplayablePerformanceStat Stat) const

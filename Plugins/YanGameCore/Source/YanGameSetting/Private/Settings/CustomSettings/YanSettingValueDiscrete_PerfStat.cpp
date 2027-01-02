@@ -87,7 +87,7 @@ void UYanSettingValueDiscrete_PerfStat::StoreInitial()
 
 void UYanSettingValueDiscrete_PerfStat::ResetToDefault()
 {
-	UYanSettingsLocal::Get()->SetPerfStatDisplayState(StatToDisplay, EYanStatDisplayMode::Hidden);
+	UYanSettingsLocal::Get()->SetPerfStatDisplayState(StatToDisplay, UYanSettingsLocal::GetDefaultPerfStatDisplayState(StatToDisplay));
 	NotifySettingChanged(EGameSettingChangeReason::ResetToDefault);
 }
 

@@ -3,11 +3,12 @@
 #include "GameFeature/GameFeatureAction_AddWidget.h"
 
 #include "Components/GameFrameworkComponentManager.h"
-#include "Engine/GameInstance.h"
-#include "GameFeaturesSubsystemSettings.h"
 #include "CommonUIExtensions.h"
-#include "UIExtensionSystem.h"
+#include "Engine/GameInstance.h"
 #include "GameFeature/GameFeatureAction_WorldActionBase.h"
+#include "GameFeaturesSubsystemSettings.h"
+#include "PrimaryGameLayout.h"
+#include "UIExtensionSystem.h"
 
 #if WITH_EDITOR
 #include "Misc/DataValidation.h"
@@ -19,6 +20,8 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(GameFeatureAction_AddWidget)
 
+DEFINE_LOG_CATEGORY_STATIC(LogModularGameplayUIAction, Log, All);
+
 #define LOCTEXT_NAMESPACE "ModularGameplayFeatures"
 
 
@@ -26,19 +29,30 @@ void UGameFeatureAction_AddWidgets::OnGameFeatureDeactivating(FGameFeatureDeacti
 {
 	Super::OnGameFeatureDeactivating(Context);
 
-	FPerContextData* ActiveData = ContextData.Find(Context);
-	if ensure(ActiveData)
+	if (FPerContextData* ActiveData = ContextData.Find(Context); ensure(ActiveData))
 	{
 		Reset(*ActiveData);
+		ContextData.Remove(Context);
 	}
 }
 
 #if WITH_EDITORONLY_DATA
 void UGameFeatureAction_AddWidgets::AddAdditionalAssetBundleData(FAssetBundleData& AssetBundleData)
 {
-	for (const auto& [WidgetClass, SlotID] : Widgets)
+	for (const FModularGameplayHUDLayoutRequest& Entry : Layout)
 	{
-		AssetBundleData.AddBundleAsset(UGameFeaturesSubsystemSettings::LoadStateClient, WidgetClass.ToSoftObjectPath().GetAssetPath());
+		if (!Entry.LayoutClass.IsNull())
+		{
+			AssetBundleData.AddBundleAsset(UGameFeaturesSubsystemSettings::LoadStateClient, Entry.LayoutClass.ToSoftObjectPath().GetAssetPath());
+		}
+	}
+
+	for (const FModularGameplayHUDElementEntry& Entry : Widgets)
+	{
+		if (!Entry.WidgetClass.IsNull())
+		{
+			AssetBundleData.AddBundleAsset(UGameFeaturesSubsystemSettings::LoadStateClient, Entry.WidgetClass.ToSoftObjectPath().GetAssetPath());
+		}
 	}
 }
 #endif
@@ -55,13 +69,13 @@ EDataValidationResult UGameFeatureAction_AddWidgets::IsDataValid(FDataValidation
 			if (Entry.LayoutClass.IsNull())
 			{
 				Result = EDataValidationResult::Invalid;
-				Context.AddError(FText::Format(LOCTEXT("LayoutHasNullClass", "Null WidgetClass at index {0} in Layout"), FText::AsNumber(EntryIndex)));
+				Context.AddError(FText::Format(LOCTEXT("LayoutHasNullClass", "Null LayoutClass at index {0} in Layout"), FText::AsNumber(EntryIndex)));
 			}
 
 			if (!Entry.LayerID.IsValid())
 			{
 				Result = EDataValidationResult::Invalid;
-				Context.AddError(FText::Format(LOCTEXT("LayoutHasNoTag", "LayerID is not set at index {0} in Widgets"), FText::AsNumber(EntryIndex)));
+				Context.AddError(FText::Format(LOCTEXT("LayoutHasNoTag", "LayerID is not set at index {0} in Layout"), FText::AsNumber(EntryIndex)));
 			}
 
 			++EntryIndex;
@@ -100,13 +114,17 @@ void UGameFeatureAction_AddWidgets::AddToWorld(const FWorldContext& WorldContext
 	if ((GameInstance != nullptr) && (World != nullptr) && World->IsGameWorld())
 	{
 		if (UGameFrameworkComponentManager* ComponentManager = UGameInstance::GetSubsystem<UGameFrameworkComponentManager>(GameInstance))
-		{			
+		{
 			TSoftClassPtr<AActor> HUDActorClass = AModularGameplayHUD::StaticClass();
 
 			TSharedPtr<FComponentRequestHandle> ExtensionRequestHandle = ComponentManager->AddExtensionHandler(
 				HUDActorClass,
 				UGameFrameworkComponentManager::FExtensionHandlerDelegate::CreateUObject(this, &ThisClass::HandleActorExtension, ChangeContext));
 			ActiveData.ComponentRequests.Add(ExtensionRequestHandle);
+		}
+		else
+		{
+			UE_LOGF(LogModularGameplayUIAction, Warning, "AddToWorld：GameInstance [%ls] 缺少 UGameFrameworkComponentManager，无法注册 HUD Widget 扩展。", *GetNameSafe(GameInstance));
 		}
 	}
 }
@@ -117,12 +135,40 @@ void UGameFeatureAction_AddWidgets::Reset(FPerContextData& ActiveData)
 
 	for (TPair<FObjectKey, FPerActorData>& Pair : ActiveData.ActorData)
 	{
-		for (FUIExtensionHandle& Handle : Pair.Value.ExtensionHandles)
-		{
-			Handle.Unregister();
-		}
+		CleanupActorData(Pair.Key, Pair.Value);
 	}
 	ActiveData.ActorData.Empty();
+}
+
+void UGameFeatureAction_AddWidgets::CleanupActorData(const FObjectKey& ActorKey, FPerActorData& ActorData)
+{
+	IModularLayoutInterface* LayoutInterface = Cast<IModularLayoutInterface>(ActorKey.ResolveObjectPtr());
+	UModularGameplayLayout* CurrentLayout = LayoutInterface ? LayoutInterface->GetModularGameplayLayout() : nullptr;
+
+	for (TWeakObjectPtr<UCommonActivatableWidget>& AddedLayout : ActorData.LayoutsAdded)
+	{
+		if (UCommonActivatableWidget* LayoutWidget = AddedLayout.Get())
+		{
+			if ((LayoutInterface != nullptr) && (CurrentLayout == LayoutWidget))
+			{
+				LayoutInterface->SetModularGameplayLayout(nullptr);
+				CurrentLayout = nullptr;
+			}
+
+			UCommonUIExtensions::PopContentFromLayer(LayoutWidget);
+			if (LayoutWidget->IsActivated())
+			{
+				LayoutWidget->DeactivateWidget();
+			}
+		}
+	}
+	ActorData.LayoutsAdded.Reset();
+
+	for (FUIExtensionHandle& Handle : ActorData.ExtensionHandles)
+	{
+		Handle.Unregister();
+	}
+	ActorData.ExtensionHandles.Reset();
 }
 
 void UGameFeatureAction_AddWidgets::HandleActorExtension(AActor* Actor, FName EventName, FGameFeatureStateChangeContext ChangeContext)
@@ -142,38 +188,91 @@ void UGameFeatureAction_AddWidgets::AddWidgets(AActor* Actor, FPerContextData& A
 {
 	AModularGameplayHUD* HUD = CastChecked<AModularGameplayHUD>(Actor);
 
-	if (!HUD->GetOwningPlayerController())
+	APlayerController* OwningPlayerController = HUD->GetOwningPlayerController();
+	if (OwningPlayerController == nullptr)
+	{
+		UE_LOGF(LogModularGameplayUIAction, Verbose, "AddWidgets：HUD [%ls] 尚未绑定 OwningPlayerController，等待就绪事件。", *GetNameSafe(HUD));
+		return;
+	}
+
+	ULocalPlayer* LocalPlayer = Cast<ULocalPlayer>(OwningPlayerController->Player);
+	if (LocalPlayer == nullptr)
 	{
 		return;
 	}
 
-	if (ULocalPlayer* LocalPlayer = Cast<ULocalPlayer>(HUD->GetOwningPlayerController()->Player))
+	if (ActiveData.ActorData.Contains(HUD))
 	{
-		auto& [LayoutsAdded, ExtensionHandles] = ActiveData.ActorData.FindOrAdd(HUD);
+		UE_LOGF(LogModularGameplayUIAction, Verbose, "AddWidgets：HUD [%ls] 已完成注入，跳过重复执行。", *GetNameSafe(HUD));
+		return;
+	}
 
-		for (const auto& [LayoutClass, LayerID] : Layout)
+	UPrimaryGameLayout* RootLayout = nullptr;
+	if (!Layout.IsEmpty())
+	{
+		RootLayout = UPrimaryGameLayout::GetPrimaryGameLayout(OwningPlayerController);
+		if (RootLayout == nullptr)
 		{
-			if (const TSubclassOf<UCommonActivatableWidget> ConcreteWidgetClass = LayoutClass.Get())
+			UE_LOGF(LogModularGameplayUIAction, Warning, "AddWidgets：玩家 [%ls] 的 PrimaryGameLayout 尚未就绪或未配置 GameUIPolicy，暂无法推入 %d 个 Layout。", *GetNameSafe(LocalPlayer), Layout.Num());
+			return;
+		}
+	}
+
+	FPerActorData& ActorData = ActiveData.ActorData.Add(HUD);
+
+	for (const FModularGameplayHUDLayoutRequest& Entry : Layout)
+	{
+		const TSubclassOf<UCommonActivatableWidget> ConcreteWidgetClass = Entry.LayoutClass.LoadSynchronous();
+		if (ConcreteWidgetClass == nullptr)
+		{
+			UE_LOGF(LogModularGameplayUIAction, Warning, "AddWidgets：加载 LayoutClass [%ls] 失败（LayerID=%ls）。", *Entry.LayoutClass.ToString(), *Entry.LayerID.ToString());
+			continue;
+		}
+
+		UCommonActivatableWidget* CreatedWidget = RootLayout->PushWidgetToLayerStack(Entry.LayerID, ConcreteWidgetClass);
+		if (CreatedWidget == nullptr)
+		{
+			UE_LOGF(LogModularGameplayUIAction, Warning, "AddWidgets：向 Layer [%ls] 推入 Layout [%ls] 失败，请确认 PrimaryGameLayout 已注册该 Layer。", *Entry.LayerID.ToString(), *GetNameSafe(ConcreteWidgetClass));
+			continue;
+		}
+
+		ActorData.LayoutsAdded.Add(CreatedWidget);
+
+		if (UModularGameplayLayout* NewLayout = Cast<UModularGameplayLayout>(CreatedWidget))
+		{
+			if (IModularLayoutInterface* LayoutInterface = Cast<IModularLayoutInterface>(Actor))
 			{
-				UCommonActivatableWidget* CreatedWidget = UCommonUIExtensions::PushContentToLayer_ForPlayer(LocalPlayer, LayerID, ConcreteWidgetClass);
-				LayoutsAdded.Add(CreatedWidget);
-
-				if (UModularGameplayLayout* NewLayout = Cast<UModularGameplayLayout>(CreatedWidget))
-				{
-					if (IModularLayoutInterface* LayoutInterface = Cast<IModularLayoutInterface>(Actor))
-					{
-						LayoutInterface->SetModularGameplayLayout(NewLayout);
-					}
-				}
-
+				LayoutInterface->SetModularGameplayLayout(NewLayout);
 			}
 		}
+	}
 
-		UUIExtensionSubsystem* ExtensionSubsystem = HUD->GetWorld()->GetSubsystem<UUIExtensionSubsystem>();
-		for (const FModularGameplayHUDElementEntry& Entry : Widgets)
+	if (!Widgets.IsEmpty())
+	{
+		UUIExtensionSubsystem* ExtensionSubsystem = HUD->GetWorld() ? HUD->GetWorld()->GetSubsystem<UUIExtensionSubsystem>() : nullptr;
+		if (ExtensionSubsystem == nullptr)
 		{
-			ExtensionHandles.Add(ExtensionSubsystem->RegisterExtensionAsWidgetForContext(Entry.SlotID, LocalPlayer, Entry.WidgetClass.Get(), -1));
+			UE_LOGF(LogModularGameplayUIAction, Warning, "AddWidgets：World 缺少 UUIExtensionSubsystem，无法注册 %d 个 Widget 扩展。", Widgets.Num());
 		}
+		else
+		{
+			for (const FModularGameplayHUDElementEntry& Entry : Widgets)
+			{
+				UClass* ConcreteWidgetClass = Entry.WidgetClass.LoadSynchronous();
+				if (ConcreteWidgetClass == nullptr)
+				{
+					UE_LOGF(LogModularGameplayUIAction, Warning, "AddWidgets：加载 WidgetClass [%ls] 失败（SlotID=%ls）。", *Entry.WidgetClass.ToString(), *Entry.SlotID.ToString());
+					continue;
+				}
+
+				ActorData.ExtensionHandles.Add(ExtensionSubsystem->RegisterExtensionAsWidgetForContext(Entry.SlotID, LocalPlayer, ConcreteWidgetClass, -1));
+			}
+		}
+	}
+
+	if (ActorData.LayoutsAdded.IsEmpty() && ActorData.ExtensionHandles.IsEmpty())
+	{
+		ActiveData.ActorData.Remove(HUD);
 	}
 }
 
@@ -182,22 +281,9 @@ void UGameFeatureAction_AddWidgets::RemoveWidgets(AActor* Actor, FPerContextData
 	AModularGameplayHUD* HUD = CastChecked<AModularGameplayHUD>(Actor);
 
 	// 仅当为目标 HUD Actor 注册的那份数据时才卸载；客户端可同时存在多个 HUD 实例
-	FPerActorData* ActorData = ActiveData.ActorData.Find(HUD);
-
-	if (ActorData)
+	if (FPerActorData* ActorData = ActiveData.ActorData.Find(HUD))
 	{
-		for (TWeakObjectPtr<UCommonActivatableWidget>& AddedLayout : ActorData->LayoutsAdded)
-		{
-			if (AddedLayout.IsValid())
-			{
-				AddedLayout->DeactivateWidget();
-			}
-		}
-
-		for (FUIExtensionHandle& Handle : ActorData->ExtensionHandles)
-		{
-			Handle.Unregister();
-		}
+		CleanupActorData(HUD, *ActorData);
 		ActiveData.ActorData.Remove(HUD);
 	}
 }

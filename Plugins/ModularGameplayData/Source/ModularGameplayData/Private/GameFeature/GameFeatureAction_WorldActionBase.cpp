@@ -24,12 +24,11 @@ void UGameFeatureAction_WorldActionBase::OnGameFeatureActivating(FGameFeatureAct
 
 void UGameFeatureAction_WorldActionBase::OnGameFeatureDeactivating(FGameFeatureDeactivatingContext& Context)
 {
-	if (const FDelegateHandle* FoundHandle = GameInstanceStartHandles.Find(Context);
-		ensure(FoundHandle))
+	FDelegateHandle FoundHandle;
+	if (ensure(GameInstanceStartHandles.RemoveAndCopyValue(Context, FoundHandle)))
 	{
-		FWorldDelegates::OnStartGameInstance.Remove(*FoundHandle);
+		FWorldDelegates::OnStartGameInstance.Remove(FoundHandle);
 	}
-	
 }
 
 void UGameFeatureAction_WorldActionBase::HandleGameInstanceStart(UGameInstance* GameInstance, FGameFeatureStateChangeContext ChangeContext)

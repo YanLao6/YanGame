@@ -313,6 +313,9 @@ private:
 	// 仅记录玩家选择的显示方式，数值本身由 UYanPerformanceStatSubsystem 采集
 
 public:
+	/** 取某项性能统计的默认显示方式 */
+	static UE_API EYanStatDisplayMode GetDefaultPerfStatDisplayState(EYanDisplayablePerformanceStat Stat);
+
 	/** 取某项性能统计的显示方式，未设置过则为隐藏 */
 	UE_API EYanStatDisplayMode GetPerfStatDisplayState(EYanDisplayablePerformanceStat Stat) const;
 

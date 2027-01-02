@@ -52,21 +52,21 @@ class UGameFeatureAction_AddWidgets final : public UGameFeatureAction_WorldActio
 	GENERATED_BODY()
 
 public:
-	//~ UGameFeatureAction 接口
+	//~Begin UGameFeatureAction Interface
 	/** GameFeature 反激活时移除已添加 UI。 */
 	virtual void OnGameFeatureDeactivating(FGameFeatureDeactivatingContext& Context) override;
 #if WITH_EDITORONLY_DATA
 	/** Editor：为 Client Load State 追加本 Action 引用的 Widget 资源 Bundle。 */
 	virtual void AddAdditionalAssetBundleData(FAssetBundleData& AssetBundleData) override;
 #endif
-	//~
+	//~End UGameFeatureAction Interface
 
-	//~ UObject 接口
+	//~Begin UObject Interface
 #if WITH_EDITOR
 	/** Editor：校验 Layout/Widgets 条目中 Class 与 GameplayTag 是否有效。 */
 	virtual EDataValidationResult IsDataValid(class FDataValidationContext& Context) const override;
 #endif
-	//~
+	//~End UObject Interface
 
 private:
 	/** 推入 HUD 各 Layer 的 Layout 列表。 */
@@ -94,12 +94,15 @@ private:
 
 	TMap<FGameFeatureStateChangeContext, FPerContextData> ContextData;
 
-	//~ UGameFeatureAction_WorldActionBase 接口
+	//~Begin UGameFeatureAction_WorldActionBase Interface
 	virtual void AddToWorld(const FWorldContext& WorldContext, const FGameFeatureStateChangeContext& ChangeContext) override;
-	//~
+	//~End UGameFeatureAction_WorldActionBase Interface
 
-	// 清空某 ChangeContext 下的注册与 Extension
+	// 清空某 ChangeContext 下的注册、Layout 与 Extension
 	void Reset(FPerContextData& ActiveData);
+
+	// 卸载单个 HUD Actor 对应的 Layout 与 Extension
+	static void CleanupActorData(const FObjectKey& ActorKey, FPerActorData& ActorData);
 
 	// GameFrameworkComponentManager 扩展回调
 	void HandleActorExtension(AActor* Actor, FName EventName, FGameFeatureStateChangeContext ChangeContext);
