@@ -5,6 +5,7 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Core/CameraDirectorEvaluator.h"
 #include "Core/CameraEvaluationContext.h"
+#include "Core/CameraEvaluationContextStack.h"
 #include "Core/CameraOperation.h"
 #include "Core/CameraRigTransition.h"
 #include "Core/CameraSystemEvaluator.h"
@@ -59,6 +60,35 @@ namespace
 		}
 
 		return nullptr;
+	}
+
+	// FActorCameraEvaluationContext 不会主动维护 InitialResult.bIsValid，每帧同步以免 BlendStack 报初始结果无效警告
+	void SyncUnmanagedViewTargetInitialResult(UE::Cameras::FCameraSystemEvaluator* Evaluator, const AActor* TargetActor)
+	{
+		if (!Evaluator)
+		{
+			return;
+		}
+
+		TSharedPtr<UE::Cameras::FCameraEvaluationContext> ActiveContext;
+		Evaluator->GetEvaluationContextStack().FindContextByPredicate(
+			[&ActiveContext](TSharedRef<UE::Cameras::FCameraEvaluationContext> Context)
+			{
+				ActiveContext = Context;
+				return false;
+			});
+
+		if (!ActiveContext.IsValid() || Cast<UGameplayCameraComponentBase>(ActiveContext->GetOwner()) != nullptr)
+		{
+			return;
+		}
+
+		UE::Cameras::FCameraNodeEvaluationResult& InitialResult = ActiveContext->GetInitialResult();
+		if (IsValid(TargetActor))
+		{
+			InitialResult.CameraPose.SetTransform(TargetActor->GetActorTransform(), /*bForceSet=*/true);
+		}
+		InitialResult.bIsValid = true;
 	}
 }
 
@@ -388,6 +418,7 @@ void AGameplayCameraManager::SetViewTarget(AActor* NewViewTarget, FViewTargetTra
 	{
 		DeactivateActiveManagedCamera(/*bDeactivateAllRigs=*/false);
 		Super::SetViewTarget(EffectiveTarget, TransitionParams);
+		SyncUnmanagedViewTargetInitialResult(CameraSystemEvaluator.Get(), EffectiveTarget);
 	}
 
 	if (OldResolvedPawn != NewResolvedPawn)
@@ -404,6 +435,10 @@ void AGameplayCameraManager::SetViewTarget(AActor* NewViewTarget, FViewTargetTra
 void AGameplayCameraManager::DoUpdateCamera(float DeltaTime)
 {
 	SyncTrackedViewTargetPawn();
+	if (!ActiveManagedCameraComponent.IsValid())
+	{
+		SyncUnmanagedViewTargetInitialResult(CameraSystemEvaluator.Get(), ViewTarget.Target);
+	}
 	UpdateManagedCameraActions(DeltaTime);
 	UpdateAndApplyParameterOverrides(DeltaTime);
 
@@ -452,6 +487,7 @@ void AGameplayCameraManager::SyncTrackedViewTargetPawn()
 				{
 					DeactivateActiveManagedCamera(/*bDeactivateAllRigs=*/false);
 					Super::SetViewTarget(LatestPawn, FViewTargetTransitionParams());
+					SyncUnmanagedViewTargetInitialResult(CameraSystemEvaluator.Get(), LatestPawn);
 				}
 			}
 			else

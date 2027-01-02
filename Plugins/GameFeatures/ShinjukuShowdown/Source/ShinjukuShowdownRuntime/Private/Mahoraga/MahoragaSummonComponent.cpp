@@ -318,7 +318,8 @@ void UMahoragaSummonComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 			OriginalPawn->GetComponents(Cameras);
 			for (UGameplayCameraComponent* Camera : Cameras)
 			{
-				if (Camera->IsActive())
+				// 仅停用独立求值模式的旧式相机组件；托管模式由 AGameplayCameraManager 统一管理上下文栈
+				if (Camera->bRunStandaloneCameraSystem && Camera->IsActive())
 				{
 					Camera->Deactivate();
 				}

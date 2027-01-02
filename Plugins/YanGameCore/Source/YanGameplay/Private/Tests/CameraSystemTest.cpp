@@ -7,6 +7,7 @@
 #include "Animation/AnimNotifyQueue.h"
 #include "Camera/CameraAssetAuthoringLibrary.h"
 #include "Camera/CameraCatalogDataAsset.h"
+#include "Camera/CameraComponent.h"
 #include "Camera/CameraCueLibrary.h"
 #include "Camera/CameraGameplayTags.h"
 #include "Camera/CameraStateComponent.h"
@@ -17,9 +18,13 @@
 #include "Camera/Tasks/AbilityTask_PlayCameraShot.h"
 #include "Camera/Tasks/AbilityTask_SetCameraParameters.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Core/CameraAsset.h"
+#include "Core/CameraEvaluationContext.h"
+#include "Core/CameraEvaluationContextStack.h"
 #include "Core/CameraRigAsset.h"
 #include "Core/CameraRigTransition.h"
 #include "Core/CameraShakeAsset.h"
+#include "Core/CameraSystemEvaluator.h"
 #include "Core/CameraVariableCollection.h"
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
@@ -824,6 +829,120 @@ bool FCameraAuthoringResponsiveDampingTest::RunTest(const FString& Parameters)
 			FVector::Dist(FallbackLoc, FVector(120.0, 340.0, 560.0)) < 0.5);
 	}
 
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCameraSwitchToUnmanagedCameraWithGlobalModifierTest, "YanGame.Camera.Manager.SwitchToUnmanagedCameraWithGlobalModifier", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCameraSwitchToUnmanagedCameraWithGlobalModifierTest::RunTest(const FString& Parameters)
+{
+	CameraSystemTest::FScopedTestWorld TestWorld;
+	if (!TestNotNull(TEXT("测试世界创建成功"), TestWorld.World))
+	{
+		return false;
+	}
+
+	AYanPlayerController* PC = TestWorld.World->SpawnActor<AYanPlayerController>();
+	AGameplayCameraManager* CameraManager = TestWorld.World->SpawnActor<AGameplayCameraManager>();
+	AHeroPawn* HeroPawn = TestWorld.World->SpawnActor<AHeroPawn>(FVector(0.0, 0.0, 100.0), FRotator::ZeroRotator);
+	APawn* UnmanagedPawn = TestWorld.World->SpawnActor<APawn>(FVector(2000.0, 0.0, 100.0), FRotator::ZeroRotator);
+	if (!TestNotNull(TEXT("控制器创建成功"), PC)
+		|| !TestNotNull(TEXT("相机管理器创建成功"), CameraManager)
+		|| !TestNotNull(TEXT("托管相机角色创建成功"), HeroPawn)
+		|| !TestNotNull(TEXT("传统相机角色创建成功"), UnmanagedPawn))
+	{
+		return false;
+	}
+
+	UCameraComponent* LegacyCamera = NewObject<UCameraComponent>(UnmanagedPawn, TEXT("LegacyCamera"));
+	LegacyCamera->RegisterComponent();
+	UnmanagedPawn->SetRootComponent(LegacyCamera);
+	UnmanagedPawn->SetActorLocation(FVector(2000.0, 0.0, 100.0));
+
+	UCameraVariableCollection* VarCollection = NewObject<UCameraVariableCollection>(TestWorld.World);
+	const FCameraVariableBindingTable Bindings = UCameraAssetAuthoringLibrary::PopulateDefaultVariableCollection(VarCollection);
+
+	UCameraRigAsset* FirstPersonRig = NewObject<UCameraRigAsset>(TestWorld.World);
+	UCameraRigAsset* ThirdPersonRig = NewObject<UCameraRigAsset>(TestWorld.World);
+	UCameraRigAsset* SprintModifierRig = NewObject<UCameraRigAsset>(TestWorld.World);
+	TestTrue(TEXT("1P Rig 构建成功"), UCameraAssetAuthoringLibrary::ConfigureFirstPersonRig(FirstPersonRig, Bindings));
+	TestTrue(TEXT("3P Rig 构建成功"), UCameraAssetAuthoringLibrary::ConfigureThirdPersonRig(ThirdPersonRig, Bindings));
+	TestTrue(TEXT("冲刺 Global 修饰器 Rig 构建成功"),
+		UCameraAssetAuthoringLibrary::ConfigureModifierRig(SprintModifierRig, FVector(-30.0, 0.0, 0.0), FRotator::ZeroRotator, 98.0f, 0.1f, 0.25f));
+
+	UCameraCatalogDataAsset* Catalog = NewObject<UCameraCatalogDataAsset>(TestWorld.World);
+	FCameraShotConfig SprintConfig;
+	SprintConfig.CameraRig = SprintModifierRig;
+	SprintConfig.DefaultLayer = ECameraShotLayer::Global;
+	SprintConfig.DefaultPriority = 15;
+	Catalog->ShotConfigs.Add(CameraGameplayTags::Camera_Modifier_Sprint, SprintConfig);
+
+	UCameraAsset* HeroCameraAsset = NewObject<UCameraAsset>(TestWorld.World);
+	TestTrue(TEXT("HeroCameraAsset 构建成功"),
+		UCameraAssetAuthoringLibrary::ConfigureHeroCameraAsset(HeroCameraAsset, FirstPersonRig, ThirdPersonRig, nullptr, Catalog));
+
+	HeroPawn->GameplayCamera->CameraReference.SetCameraAsset(HeroCameraAsset);
+	HeroPawn->GameplayCamera->bRunStandaloneCameraSystem = false;
+	HeroPawn->GetCameraStateComponent()->SetCameraCatalog(Catalog);
+
+	ULocalPlayer* TestLocalPlayer = NewObject<ULocalPlayer>(GEngine);
+	PC->Player = TestLocalPlayer;
+	PC->PlayerCameraManager = CameraManager;
+	CameraManager->InitializeFor(PC);
+
+	// 1. 先切至托管角色并开启 Global 修饰器（模拟冲刺状态）
+	CameraManager->SetViewTarget(HeroPawn);
+	FCameraShotRequest SprintRequest;
+	SprintRequest.ShotTag = CameraGameplayTags::Camera_Modifier_Sprint;
+	SprintRequest.LayerOverride = ECameraShotLayer::Global;
+	SprintRequest.bOverrideLayer = true;
+	SprintRequest.bLocalOnly = true;
+	HeroPawn->GetCameraStateComponent()->PushCameraShot(SprintRequest);
+
+	HeroPawn->GameplayCamera->TickComponent(0.016f, LEVELTICK_All, nullptr);
+	CameraManager->UpdateCamera(0.016f);
+	TestTrue(TEXT("初始镜头位于托管角色附近"), CameraManager->GetCameraLocation().X < 500.0);
+
+	// 2. 切至仅挂 UCameraComponent 的角色，并模拟旧托管相机组件失活；镜头必须正确切至目标而非被冻结修饰器锁死在原角色
+	CameraManager->SetViewTarget(UnmanagedPawn);
+	HeroPawn->GameplayCamera->Deactivate();
+	for (int32 Step = 0; Step < 12; ++Step)
+	{
+		CameraManager->UpdateCamera(0.05f);
+	}
+
+	const FVector UnmanagedCamLoc = CameraManager->GetCameraLocation();
+	TestEqual(TEXT("ViewTarget 已切换为传统相机角色"), CameraManager->GetViewTarget(), static_cast<AActor*>(UnmanagedPawn));
+	TestEqual(TEXT("解析目标 Pawn 已切换为传统相机角色"), CameraManager->GetResolvedViewTargetPawn(), UnmanagedPawn);
+	TestTrue(FString::Printf(TEXT("切换后镜头世界位置已跟随传统相机角色 (Actual=%s)"), *UnmanagedCamLoc.ToCompactString()), UnmanagedCamLoc.X > 1500.0);
+
+	if (TSharedPtr<UE::Cameras::FCameraSystemEvaluator> Evaluator = CameraManager->GetCameraSystemEvaluator())
+	{
+		TSharedPtr<UE::Cameras::FCameraEvaluationContext> ActiveContext;
+		Evaluator->GetEvaluationContextStack().FindContextByPredicate(
+			[&ActiveContext](TSharedRef<UE::Cameras::FCameraEvaluationContext> Context)
+			{
+				ActiveContext = Context;
+				return false;
+			});
+		if (ActiveContext.IsValid())
+		{
+			TestTrue(TEXT("非托管目标求值上下文的 InitialResult 已标记为有效"), ActiveContext->GetInitialResult().bIsValid);
+		}
+	}
+
+	// 3. 切回托管角色后镜头能正常恢复跟随
+	CameraManager->SetViewTarget(HeroPawn);
+	for (int32 Step = 0; Step < 12; ++Step)
+	{
+		HeroPawn->GameplayCamera->TickComponent(0.05f, LEVELTICK_All, nullptr);
+		CameraManager->UpdateCamera(0.05f);
+	}
+	const FVector ReturnedCamLoc = CameraManager->GetCameraLocation();
+	TestEqual(TEXT("ViewTarget 已切回托管角色"), CameraManager->GetViewTarget(), static_cast<AActor*>(HeroPawn));
+	TestTrue(FString::Printf(TEXT("切回后镜头世界位置恢复至托管角色附近 (Actual=%s)"), *ReturnedCamLoc.ToCompactString()), ReturnedCamLoc.X < 500.0);
+
+	PC->Player = nullptr;
 	return true;
 }
 #endif // WITH_EDITOR

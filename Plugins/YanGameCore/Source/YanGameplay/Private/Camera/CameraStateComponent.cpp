@@ -992,7 +992,8 @@ void UCameraStateComponent::SyncActiveModifierRigs()
 
 	if (!ViewingManager || !CameraCatalog)
 	{
-		StopAllLocalModifiersAndOverrides(/*bImmediately=*/false);
+		// 角色不再被本地观看时立即移除 Global/Visual 修饰器，防止其残留到新目标或在上下文销毁后被 PersistentBlendStack 永久冻结
+		StopAllLocalModifiersAndOverrides(/*bImmediately=*/!ViewingManager);
 		return;
 	}
 
